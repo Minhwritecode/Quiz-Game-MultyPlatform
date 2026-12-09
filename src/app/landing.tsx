@@ -139,7 +139,7 @@ export default function LandingShowcaseScreen() {
                 },
               ]}
             >
-              Đấu trường Trắc nghiệm Trí tuệ & Lập trình Thời gian thực
+              Đấu trường Trắc nghiệm Trí tuệ & Lập trình Trực tuyến
             </Text>
 
             <Text style={[typography.body, { color: '#E0E7FF', marginTop: spacing.sm, lineHeight: 22 }]}>
@@ -488,7 +488,7 @@ export default function LandingShowcaseScreen() {
             © {new Date().getFullYear()} Papyrus Quest Arena • Phiên bản 0.2.0
           </Text>
           <Text style={[typography.caption, { color: palette.inkMuted, textAlign: 'center', marginTop: 4 }]}>
-            Nền tảng trắc nghiệm AI, PvP thời gian thực & 3D đa nền tảng
+            Nền tảng trắc nghiệm AI, đấu trường PvP & 3D đa nền tảng
           </Text>
         </View>
       </ScrollView>

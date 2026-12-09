@@ -24,7 +24,7 @@ import type {
   SocialUserProfile,
   UnifiedPoll,
 } from '../domain/models';
-import type { ComposerDraftPayload } from '../state/useSocialStore';
+import type { ComposerDraftPayload, EditSocialPostPatch } from '../state/useSocialStore';
 import { GifStickerEmojiPickerModal } from './GifStickerEmojiPickerModal';
 import { VideoCoverEditorModal } from './VideoCoverEditorModal';
 import { SharedPostCard } from './SharedPostCard';
@@ -49,6 +49,7 @@ export function AdvancedThreadComposerModal({
   viewerName,
   savedDraft,
   quotedPost,
+  editingPost,
   initialPrefill,
   communities,
   knownUsers,
@@ -56,12 +57,14 @@ export function AdvancedThreadComposerModal({
   onSaveDraft,
   onClose,
   onPublish,
+  onSaveEditedPost,
 }: {
   visible: boolean;
   viewerId: string;
   viewerName: string;
   savedDraft: ComposerDraftPayload | null;
   quotedPost?: SocialPostItem | null;
+  editingPost?: SocialPostItem | null;
   initialPrefill?: { text: string; topics?: string; communityId?: string | null } | null;
   communities: SocialCommunityGroup[];
   knownUsers: SocialUserProfile[];
@@ -91,16 +94,18 @@ export function AdvancedThreadComposerModal({
     locationLabel: string | null;
     scheduledFor: string | null;
   }) => void;
+  onSaveEditedPost?: (postId: string, patch: EditSocialPostPatch) => void;
 }) {
   if (!visible) return null;
-  const modalKey = `${viewerId}-${quotedPost?.id ?? 'new'}-${initialPrefill?.text?.slice(0, 24) ?? ''}`;
+  const modalKey = `${viewerId}-${editingPost?.id ?? quotedPost?.id ?? 'new'}-${initialPrefill?.text?.slice(0, 24) ?? ''}`;
   return (
     <ComposerInner
       key={modalKey}
       viewerId={viewerId}
       viewerName={viewerName}
-      savedDraft={quotedPost || initialPrefill ? null : savedDraft}
+      savedDraft={editingPost || quotedPost || initialPrefill ? null : savedDraft}
       quotedPost={quotedPost}
+      editingPost={editingPost}
       initialPrefill={initialPrefill}
       communities={communities}
       knownUsers={knownUsers}
@@ -108,6 +113,7 @@ export function AdvancedThreadComposerModal({
       onSaveDraft={onSaveDraft}
       onClose={onClose}
       onPublish={onPublish}
+      onSaveEditedPost={onSaveEditedPost}
     />
   );
 }
@@ -117,6 +123,7 @@ function ComposerInner({
   viewerName,
   savedDraft,
   quotedPost,
+  editingPost,
   initialPrefill,
   communities,
   knownUsers,
@@ -124,11 +131,13 @@ function ComposerInner({
   onSaveDraft,
   onClose,
   onPublish,
+  onSaveEditedPost,
 }: {
   viewerId: string;
   viewerName: string;
   savedDraft: ComposerDraftPayload | null;
   quotedPost?: SocialPostItem | null;
+  editingPost?: SocialPostItem | null;
   initialPrefill?: { text: string; topics?: string; communityId?: string | null } | null;
   communities: SocialCommunityGroup[];
   knownUsers: SocialUserProfile[];
@@ -136,71 +145,140 @@ function ComposerInner({
   onSaveDraft: (draft: ComposerDraftPayload | null) => void;
   onClose: () => void;
   onPublish: Parameters<typeof AdvancedThreadComposerModal>[0]['onPublish'];
+  onSaveEditedPost?: (postId: string, patch: EditSocialPostPatch) => void;
 }) {
   const palette = usePalette();
+  const isEditing = Boolean(editingPost);
 
-  const [postKind, setPostKind] = useState<PostKind>(savedDraft?.postKind ?? 'thread');
-  const [threadParts, setThreadParts] = useState<string[]>(
-    initialPrefill?.text
-      ? [initialPrefill.text]
-      : savedDraft?.threadParts?.length
-      ? savedDraft.threadParts
-      : ['']
+  const [postKind, setPostKind] = useState<PostKind>(() => {
+    if (editingPost) {
+      return editingPost.postKind === 'standard' ? 'thread' : editingPost.postKind;
+    }
+    return savedDraft?.postKind ?? 'thread';
+  });
+  const [threadParts, setThreadParts] = useState<string[]>(() => {
+    if (editingPost) {
+      return editingPost.threadParts.length > 0 ? [...editingPost.threadParts] : [''];
+    }
+    if (initialPrefill?.text) return [initialPrefill.text];
+    if (savedDraft?.threadParts?.length) return savedDraft.threadParts;
+    return [''];
+  });
+  const [longFormBody, setLongFormBody] = useState(
+    editingPost?.longFormBody ?? savedDraft?.longFormBody ?? ''
   );
-  const [longFormBody, setLongFormBody] = useState(savedDraft?.longFormBody ?? '');
-  const [showLongForm, setShowLongForm] = useState(Boolean(savedDraft?.longFormBody));
-  const [mediaItems, setMediaItems] = useState<SocialMediaItem[]>(savedDraft?.mediaItems ?? []);
+  const [showLongForm, setShowLongForm] = useState(
+    Boolean(
+      editingPost?.longFormBody ||
+        editingPost?.postKind === 'article' ||
+        savedDraft?.longFormBody
+    )
+  );
+  const [mediaItems, setMediaItems] = useState<SocialMediaItem[]>(
+    editingPost ? [...editingPost.mediaItems] : savedDraft?.mediaItems ?? []
+  );
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
 
-  const [topicsText, setTopicsText] = useState(
-    initialPrefill?.topics ?? savedDraft?.topicsText ?? ''
-  );
-  const [audience, setAudience] = useState<Exclude<PostAudience, 'community' | 'selected'>>(
-    savedDraft?.audience && savedDraft.audience !== 'community' && savedDraft.audience !== 'selected'
+  const [topicsText, setTopicsText] = useState(() => {
+    if (editingPost) {
+      return Array.from(new Set([...editingPost.topics, ...editingPost.hashtags])).join(', ');
+    }
+    return initialPrefill?.topics ?? savedDraft?.topicsText ?? '';
+  });
+  const [audience, setAudience] = useState<Exclude<PostAudience, 'community' | 'selected'>>(() => {
+    if (
+      editingPost &&
+      editingPost.audience !== 'community' &&
+      editingPost.audience !== 'selected'
+    ) {
+      return editingPost.audience;
+    }
+    return savedDraft?.audience &&
+      savedDraft.audience !== 'community' &&
+      savedDraft.audience !== 'selected'
       ? savedDraft.audience
-      : 'public'
-  );
+      : 'public';
+  });
   const [replyPermission, setReplyPermission] = useState<ReplyPermission>(
-    savedDraft?.replyPermission ?? 'everyone'
+    editingPost?.replyPermission ?? savedDraft?.replyPermission ?? 'everyone'
   );
   const [communityId, setCommunityId] = useState<string | null>(
-    initialPrefill?.communityId ?? savedDraft?.communityId ?? null
+    editingPost !== undefined && editingPost !== null
+      ? (editingPost.communityId ?? null)
+      : initialPrefill?.communityId ?? savedDraft?.communityId ?? null
   );
   const [showAudienceMenu, setShowAudienceMenu] = useState(false);
   const [showDestinationMenu, setShowDestinationMenu] = useState(false);
 
-  const [isSpoiler, setIsSpoiler] = useState(Boolean(savedDraft?.isSpoiler));
-  const [spoilerWarning, setSpoilerWarning] = useState(savedDraft?.spoilerWarning ?? '');
-  const [isAnonymous, setIsAnonymous] = useState(Boolean(savedDraft?.isAnonymous));
-  const [locationLabel, setLocationLabel] = useState(savedDraft?.locationLabel ?? '');
+  const [isSpoiler, setIsSpoiler] = useState(
+    Boolean(editingPost ? editingPost.isSpoiler : savedDraft?.isSpoiler)
+  );
+  const [spoilerWarning, setSpoilerWarning] = useState(
+    editingPost?.spoilerWarning ?? savedDraft?.spoilerWarning ?? ''
+  );
+  const [isAnonymous, setIsAnonymous] = useState(
+    Boolean(editingPost ? editingPost.isAnonymous : savedDraft?.isAnonymous)
+  );
+  const [locationLabel, setLocationLabel] = useState(
+    editingPost?.locationLabel ?? savedDraft?.locationLabel ?? ''
+  );
   const [showLocationPicker, setShowLocationPicker] = useState(false);
 
-  const [showSchedule, setShowSchedule] = useState(Boolean(savedDraft?.scheduledFor));
+  const [showSchedule, setShowSchedule] = useState(
+    Boolean(!editingPost && savedDraft?.scheduledFor)
+  );
   const [scheduleMinutesFromNow, setScheduleMinutesFromNow] = useState('30');
 
-  const [showPoll, setShowPoll] = useState(false);
-  const [pollQuestion, setPollQuestion] = useState('');
-  const [pollOptions, setPollOptions] = useState<string[]>(['', '']);
-  const [pollMulti, setPollMulti] = useState(false);
-  const [pollAnon, setPollAnon] = useState(false);
-  const [pollAllowAdd, setPollAllowAdd] = useState(true);
+  const [showPoll, setShowPoll] = useState(Boolean(editingPost?.poll));
+  const [pollQuestion, setPollQuestion] = useState(editingPost?.poll?.question ?? '');
+  const [pollOptions, setPollOptions] = useState<string[]>(
+    editingPost?.poll?.options?.length
+      ? editingPost.poll.options.map((o) => o.text)
+      : ['', '']
+  );
+  const [pollMulti, setPollMulti] = useState(Boolean(editingPost?.poll?.allowMultiple));
+  const [pollAnon, setPollAnon] = useState(Boolean(editingPost?.poll?.isAnonymous));
+  const [pollAllowAdd, setPollAllowAdd] = useState(
+    editingPost?.poll ? Boolean(editingPost.poll.allowAddOptions) : true
+  );
 
-  const [debateSideA, setDebateSideA] = useState(savedDraft?.debateSideA ?? 'Quan điểm A');
-  const [debateSideB, setDebateSideB] = useState(savedDraft?.debateSideB ?? 'Quan điểm B');
+  const [debateSideA, setDebateSideA] = useState(
+    editingPost?.debate?.sideALabel ?? savedDraft?.debateSideA ?? 'Quan điểm A'
+  );
+  const [debateSideB, setDebateSideB] = useState(
+    editingPost?.debate?.sideBLabel ?? savedDraft?.debateSideB ?? 'Quan điểm B'
+  );
 
-  const [attachedSetId, setAttachedSetId] = useState(savedDraft?.attachedSetId ?? '');
+  const [attachedSetId, setAttachedSetId] = useState(
+    editingPost?.attachedQuiz?.setId ?? savedDraft?.attachedSetId ?? ''
+  );
   const [showQuizPicker, setShowQuizPicker] = useState(false);
-  const [codeSnippet, setCodeSnippet] = useState(savedDraft?.codeSnippet ?? '');
-  const [showCode, setShowCode] = useState(Boolean(savedDraft?.codeSnippet));
+  const [codeSnippet, setCodeSnippet] = useState(
+    editingPost?.codeSnippet ?? savedDraft?.codeSnippet ?? ''
+  );
+  const [showCode, setShowCode] = useState(
+    Boolean(editingPost?.codeSnippet || savedDraft?.codeSnippet)
+  );
   const [showMentionPicker, setShowMentionPicker] = useState(false);
-  const [mentionedIds, setMentionedIds] = useState<string[]>([]);
-  const [showAdvancedDrawer, setShowAdvancedDrawer] = useState(false);
+  const [mentionedIds, setMentionedIds] = useState<string[]>(
+    editingPost?.mentionedUserIds ? [...editingPost.mentionedUserIds] : []
+  );
+  const [showAdvancedDrawer, setShowAdvancedDrawer] = useState(
+    Boolean(
+      editingPost &&
+        (editingPost.isSpoiler ||
+          editingPost.isAnonymous ||
+          editingPost.locationLabel ||
+          editingPost.topics.length > 0 ||
+          editingPost.postKind !== 'thread')
+    )
+  );
 
   const [stickerOpen, setStickerOpen] = useState(false);
   const [editingVideoCoverItem, setEditingVideoCoverItem] = useState<SocialMediaItem | null>(null);
 
   useEffect(() => {
-    if (quotedPost || initialPrefill) return;
+    if (isEditing || quotedPost || initialPrefill) return;
     const hasContent =
       threadParts.some((p) => p.trim().length > 0) ||
       longFormBody.trim().length > 0 ||
@@ -238,6 +316,7 @@ function ComposerInner({
     debateSideB,
     initialPrefill,
     isAnonymous,
+    isEditing,
     isSpoiler,
     locationLabel,
     longFormBody,
@@ -307,26 +386,83 @@ function ComposerInner({
       .slice(0, 6);
 
     const validPollOpts = pollOptions.map((o) => o.trim()).filter(Boolean);
+    const prevPoll = editingPost?.poll ?? null;
     const poll: UnifiedPoll | null =
       showPoll && pollQuestion.trim() && validPollOpts.length >= 2
         ? {
-            id: `upoll-${Date.now()}`,
+            id: prevPoll?.id ?? `upoll-${Date.now()}`,
             scopeType: communityId ? 'community' : 'post',
             question: pollQuestion.trim(),
-            options: validPollOpts.map((txt, idx) => ({
-              id: `popt-${idx}-${Date.now()}`,
-              text: txt,
-              voterIds: [],
-            })),
+            options: validPollOpts.map((txt, idx) => {
+              const matchedPrev = prevPoll?.options.find(
+                (po) => po.text.trim().toLowerCase() === txt.toLowerCase()
+              );
+              return {
+                id: matchedPrev?.id ?? `popt-${idx}-${Date.now()}`,
+                text: txt,
+                voterIds: matchedPrev?.voterIds ?? [],
+              };
+            }),
             allowMultiple: pollMulti,
             isAnonymous: pollAnon,
             allowAddOptions: pollAllowAdd,
             allowChangeVote: true,
-            isClosed: false,
-            createdBy: viewerId,
-            createdAt: new Date().toISOString(),
+            isClosed: prevPoll?.isClosed ?? false,
+            createdBy: prevPoll?.createdBy ?? viewerId,
+            createdAt: prevPoll?.createdAt ?? new Date().toISOString(),
           }
         : null;
+
+    const resolvedAttachedQuiz = chosenSet
+      ? {
+          setId: chosenSet.id,
+          title: chosenSet.title,
+          questionCount: chosenSet.questions.length,
+          subject: chosenSet.subject,
+        }
+      : attachedSetId && editingPost?.attachedQuiz?.setId === attachedSetId
+      ? editingPost.attachedQuiz
+      : null;
+
+    const resolvedDebate =
+      postKind === 'debate'
+        ? {
+            sideALabel: debateSideA.trim() || 'Quan điểm A',
+            sideBLabel: debateSideB.trim() || 'Quan điểm B',
+            sideAVoterIds: editingPost?.debate?.sideAVoterIds ?? [],
+            sideBVoterIds: editingPost?.debate?.sideBVoterIds ?? [],
+            arguments: editingPost?.debate?.arguments ?? [],
+            aiNeutralSummary: editingPost?.debate?.aiNeutralSummary,
+          }
+        : undefined;
+
+    const resolvedThreadParts =
+      cleanedParts.filter(Boolean).length > 0 ? cleanedParts.filter(Boolean) : ['Chia sẻ mới'];
+
+    if (editingPost && onSaveEditedPost) {
+      onSaveEditedPost(editingPost.id, {
+        postKind: isAnonymous ? 'anonymous' : postKind,
+        threadParts: resolvedThreadParts,
+        longFormBody: showLongForm && longFormBody.trim() ? longFormBody.trim() : undefined,
+        mediaItems,
+        poll,
+        attachedQuiz: resolvedAttachedQuiz,
+        codeSnippet: showCode && codeSnippet.trim() ? codeSnippet.trim() : undefined,
+        debate: resolvedDebate,
+        isSpoiler,
+        spoilerWarning: spoilerWarning.trim(),
+        isAnonymous,
+        audience: communityId ? 'community' : audience,
+        replyPermission,
+        communityId,
+        topics: tags,
+        hashtags: tags,
+        mentionedUserIds: mentionedIds,
+        locationLabel: locationLabel.trim() || null,
+      });
+      onClose();
+      return;
+    }
 
     const scheduledFor =
       showSchedule && Number(scheduleMinutesFromNow) > 0
@@ -335,29 +471,13 @@ function ComposerInner({
 
     onPublish({
       postKind: isAnonymous ? 'anonymous' : postKind,
-      threadParts: cleanedParts.filter(Boolean).length > 0 ? cleanedParts.filter(Boolean) : ['Chia sẻ mới'],
+      threadParts: resolvedThreadParts,
       longFormBody: showLongForm && longFormBody.trim() ? longFormBody.trim() : undefined,
       mediaItems,
       poll,
-      attachedQuiz: chosenSet
-        ? {
-            setId: chosenSet.id,
-            title: chosenSet.title,
-            questionCount: chosenSet.questions.length,
-            subject: chosenSet.subject,
-          }
-        : null,
+      attachedQuiz: resolvedAttachedQuiz,
       codeSnippet: showCode && codeSnippet.trim() ? codeSnippet.trim() : undefined,
-      debate:
-        postKind === 'debate'
-          ? {
-              sideALabel: debateSideA.trim() || 'Quan điểm A',
-              sideBLabel: debateSideB.trim() || 'Quan điểm B',
-              sideAVoterIds: [],
-              sideBVoterIds: [],
-              arguments: [],
-            }
-          : undefined,
+      debate: resolvedDebate,
       repostOfId: quotedPost?.id ?? null,
       isQuote: Boolean(quotedPost),
       isSpoiler,
@@ -391,16 +511,20 @@ function ComposerInner({
 
             <View style={{ alignItems: 'center', flex: 1 }}>
               <Text style={[typography.title, { color: palette.ink }]}>
-                {quotedPost ? 'Trích dẫn bài viết' : 'Bài viết mới'}
+                {isEditing
+                  ? 'Chỉnh sửa bài viết'
+                  : quotedPost
+                  ? 'Trích dẫn bài viết'
+                  : 'Bài viết mới'}
               </Text>
               {totalChars > 0 ? (
                 <Text style={{ fontSize: 11, color: palette.inkMuted }}>
-                  Đã lưu nháp · {totalChars}/4.000
+                  {isEditing ? `Đang sửa toàn bộ bài viết · ${totalChars}/4.000` : `Đã lưu nháp · ${totalChars}/4.000`}
                 </Text>
               ) : null}
             </View>
 
-            {savedDraft && !quotedPost ? (
+            {savedDraft && !quotedPost && !isEditing ? (
               <Pressable
                 onPress={() => {
                   onSaveDraft(null);
@@ -483,8 +607,8 @@ function ComposerInner({
                         {postKind === 'ghost'
                           ? 'Tự hủy 24h'
                           : postKind === 'debate'
-                          ? 'Tranh biện'
-                          : 'Bài viết dài'}
+                            ? 'Tranh biện'
+                            : 'Bài viết dài'}
                       </Text>
                     </View>
                   ) : null}
@@ -617,7 +741,7 @@ function ComposerInner({
 
                 {threadParts.length > 1 ? (
                   <View style={{ gap: 4, paddingTop: 4 }}>
-                    <Pressable accessibilityRole="button" accessibilityLabel="Di chuyển lên" disabled={idx === 0} onPress={() => movePart(idx, -1)}>
+                    <Pressable disabled={idx === 0} onPress={() => movePart(idx, -1)}>
                       <AppIcon
                         name="chevron-up"
                         size={17}
@@ -625,8 +749,6 @@ function ComposerInner({
                       />
                     </Pressable>
                     <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Di chuyển xuống"
                       disabled={idx === threadParts.length - 1}
                       onPress={() => movePart(idx, 1)}
                     >
@@ -639,8 +761,6 @@ function ComposerInner({
                       />
                     </Pressable>
                     <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Xóa mục này"
                       onPress={() => setThreadParts((prev) => prev.filter((_, i) => i !== idx))}
                     >
                       <AppIcon name="close-circle-outline" size={17} color={palette.danger} />
@@ -765,8 +885,6 @@ function ComposerInner({
                       </Pressable>
                     ) : null}
                     <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Đóng"
                       onPress={() => setMediaItems((prev) => prev.filter((x) => x.id !== m.id))}
                       style={[styles.removeMediaBtn, { backgroundColor: palette.danger }]}
                     >
@@ -791,7 +909,7 @@ function ComposerInner({
                 >
                   Bộ đề: {chosenSet.title} ({chosenSet.questions.length} câu)
                 </Text>
-                <Pressable accessibilityRole="button" accessibilityLabel="Bỏ chọn" onPress={() => setAttachedSetId('')}>
+                <Pressable onPress={() => setAttachedSetId('')}>
                   <AppIcon name="close-circle" size={17} color={palette.inkMuted} />
                 </Pressable>
               </View>
@@ -811,7 +929,7 @@ function ComposerInner({
                   <Text style={{ fontSize: 13, fontWeight: '800', color: palette.ink }}>
                     Tạo khảo sát
                   </Text>
-                  <Pressable accessibilityRole="button" accessibilityLabel="Đóng" onPress={() => setShowPoll(false)}>
+                  <Pressable onPress={() => setShowPoll(false)}>
                     <AppIcon name="close" size={17} color={palette.inkMuted} />
                   </Pressable>
                 </View>
@@ -1260,12 +1378,12 @@ function ComposerInner({
                           {rp === 'everyone'
                             ? 'Mọi người'
                             : rp === 'followers'
-                            ? 'Người theo dõi'
-                            : rp === 'friends'
-                            ? 'Bạn bè'
-                            : rp === 'mentioned'
-                            ? 'Người được nhắc'
-                            : 'Tắt bình luận'}
+                              ? 'Người theo dõi'
+                              : rp === 'friends'
+                                ? 'Bạn bè'
+                                : rp === 'mentioned'
+                                  ? 'Người được nhắc'
+                                  : 'Tắt bình luận'}
                         </Text>
                       </Pressable>
                     )
@@ -1276,12 +1394,12 @@ function ComposerInner({
           </ScrollView>
 
           <Button
-            icon="paper-plane"
+            icon={isEditing ? 'checkmark-circle' : 'paper-plane'}
             disabled={!validToSubmit}
             onPress={handlePublishClick}
             fullWidth
           >
-            {showSchedule ? 'Hẹn giờ đăng' : 'Đăng bài'}
+            {isEditing ? 'Lưu thay đổi' : showSchedule ? 'Hẹn giờ đăng' : 'Đăng bài'}
           </Button>
         </Card>
       </View>

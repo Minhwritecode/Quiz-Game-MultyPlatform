@@ -184,6 +184,16 @@ export async function syncUserProgressToCloud(input: {
       data: { papyrus_sync: mergedSync },
     }).catch(() => undefined);
 
+    if (input.coverUrl !== undefined) {
+      await supabase
+        .rpc('update_my_profile_media', {
+          p_cover_url: input.coverUrl,
+          p_avatar_url: null,
+          p_clear_cover: input.coverUrl === null,
+        })
+        .then(() => undefined, () => undefined);
+    }
+
     const profilePatch: Record<string, unknown> = {};
     if (input.coverUrl !== undefined) profilePatch.cover_url = input.coverUrl;
     if (input.bio !== undefined) profilePatch.bio = input.bio;
@@ -192,8 +202,7 @@ export async function syncUserProgressToCloud(input: {
     if (Object.keys(profilePatch).length > 0) {
       await supabase
         .from('profiles')
-        .update(profilePatch)
-        .eq('id', authUser.id)
+        .upsert({ id: authUser.id, ...profilePatch }, { onConflict: 'id' })
         .then(() => undefined, () => undefined);
     }
 

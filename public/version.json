@@ -1,5 +1,5 @@
 {
-  "version": "3.0.0",
-  "build": "20261126-2055",
-  "notes": "Papyrus v3.0.0 — Warm Paper & Egyptian Ink Design System, Meta Threads Social & Study Communities, Dedicated Messaging Center, 24h Grouped Stories, Real-Time Multi-Source Search Engine, GIPHY Integration, Passkey/2FA Security & Admin Document Gift Center"
+  "version": "3.1.0",
+  "build": "20261203-2140",
+  "notes": "Papyrus v3.1.0 — Cloud Media Storage (papyrus-media) for Profile Covers & Story Videos, Full Post Editor, Thin Luminous Story Avatar Rings, Instant Multi-Source Press & Study Search Engine (VNExpress, VTV, VietNamNet, Tuoi Tre, Dan Tri, Thanh Nien, Stack Overflow, freeCodeCamp, ScienceDaily, arXiv, Wikipedia, OpenAlex, Hacker News), and Doc-to-Quiz Background Jobs"
 }

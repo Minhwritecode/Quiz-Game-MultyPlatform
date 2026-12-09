@@ -1,6 +1,6 @@
 import { errorMessage } from '@/core/domain/failure';
 import { AppIcon } from '@/shared/AppIcon';
-import { createElement, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Image,
   Modal,
@@ -40,6 +40,7 @@ import {
   StoryComposerModal,
   StoryViewerModal,
 } from '@/features/community/presentation/StoryModalViewer';
+import { StoryAvatarRing } from '@/features/community/presentation/StoryAvatarRing';
 import { FriendsDiscoveryHub } from '@/features/community/presentation/FriendsDiscoveryHub';
 import { isStoryActive24h, type ScholarStory } from '@/features/community/domain/models';
 import { useSocialStore } from '@/features/social/state/useSocialStore';
@@ -57,7 +58,6 @@ import {
   syncUserProgressToCloud,
 } from '@/composition/preferences';
 import {
-  compressCoverImageFileWeb,
   pickAvatarImageDataUrl,
   pickCoverImageDataUrl,
 } from '@/composition/platform';
@@ -66,80 +66,6 @@ import { DUEL_CATEGORIES, getEloTier } from '@/features/room-battle/domain/elo';
 import { sfx } from '@/core/audio/sfx';
 
 type ProfileTab = 'timeline' | 'saved' | 'vault' | 'insights' | 'friends' | 'about';
-
-function WebCoverFileLabel({
-  disabled,
-  label,
-  variant = 'pill',
-  children,
-  onPickFile,
-}: {
-  disabled?: boolean;
-  label: string;
-  variant?: 'pill' | 'block';
-  children: ReactNode;
-  onPickFile: (file: File) => void;
-}) {
-  return createElement(
-    'label',
-    {
-      role: 'button',
-      'aria-label': label,
-      style:
-        variant === 'block'
-          ? {
-              display: 'flex',
-              width: '100%',
-              boxSizing: 'border-box',
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 8,
-              paddingTop: 11,
-              paddingBottom: 11,
-              paddingLeft: 14,
-              paddingRight: 14,
-              borderRadius: 12,
-              border: '1px solid rgba(28, 63, 148, 0.28)',
-              backgroundColor: 'rgba(28, 63, 148, 0.09)',
-              cursor: disabled ? 'default' : 'pointer',
-              userSelect: 'none',
-            }
-          : {
-              display: 'inline-flex',
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 5,
-              paddingTop: 4,
-              paddingBottom: 4,
-              paddingLeft: 8,
-              paddingRight: 6,
-              borderRadius: 999,
-              cursor: disabled ? 'default' : 'pointer',
-              userSelect: 'none',
-            },
-    },
-    children,
-    createElement('input', {
-      type: 'file',
-      accept: 'image/*',
-      disabled,
-      onChange: (event: { target?: { files?: FileList | null; value?: string } }) => {
-        const file = event?.target?.files?.[0];
-        if (event?.target) {
-          event.target.value = '';
-        }
-        if (file) {
-          onPickFile(file);
-        }
-      },
-      style: {
-        display: 'none',
-      },
-    })
-  );
-}
 
 const PROFILE_META_KEY = 'papyrus.profile.meta.v2';
 const DAY_LABELS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
@@ -307,12 +233,14 @@ export default function ProfileScreen() {
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [coverBusy, setCoverBusy] = useState(false);
   const [avatarModalOpen, setAvatarModalOpen] = useState(false);
+  const [coverModalOpen, setCoverModalOpen] = useState(false);
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [storyComposerOpen, setStoryComposerOpen] = useState(() => params.composeStory === '1');
   const [storyManagerOpen, setStoryManagerOpen] = useState(false);
   const [viewingStoryGroup, setViewingStoryGroup] = useState<ScholarStory[] | null>(null);
   const [threadComposerOpen, setThreadComposerOpen] = useState(false);
   const [quotedPost, setQuotedPost] = useState<SocialPostItem | null>(null);
+  const [editingPost, setEditingPost] = useState<SocialPostItem | null>(null);
   const [readingAdminDoc, setReadingAdminDoc] = useState<AdminManagedDocument | null>(null);
   const [appealDrafts, setAppealDrafts] = useState<Record<string, string>>({});
   const [insightsPeriod, setInsightsPeriod] = useState<'7d' | '30d'>('7d');
@@ -598,20 +526,7 @@ export default function ProfileScreen() {
       const dataUrl = await pickCoverImageDataUrl();
       if (!dataUrl) return;
       await persistCoverSelection(dataUrl);
-      setMessage('Đã cập nhật ảnh bìa trang cá nhân.');
-    } catch (error) {
-      setMessage(errorMessage(error, 'Không thể đổi ảnh bìa lúc này.'));
-    } finally {
-      setCoverBusy(false);
-    }
-  }
-
-  async function handleWebCoverFilePicked(file: File) {
-    if (!file || isGuest || coverBusy) return;
-    setCoverBusy(true);
-    try {
-      const dataUrl = await compressCoverImageFileWeb(file);
-      await persistCoverSelection(dataUrl);
+      setCoverModalOpen(false);
       setMessage('Đã cập nhật ảnh bìa trang cá nhân.');
     } catch (error) {
       setMessage(errorMessage(error, 'Không thể đổi ảnh bìa lúc này.'));
@@ -851,31 +766,19 @@ export default function ProfileScreen() {
                         ]}
                       />
                     ))}
-                    {Platform.OS === 'web' ? (
-                      <WebCoverFileLabel
-                        disabled={coverBusy}
-                        label="Chọn ảnh bìa từ thiết bị"
-                        variant="pill"
-                        onPickFile={(file) => void handleWebCoverFilePicked(file)}
-                      >
-                        <AppIcon name="camera" size={14} color="#FFFFFF" />
-                        <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '800' }}>
-                          {coverBusy ? 'Đang tải…' : 'Đổi ảnh bìa'}
-                        </Text>
-                      </WebCoverFileLabel>
-                    ) : (
-                      <Pressable
-                        accessibilityRole="button"
-                        disabled={coverBusy}
-                        onPress={() => void handlePickCoverPhoto()}
-                        style={styles.changeCoverBtn}
-                      >
-                        <AppIcon name="camera" size={14} color="#FFFFFF" />
-                        <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '800' }}>
-                          {coverBusy ? 'Đang tải…' : 'Đổi ảnh bìa'}
-                        </Text>
-                      </Pressable>
-                    )}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Đổi ảnh bìa"
+                      disabled={coverBusy}
+                      hitSlop={8}
+                      onPress={() => setCoverModalOpen(true)}
+                      style={styles.changeCoverBtn}
+                    >
+                      <AppIcon name="camera" size={14} color="#FFFFFF" />
+                      <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '800' }}>
+                        {coverBusy ? 'Đang tải…' : 'Đổi ảnh bìa'}
+                      </Text>
+                    </Pressable>
                   </View>
                 ) : null}
               </View>
@@ -888,30 +791,45 @@ export default function ProfileScreen() {
                     onPress={() => setAvatarModalOpen(true)}
                     style={styles.overlappingAvatarWrap}
                   >
-                    {viewerAvatar ? (
-                      <Image
-                        source={{ uri: viewerAvatar }}
-                        style={[styles.fbAvatarImg, { borderColor: palette.paperRaised }]}
-                      />
-                    ) : (
-                      <View
-                        style={[
-                          styles.fbAvatarImg,
-                          {
-                            backgroundColor: palette.indigo,
-                            borderColor: palette.paperRaised,
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={{ fontSize: 34, fontWeight: '800', color: palette.onPrimary }}
+                    <StoryAvatarRing
+                      size={104}
+                      hasStory={!isGuest && myActive24hStories.length > 0}
+                      seen={false}
+                      ringThickness={2.4}
+                      gapWidth={2.5}
+                    >
+                      {viewerAvatar ? (
+                        <Image
+                          source={{ uri: viewerAvatar }}
+                          style={[
+                            styles.fbAvatarImg,
+                            {
+                              borderWidth: myActive24hStories.length > 0 ? 0 : 4,
+                              borderColor: palette.paperRaised,
+                            },
+                          ]}
+                        />
+                      ) : (
+                        <View
+                          style={[
+                            styles.fbAvatarImg,
+                            {
+                              backgroundColor: palette.indigo,
+                              borderWidth: myActive24hStories.length > 0 ? 0 : 4,
+                              borderColor: palette.paperRaised,
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            },
+                          ]}
                         >
-                          {initials}
-                        </Text>
-                      </View>
-                    )}
+                          <Text
+                            style={{ fontSize: 34, fontWeight: '800', color: palette.onPrimary }}
+                          >
+                            {initials}
+                          </Text>
+                        </View>
+                      )}
+                    </StoryAvatarRing>
                     {user ? (
                       <View
                         style={[
@@ -1220,6 +1138,7 @@ export default function ProfileScreen() {
                       onReactPost={(pid, r) => togglePostEmojiReaction(pid, r, viewerId)}
                       onTogglePureRepost={(pid) => togglePureRepost(pid, viewerId)}
                       onOpenQuoteComposer={(target) => {
+                        setEditingPost(null);
                         setQuotedPost(target);
                         setThreadComposerOpen(true);
                       }}
@@ -1227,6 +1146,11 @@ export default function ProfileScreen() {
                       onToggleFavourite={(pid) => toggleFavouritePost(viewerId, pid)}
                       onTogglePin={(pid, sc) => togglePinPost(pid, sc)}
                       onEditPost={(pid, parts, lf) => editSocialPost(pid, viewerId, parts, lf)}
+                      onOpenEditComposer={(target) => {
+                        setQuotedPost(null);
+                        setEditingPost(target);
+                        setThreadComposerOpen(true);
+                      }}
                       onDeleteOrArchive={(pid, mode) => deleteOrArchivePost(pid, viewerId, mode)}
                       onSummarizeAi={(pid) => summarizePostWithAi(pid)}
                       onVotePoll={(pid, oid) => voteUnifiedPoll('post', pid, oid, viewerId)}
@@ -1992,29 +1916,15 @@ export default function ProfileScreen() {
 
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
               {!isGuest ? (
-                Platform.OS === 'web' ? (
-                  <WebCoverFileLabel
-                    disabled={coverBusy}
-                    label="Chọn ảnh bìa mới từ thiết bị"
-                    variant="block"
-                    onPickFile={(file) => void handleWebCoverFilePicked(file)}
-                  >
-                    <AppIcon name="image-outline" size={18} color={palette.indigo} />
-                    <Text style={{ fontSize: 13, fontWeight: '800', color: palette.indigo }}>
-                      {coverBusy ? 'Đang tải ảnh bìa…' : 'Chọn ảnh bìa mới từ thiết bị'}
-                    </Text>
-                  </WebCoverFileLabel>
-                ) : (
-                  <Button
-                    variant="secondary"
-                    icon="image-outline"
-                    disabled={coverBusy}
-                    onPress={() => void handlePickCoverPhoto()}
-                    fullWidth
-                  >
-                    {coverBusy ? 'Đang tải ảnh bìa…' : 'Chọn ảnh bìa mới từ thiết bị'}
-                  </Button>
-                )
+                <Button
+                  variant="secondary"
+                  icon="image-outline"
+                  disabled={coverBusy}
+                  onPress={() => void handlePickCoverPhoto()}
+                  fullWidth
+                >
+                  {coverBusy ? 'Đang tải ảnh bìa…' : 'Chọn ảnh bìa mới từ thiết bị'}
+                </Button>
               ) : null}
               {user ? (
                 <TextInput
@@ -2171,6 +2081,21 @@ export default function ProfileScreen() {
                   <AppIcon name="close" size={22} color={palette.inkMuted} />
                 </Pressable>
               </View>
+              {myActive24hStories.length > 0 ? (
+                <View style={{ marginBottom: spacing.xs }}>
+                  <Button
+                    variant="secondary"
+                    icon="play-circle-outline"
+                    onPress={() => {
+                      setAvatarModalOpen(false);
+                      setViewingStoryGroup(myActive24hStories);
+                    }}
+                    fullWidth
+                  >
+                    Xem tin 24 giờ của bạn ({myActive24hStories.length})
+                  </Button>
+                </View>
+              ) : null}
               <Button
                 icon="image-outline"
                 disabled={avatarBusy}
@@ -2198,6 +2123,85 @@ export default function ProfileScreen() {
                     </View>
                     <Text style={{ fontSize: 11, color: palette.ink }} numberOfLines={1}>
                       {preset.label}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            </Card>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* COVER PHOTO MODAL (Identical 100% reliable pattern as Avatar Modal!) */}
+      <Modal
+        visible={coverModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setCoverModalOpen(false)}
+      >
+        <Pressable style={styles.modalBackdrop} onPress={() => setCoverModalOpen(false)}>
+          <Pressable style={{ width: '100%', maxWidth: 420 }} onPress={() => undefined}>
+            <Card
+              style={{
+                padding: spacing.lg,
+                borderRadius: radii.lg,
+                backgroundColor: palette.paper,
+                gap: spacing.sm,
+              }}
+            >
+              <View
+                style={{
+                  flexDirection: 'row',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                }}
+              >
+                <Text style={[typography.title, { color: palette.ink }]}>
+                  Cập nhật ảnh bìa trang cá nhân
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Đóng"
+                  onPress={() => setCoverModalOpen(false)}
+                >
+                  <AppIcon name="close" size={22} color={palette.inkMuted} />
+                </Pressable>
+              </View>
+
+              <Button
+                icon="image-outline"
+                disabled={coverBusy}
+                onPress={() => void handlePickCoverPhoto()}
+                fullWidth
+              >
+                {coverBusy ? 'Đang tải ảnh bìa…' : 'Chọn ảnh bìa từ thiết bị'}
+              </Button>
+
+              <Text style={{ fontSize: 12, fontWeight: '700', color: palette.inkMuted, marginTop: 4 }}>
+                Hoặc chọn màu nền chuyển sắc:
+              </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                {COVER_PRESETS.map((cp) => (
+                  <Pressable
+                    key={cp.id}
+                    disabled={coverBusy}
+                    onPress={async () => {
+                      await persistCoverSelection(null, cp.id);
+                      setCoverModalOpen(false);
+                      setMessage(`Đã chuyển sang bìa ${cp.label}.`);
+                    }}
+                    style={[
+                      styles.presetItem,
+                      {
+                        width: '47%',
+                        backgroundColor: cp.c1,
+                        borderColor:
+                          coverPresetId === cp.id && !effectiveCoverUrl ? '#FFFFFF' : palette.paperMuted,
+                      },
+                    ]}
+                  >
+                    <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#FFFFFF' }}>
+                      {cp.label}
                     </Text>
                   </Pressable>
                 ))}
@@ -2313,6 +2317,7 @@ export default function ProfileScreen() {
         viewerName={viewerName}
         savedDraft={mySlice?.draft ?? null}
         quotedPost={quotedPost}
+        editingPost={editingPost}
         communities={communities}
         knownUsers={Object.values(profilesById)}
         questionSets={allSets}
@@ -2322,6 +2327,13 @@ export default function ProfileScreen() {
         onClose={() => {
           setThreadComposerOpen(false);
           setQuotedPost(null);
+          setEditingPost(null);
+        }}
+        onSaveEditedPost={(pid, patch) => {
+          if (isGuest) return;
+          editSocialPost(pid, viewerId, patch);
+          setEditingPost(null);
+          setMessage('Đã cập nhật toàn bộ nội dung bài viết.');
         }}
         onPublish={(payload) => {
           if (isGuest) return;

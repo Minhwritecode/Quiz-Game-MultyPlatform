@@ -2,15 +2,15 @@
   <img src="assets/icon.png" width="128" height="128" alt="Papyrus Logo" />
 </p>
 
-<h1 align="center">Papyrus v3.0</h1>
+<h1 align="center">Papyrus v3.1</h1>
 
 <p align="center">
   <strong>From Ancient Scroll to AI Power.</strong><br/>
-  A cross-platform (iOS · Android · Web) AI study studio, 3D gamified learning arena, real-time multiplayer quiz platform, and academic social network built with Expo Router, Three.js, and Supabase.
+  A cross-platform (iOS · Android · Web) AI study studio, 3D gamified learning arena, live multiplayer quiz platform, and academic social network built with Expo Router, Three.js, and Supabase.
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/Release-v3.0.0-1C3F94?style=flat-square" />
+  <img alt="Version" src="https://img.shields.io/badge/Release-v3.1.0-1C3F94?style=flat-square" />
   <img alt="Expo & React Native" src="https://img.shields.io/badge/Expo%20%2B%20React%20Native-0.88-4F46E5?style=flat-square" />
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-Strict-3178C6?style=flat-square" />
   <img alt="Three.js & Blender" src="https://img.shields.io/badge/3D-Three.js%20%2B%20Blender%204.2-7C3AED?style=flat-square" />
@@ -28,11 +28,11 @@
 - **9.5s Optical-Illusion Onboarding Video (Remotion)**: Plays once per newly signed-in account (`WebM 662 KB`, `MP4 faststart 1.1 MB`, `WebP poster 21 KB`) with instant replay available in **Settings**.
 
 ### 2. Multimodal Papybot AI Tutor, Document OCR & Streaming Quiz Engine
-- **Multi-Source Document Intake**: Multi-page camera & gallery scan sessions with **on-device ML Kit OCR**, plus direct **PDF**, **DOCX**, **Markdown**, and **TXT** text extraction.
-- **Streaming AI Quiz Generation**: Real-time question streaming via the `generate-questions` Edge Function with single-question regeneration, fill-missing-questions, offline job queueing with automatic retry on reconnect, and a **6-Format Question Editor** (Multiple Choice single/multi-select, True/False, Poll, Word Cloud, 5-star/10-point Rating, and Open Text with monospace Code Snippets and CSV import/export).
+- **Multi-Source Document Intake & Source Handoff**: Multi-page camera & gallery scan sessions with **on-device ML Kit OCR**, plus direct **PDF**, **DOCX**, **Markdown**, and **TXT** extraction that hands verified source text directly into the quiz generator queue with per-account background job recovery and a **2-Column Library Shelf** on `/library`.
+- **Streaming AI Quiz Generation**: Question streaming via the `generate-questions` Edge Function with single-question regeneration, fill-missing-questions partial recovery, safe idempotent saving, and a **6-Format Question Editor** (Multiple Choice single/multi-select, True/False, Poll, Word Cloud, 5-star/10-point Rating, and Open Text with monospace Code Snippets and CSV import/export).
 - **Multimodal Papybot Tutor (`pgvector` RAG)**: Conversational AI tutor supporting natural dialogue, camera/photo attachments, PDF/DOCX uploads, microphone speech-to-text, text-to-speech lecture playback, source-grounded `pgvector` retrieval, and cross-device chat history sync.
 
-### 3. Gamified 3D Action Modes & Real-Time Multiplayer Arena
+### 3. Gamified 3D Action Modes & Live Multiplayer Arena
 - **3D Target Archer (`/games/archer`)**: Non-quiz action reflex game where learners aim and shoot arrows at moving 3D concept targets matching the active prompt.
 - **3D Alchemy Cauldron (`/games/alchemy`)**: Interactive 3D sorting and synthesis lab for categorizing terms, formulas, and reactions into elemental cauldrons.
 - **3D Survival Boss Arena (`/games/survival`)**: High-stakes 3-heart streak combat starring rigged 3D characters, elemental spells, combo multipliers, and WebGL memory-safe disposal.
@@ -42,14 +42,14 @@
   - **Server-authoritative scoring** via `submit_answer` RPC, 30s disconnect grace period, automatic host migration, category-specific ELO ratings, and **Global & Friends Leaderboards**.
 
 ### 4. Production Social Network, Study Communities & Dedicated Messaging
-- **Meta Threads-Style Social Feed (`/community`)**:
-  - Clean, distraction-free Thread Composer supporting connected multi-part threads, auto-saved per-account drafts, multi-image carousels, **Video Cover Frame Editor** (`9:16`, `16:9`, `4:5`, `1:1`), **GIPHY Sticker & GIF Picker**, interactive polls, attached playable quizzes, code blocks, 24h auto-expiring Ghost Posts, spoiler gates, anonymous posts, 2-side Debate mode, and scheduled publishing.
+- **Meta Threads-Style Social Feed (`/community`) & Full Post Editor**:
+  - Distraction-free Thread Composer and **Full Post Editor** supporting creation and full-field editing across multi-part threads, long-form articles, multi-image/video carousels, **Video Cover Frame Editor** (`9:16`, `16:9`, `4:5`, `1:1`), **GIPHY Sticker & GIF Picker**, interactive polls, attached playable quizzes, code snippets, 24h auto-expiring Ghost Posts, spoiler gates, anonymous posts, 2-side Debate mode, topics, audience & reply permissions, location labels, and scheduled publishing.
   - Customizable feed modes (*For You*, *Following*, *Friends*, *Trending*, *Academic*, *Debate*, *Nearby Area Clusters*, and user-created *Custom Feeds*) plus natural-language AI feed filtering.
-- **24-Hour Grouped Stories & Profile Story Manager**:
-  - Active stories (`< 24h`) automatically group into **one single 9:16 Story Box per author** with segmented progress bars, tap-left/right slide flipping, and **100% full-length video playback**.
-  - Built-in **Story Manager** on `/profile` allowing users to review all posted stories and selectively pin individual stories as permanent profile highlights.
-- **Real-Time Multi-Source Search Engine**:
-  - Live discovery across **Google News**, **Wikipedia (VI/EN)**, **OpenAlex**, and **Hacker News** with article hero thumbnails, one-click search engine reset, instant source-to-AI-Quiz generation, document library saving, and 24h Story / Thread sharing.
+- **24-Hour Grouped Stories, Cloud Media Storage & Luminous Avatar Rings**:
+  - Active stories (`< 24h`) group into **one single 9:16 Story Box per author** with segmented progress bars, tap-left/right slide flipping, **viewer & reaction analytics**, and cloud-persisted full-length video playback via the Supabase **`papyrus-media`** Storage bucket (also powering persistent profile cover banners and avatars across mobile Safari and Web).
+  - Avatars across feeds, profiles, stories, and discovery cards display a **thin, silky-smooth glowing luminous ring (`StoryAvatarRing`)** whenever an author has active 24-hour stories, plus a built-in **Story Manager** on `/profile` for reviewing and pinning story highlights.
+- **Instant Multi-Source Knowledge & Press Search Engine (`/api/search`)**:
+  - Keystroke-instant live discovery starting from character 1 with source category filters (*All Sources*, *News & Current Affairs*, *Stack Overflow & Code*, *Science & Research*, *Daily Knowledge*) across **VNExpress**, **VTV News**, **VietNamNet**, **Tuổi Trẻ**, **Dân Trí**, **Thanh Niên**, **Stack Overflow**, **freeCodeCamp**, **ScienceDaily**, **arXiv Research**, **Wikipedia (VI/EN)**, **OpenAlex**, **Dev.to**, **Hacker News**, and **Google News**, complete with thumbnails and one-tap AI Quiz generation or document library saving.
 - **Study Communities & RBAC Groups**: Public, Private, and Hidden communities with Owner / Admin / Moderator / Member roles, post approval queues, live study events with RSVP, and contribution points.
 - **Dedicated Messaging Center (`/messages`)**: Split-pane desktop and mobile-first 1-on-1 & Group chat with message requests, replies, forwarding, editing, unsend/recall, pinned messages, voice notes, GIPHY stickers/GIFs, polls, and permission-aware embedded `SharedPostCard` previews.
 - **Unified Social Graph & Strict Guest Isolation**: Real Supabase synchronization across profiles, posts, stories, communities, and messages; distinct 1-way Follow (with Private Account approval) vs. 2-way Friendships; Block/Mute/Restrict enforcement; and strict read-only Guest isolation.
@@ -82,7 +82,7 @@ Quiz-Game-MultyPlatform/
 │   │                         # onboarding, profile, question-sets, quiz-generation, release,
 │   │                         # reminders, room-battle, scan-ocr, social, streak, study, sync)
 │   └── shared/               # Reusable UI primitives, PapyrusLoader, Model3DView & Three.js scenes
-├── api/                      # Vercel Serverless AI gateway (/api/papybot)
+├── api/                      # Vercel Serverless APIs (/api/papybot, /api/search, /api/webauthn)
 ├── supabase/
 │   ├── migrations/           # PostgreSQL migrations (RLS, RPCs, pgvector RAG, social, stories, admin gifts)
 │   ├── functions/            # Deno Edge Functions (generate-questions, papybot, rag-ingest, billing, delete-account)
@@ -169,8 +169,8 @@ npm run android    # Run on Android Emulator
 Pull and run the pre-built production container published by GitHub Actions:
 
 ```bash
-docker pull ghcr.io/minhwritecode/papyrus-web:3.0.0
-docker run -d -p 8080:80 --name papyrus-web ghcr.io/minhwritecode/papyrus-web:3.0.0
+docker pull ghcr.io/minhwritecode/papyrus-web:3.1.0
+docker run -d -p 8080:80 --name papyrus-web ghcr.io/minhwritecode/papyrus-web:3.1.0
 ```
 
 Or build locally with Docker Compose:

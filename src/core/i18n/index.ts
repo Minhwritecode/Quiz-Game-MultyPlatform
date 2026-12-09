@@ -132,7 +132,7 @@ export const translations = {
       featScanTitle: 'Quét tài liệu OCR',
       featScanSub: 'Chụp ảnh sách hoặc dán văn bản để AI tạo trắc nghiệm',
       featBattleTitle: 'Phòng đấu 2–4 người',
-      featBattleSub: 'Thi đấu giải đố với bạn bè thời gian thực có tính điểm',
+      featBattleSub: 'Thi đấu giải đố trực tuyến có tính điểm cùng bạn bè',
       featSyncTitle: 'Đồng bộ đám mây',
       featSyncSub: 'Lưu trữ thư viện trên Supabase để dùng trên mọi thiết bị',
       featMatchTitle: 'Lật thẻ Ghép đôi',
@@ -211,7 +211,7 @@ export const translations = {
     battle: {
       badge: 'ĐẤU TRƯỜNG ONLINE',
       title: 'Đấu trường trực tuyến',
-      sub: 'Thi đấu trắc nghiệm thời gian thực 2–4 người với bạn bè.',
+      sub: 'Thi đấu trắc nghiệm trực tuyến 2–4 người cùng bạn bè.',
       enterPin: 'Nhập mã PIN phòng đấu',
       pinPlaceholder: 'MÃ PIN (6 KÝ TỰ)',
       joinRoom: 'Vào phòng ngay',

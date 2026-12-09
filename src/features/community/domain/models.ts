@@ -170,7 +170,17 @@ export interface GroupChatMessage {
 export interface DailyKnowledgeArticle {
   id: string;
   source:
+    | 'VNExpress'
+    | 'VTV News'
+    | 'VietNamNet'
+    | 'Tuổi Trẻ'
+    | 'Dân Trí'
+    | 'Thanh Niên'
     | 'Google News'
+    | 'Stack Overflow'
+    | 'freeCodeCamp'
+    | 'ScienceDaily'
+    | 'arXiv Research'
     | 'Wikipedia VI'
     | 'Wikipedia EN'
     | 'Dev.to Tech'

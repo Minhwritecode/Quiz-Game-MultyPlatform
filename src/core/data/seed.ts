@@ -68,8 +68,8 @@ const coreSeedQuestionSets: QuestionSet[] = [
         options: [
           'Lưu trữ dữ liệu có cấu trúc, quan hệ và truy vấn nhanh ngoại tuyến',
           'Lưu trữ file video dung lượng lớn hàng chục GB',
-          'Giao tiếp trực tiếp thời gian thực giữa 100 thiết bị',
-          'Render đồ họa 3D thời gian thực',
+          'Giao tiếp trực tiếp đồng bộ giữa 100 thiết bị',
+          'Render đồ họa 3D mượt mà trên trình duyệt',
         ],
         correctIndex: 0,
         explanation: 'SQLite là RDBMS nhúng lý tưởng cho lưu trữ cục bộ, hỗ trợ ACID và truy vấn SQL phức tạp không cần server.',

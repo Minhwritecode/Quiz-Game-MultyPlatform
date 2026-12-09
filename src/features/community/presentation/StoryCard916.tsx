@@ -3,6 +3,7 @@ import { Image, Platform, Pressable, StyleSheet, Text, View, type ViewStyle } fr
 import { AppIcon } from '@/shared/AppIcon';
 import type { ScholarStory } from '../domain/models';
 import { usePalette } from '@/shared/ui';
+import { StoryAvatarRing } from './StoryAvatarRing';
 
 /**
  * Facebook-Style "Create Story" 9:16 Card (Warm Paper & Egyptian Ink).
@@ -158,24 +159,23 @@ export const StoryCard916 = memo(function StoryCard916({
         ) : null}
 
         <View style={styles.topRow}>
-          <View
-            style={[
-              styles.avatarRing,
-              {
-                borderColor: seen ? palette.paperMuted : palette.indigo,
-              },
-            ]}
+          <StoryAvatarRing
+            size={30}
+            hasStory
+            seen={seen}
+            ringThickness={1.8}
+            gapWidth={1.5}
           >
-            {story.authorAvatar ? (
-              <Image source={{ uri: story.authorAvatar }} style={styles.avatarImg} />
-            ) : (
-              <View style={[styles.avatarFallback, { backgroundColor: palette.indigo }]}>
+            <View style={[styles.avatarInner, { backgroundColor: palette.indigo }]}>
+              {story.authorAvatar ? (
+                <Image source={{ uri: story.authorAvatar }} style={styles.avatarImg} />
+              ) : (
                 <Text style={{ color: palette.onPrimary, fontSize: 12, fontWeight: '900' }}>
                   {initial}
                 </Text>
-              </View>
-            )}
-          </View>
+              )}
+            </View>
+          </StoryAvatarRing>
 
           {totalCount > 1 ? (
             <View style={styles.videoBadge}>
@@ -294,27 +294,18 @@ const styles = StyleSheet.create({
     paddingTop: 6,
     zIndex: 2,
   },
-  avatarRing: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    borderWidth: 2.5,
-    padding: 2,
-    backgroundColor: 'rgba(15, 23, 42, 0.55)',
+  avatarInner: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
   avatarImg: {
     width: '100%',
     height: '100%',
     borderRadius: 15,
-  },
-  avatarFallback: {
-    width: '100%',
-    height: '100%',
-    borderRadius: 15,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   videoBadge: {
     flexDirection: 'row',

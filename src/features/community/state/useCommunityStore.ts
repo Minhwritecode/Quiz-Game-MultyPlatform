@@ -125,9 +125,9 @@ export const useCommunityStore = create<CommunityState>()(
           stories: state.stories.map((s) =>
             s.id === storyId
               ? {
-                  ...s,
-                  viewedByIds: nextViewed,
-                }
+                ...s,
+                viewedByIds: nextViewed,
+              }
               : s
           ),
         }));
@@ -195,14 +195,24 @@ export const useCommunityStore = create<CommunityState>()(
           }
           for (const rem of remoteStories) {
             const existing = map.get(rem.id);
+            const validRemoteVideo =
+              rem.videoUri && !rem.videoUri.startsWith('idb-video://') ? rem.videoUri : null;
+            const preservedVideo =
+              validRemoteVideo ||
+              existing?.videoUri ||
+              rem.videoUri ||
+              null;
             map.set(
               rem.id,
               existing
                 ? {
                   ...existing,
                   ...rem,
-                  // Preserve local blob video URI during the active browser session if present
-                  videoUri: rem.videoUri || existing.videoUri || null,
+                  mediaType:
+                    rem.mediaType === 'video' || existing.mediaType === 'video' || preservedVideo
+                      ? 'video'
+                      : rem.mediaType || existing.mediaType,
+                  videoUri: preservedVideo,
                   thumbnailUri: rem.thumbnailUri || existing.thumbnailUri || null,
                 }
                 : rem

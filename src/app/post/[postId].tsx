@@ -64,6 +64,7 @@ export default function PostDetailScreen() {
   const saveComposerDraft = useSocialStore((s) => s.saveComposerDraft);
 
   const [quotingPost, setQuotingPost] = useState<SocialPostItem | null>(null);
+  const [editingPost, setEditingPost] = useState<SocialPostItem | null>(null);
 
   const storeSets = usePapyrusStore((s) => s.questionSets);
   const allSets = useMemo(() => (storeSets.length > 0 ? storeSets : seedQuestionSets), [storeSets]);
@@ -105,11 +106,18 @@ export default function PostDetailScreen() {
           onToggleFollow={(tid) => toggleFollowUser(viewerId, tid)}
           onReactPost={(pid, rx) => togglePostEmojiReaction(pid, rx, viewerId)}
           onTogglePureRepost={(pid) => togglePureRepost(pid, viewerId)}
-          onOpenQuoteComposer={(p) => setQuotingPost(p)}
+          onOpenQuoteComposer={(p) => {
+            setEditingPost(null);
+            setQuotingPost(p);
+          }}
           onToggleBookmark={(pid, colId) => toggleSaveBookmark(viewerId, pid, colId)}
           onToggleFavourite={(pid) => toggleFavouritePost(viewerId, pid)}
           onTogglePin={(pid, sc) => togglePinPost(pid, sc)}
           onEditPost={(pid, parts, lf) => editSocialPost(pid, viewerId, parts, lf)}
+          onOpenEditComposer={(p) => {
+            setQuotingPost(null);
+            setEditingPost(p);
+          }}
           onDeleteOrArchive={(pid, mode) => {
             deleteOrArchivePost(pid, viewerId, mode);
             router.back();
@@ -160,16 +168,24 @@ export default function PostDetailScreen() {
       )}
 
       <AdvancedThreadComposerModal
-        visible={Boolean(quotingPost)}
+        visible={Boolean(quotingPost || editingPost)}
         viewerId={viewerId}
         viewerName={viewerName}
         savedDraft={null}
         quotedPost={quotingPost}
+        editingPost={editingPost}
         communities={communities}
         knownUsers={Object.values(profilesById)}
         questionSets={allSets}
         onSaveDraft={(d) => saveComposerDraft(viewerId, d)}
-        onClose={() => setQuotingPost(null)}
+        onClose={() => {
+          setQuotingPost(null);
+          setEditingPost(null);
+        }}
+        onSaveEditedPost={(pid, patch) => {
+          editSocialPost(pid, viewerId, patch);
+          setEditingPost(null);
+        }}
         onPublish={(payload) =>
           createSocialPost({
             ...payload,

@@ -292,29 +292,75 @@ export async function fetchDailyUpdatedKnowledgeFeed(
     })
     .catch(() => undefined);
 
-  await Promise.all([devToPromise, spacePromise, hnPromise]);
+  const soPromise = fetch(
+    'https://api.stackexchange.com/2.3/questions?order=desc&sort=hot&site=stackoverflow&pagesize=4&filter=withbody'
+  )
+    .then(async (res) => {
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        items?: Array<{
+          question_id: number;
+          title?: string;
+          link?: string;
+          tags?: string[];
+          answer_count?: number;
+          score?: number;
+          body?: string;
+        }>;
+      };
+      for (const q of data.items ?? []) {
+        const cleanTitle = stripHtmlTags(q.title || '');
+        if (!cleanTitle || !q.link || UNSAFE_CONTENT_RE.test(cleanTitle)) continue;
+        const tags = (q.tags ?? []).slice(0, 3).map((t) => `#${t}`).join(' ');
+        results.push(
+          ensureArticleThumbnail({
+            id: `so-live-${q.question_id}`,
+            source: 'Stack Overflow',
+            category: `${tags || '#code'} (${q.answer_count ?? 0} câu trả lời)`,
+            title: cleanTitle,
+            summary: extractCompleteSentences(
+              stripHtmlTags(q.body || '').slice(0, 280),
+              2,
+              cleanTitle
+            ),
+            url: q.link,
+            publishedLabel: 'Hỏi đáp Lập trình hôm nay',
+          })
+        );
+      }
+    })
+    .catch(() => undefined);
+
+  await Promise.all([devToPromise, spacePromise, hnPromise, soPromise]);
   return results;
 }
 
+const liveSearchQueryCache = new Map<string, { items: DailyKnowledgeArticle[]; ts: number }>();
+
 /**
- * True Real-Time Search Engine:
- * Queries `/api/search?q=...` (no-store live Google News VN & Global + Wikipedia + Commons Photos + Hacker News + OpenAlex)
- * with AbortSignal support so rapid typing never jitters or overwrites newer queries.
+ * Instant Typeahead Multi-Source Search Engine:
+ * Queries `/api/search?q=...` (VNExpress + Tuổi Trẻ + Dân Trí + Thanh Niên + Google News + Wikipedia Prefix + OpenAlex + HN)
+ * from the very first character (`length >= 1`) with AbortSignal + LRU prefix cache so results jump smoothly as you type.
  */
 export async function searchAcademicKnowledgeLive(
   query: string,
   signal?: AbortSignal
 ): Promise<DailyKnowledgeArticle[]> {
   const clean = query.trim();
-  if (clean.length < 2) return [];
+  if (clean.length < 1) return [];
+  const cacheKey = clean.toLowerCase();
+  const cached = liveSearchQueryCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < 45_000) {
+    return cached.items;
+  }
   const encoded = encodeURIComponent(clean);
 
   try {
-    const res = await fetch(getSearchApiEndpoint(`q=${encoded}&_t=${Date.now()}`), { signal });
+    const res = await fetch(getSearchApiEndpoint(`q=${encoded}`), { signal });
     if (res.ok) {
       const data = (await res.json()) as { items?: DailyKnowledgeArticle[] };
       if (Array.isArray(data.items) && data.items.length > 0) {
-        return data.items
+        const mapped = data.items
           .filter((it) => !UNSAFE_CONTENT_RE.test(`${it.title} ${it.summary}`))
           .map((it) =>
             ensureArticleThumbnail(
@@ -325,6 +371,8 @@ export async function searchAcademicKnowledgeLive(
               clean
             )
           );
+        liveSearchQueryCache.set(cacheKey, { items: mapped, ts: Date.now() });
+        return mapped;
       }
     }
   } catch (err) {
@@ -335,18 +383,18 @@ export async function searchAcademicKnowledgeLive(
 
   if (signal?.aborted) return [];
 
-  // Direct Browser Multi-Engine Fallback
+  // Direct Browser Instant Prefix Fallback (Wikipedia VI/EN prefixsearch + search)
   const tokensFolded = stripAccents(clean)
     .split(/\s+/)
-    .filter((w) => w.length >= 2);
+    .filter((w) => w.length >= 1);
   const found: DailyKnowledgeArticle[] = [];
 
-  const fetchWikiClean = (
+  const fetchWikiPrefixAndSearch = (
     domain: 'vi.wikipedia.org' | 'en.wikipedia.org',
     label: 'Wikipedia VI' | 'Wikipedia EN'
   ) =>
     fetch(
-      `https://${domain}/w/api.php?action=query&prop=extracts|pageimages&exintro=1&explaintext=1&piprop=thumbnail&pithumbsize=800&generator=search&gsrsearch=${encoded}&gsrlimit=5&format=json&origin=*`,
+      `https://${domain}/w/api.php?action=query&prop=extracts|pageimages&exintro=1&explaintext=1&piprop=thumbnail&pithumbsize=800&generator=prefixsearch&gpssearch=${encoded}&gpslimit=6&format=json&origin=*`,
       { signal }
     )
       .then(async (res) => {
@@ -450,12 +498,55 @@ export async function searchAcademicKnowledgeLive(
     })
     .catch(() => undefined);
 
+  const soSearch = fetch(
+    `https://api.stackexchange.com/2.3/search/advanced?order=desc&sort=relevance&q=${encoded}&site=stackoverflow&pagesize=5&filter=withbody`,
+    { signal }
+  )
+    .then(async (res) => {
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        items?: Array<{
+          question_id: number;
+          title?: string;
+          link?: string;
+          tags?: string[];
+          answer_count?: number;
+          score?: number;
+          body?: string;
+        }>;
+      };
+      for (const q of data.items ?? []) {
+        const cleanTitle = stripHtmlTags(q.title || '');
+        if (!cleanTitle || !q.link || UNSAFE_CONTENT_RE.test(cleanTitle)) continue;
+        const tags = (q.tags ?? []).slice(0, 3).map((t) => `#${t}`).join(' ');
+        found.push({
+          id: `so-search-${q.question_id}`,
+          source: 'Stack Overflow',
+          category: `${tags || '#code'} · ${q.answer_count ?? 0} giải đáp`,
+          title: cleanTitle,
+          summary: extractCompleteSentences(
+            stripHtmlTags(q.body || '').slice(0, 260),
+            2,
+            cleanTitle
+          ),
+          url: q.link,
+          publishedLabel: `${q.score ?? 0} điểm`,
+        });
+      }
+    })
+    .catch(() => undefined);
+
   await Promise.all([
-    fetchWikiClean('vi.wikipedia.org', 'Wikipedia VI'),
-    fetchWikiClean('en.wikipedia.org', 'Wikipedia EN'),
+    fetchWikiPrefixAndSearch('vi.wikipedia.org', 'Wikipedia VI'),
+    fetchWikiPrefixAndSearch('en.wikipedia.org', 'Wikipedia EN'),
+    soSearch,
     hnByDate,
     openAlex,
   ]);
 
-  return found.map((it) => ensureArticleThumbnail(it, clean));
+  const finalFallback = found.map((it) => ensureArticleThumbnail(it, clean));
+  if (finalFallback.length > 0) {
+    liveSearchQueryCache.set(cacheKey, { items: finalFallback, ts: Date.now() });
+  }
+  return finalFallback;
 }

@@ -19,7 +19,12 @@ import { isStoryActive24h, type ScholarStory } from '@/features/community/domain
 import { useCommunityStore } from '@/features/community/state/useCommunityStore';
 import { StoryCard916 } from '@/features/community/presentation/StoryCard916';
 import { StoryViewerModal } from '@/features/community/presentation/StoryModalViewer';
+import { StoryAvatarRing } from '@/features/community/presentation/StoryAvatarRing';
 import { useSocialStore } from '@/features/social/state/useSocialStore';
+import type { SocialPostItem } from '@/features/social/domain/models';
+import { usePapyrusStore } from '@/core/state/usePapyrusStore';
+import { seedQuestionSets } from '@/composition/preferences';
+import { AdvancedThreadComposerModal } from '@/features/social/presentation/AdvancedThreadComposerModal';
 import {
   areUsersBlocked,
   areUsersFriends,
@@ -89,7 +94,10 @@ export default function UserProfileScreen() {
   const [connectionsModal, setConnectionsModal] = useState<
     'followers' | 'following' | 'friends' | null
   >(null);
+  const [editingPost, setEditingPost] = useState<SocialPostItem | null>(null);
   const [notice, setNotice] = useState('');
+  const storeSets = usePapyrusStore((s) => s.questionSets);
+  const allSets = useMemo(() => (storeSets.length > 0 ? storeSets : seedQuestionSets), [storeSets]);
 
   const ensureAuth = () => {
     if (!isGuest) return true;
@@ -315,26 +323,54 @@ export default function UserProfileScreen() {
         </View>
 
         <View style={{ padding: spacing.md, marginTop: -36 }}>
-          <View style={[styles.avatarWrap, { borderColor: palette.paperRaised }]}>
-            {targetProfile.avatarUrl ? (
-              <Image source={{ uri: targetProfile.avatarUrl }} style={styles.avatarImg} />
-            ) : (
+          <Pressable
+            accessibilityRole="button"
+            disabled={!canSeePrivateContent || targetActiveStories.length === 0}
+            onPress={() => {
+              if (canSeePrivateContent && targetActiveStories.length > 0) {
+                setViewingStoryGroup(targetActiveStories);
+              }
+            }}
+            style={{ alignSelf: 'flex-start' }}
+          >
+            <StoryAvatarRing
+              size={78}
+              hasStory={canSeePrivateContent && targetActiveStories.length > 0}
+              seen={targetActiveStories.every((s) => s.viewedByIds.includes(viewerId))}
+              ringThickness={2.2}
+              gapWidth={2}
+            >
               <View
                 style={[
-                  styles.avatarImg,
+                  styles.avatarWrap,
                   {
-                    backgroundColor: palette.indigo,
-                    alignItems: 'center',
-                    justifyContent: 'center',
+                    borderWidth:
+                      canSeePrivateContent && targetActiveStories.length > 0 ? 0 : 3,
+                    borderColor: palette.paperRaised,
                   },
                 ]}
               >
-                <Text style={{ color: palette.onPrimary, fontSize: 28, fontWeight: '800' }}>
-                  {(targetProfile.displayName[0] || 'U').toUpperCase()}
-                </Text>
+                {targetProfile.avatarUrl ? (
+                  <Image source={{ uri: targetProfile.avatarUrl }} style={styles.avatarImg} />
+                ) : (
+                  <View
+                    style={[
+                      styles.avatarImg,
+                      {
+                        backgroundColor: palette.indigo,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      },
+                    ]}
+                  >
+                    <Text style={{ color: palette.onPrimary, fontSize: 28, fontWeight: '800' }}>
+                      {(targetProfile.displayName[0] || 'U').toUpperCase()}
+                    </Text>
+                  </View>
+                )}
               </View>
-            )}
-          </View>
+            </StoryAvatarRing>
+          </Pressable>
 
           <View
             style={{
@@ -637,6 +673,7 @@ export default function UserProfileScreen() {
             onToggleFavourite={(pid) => toggleFavouritePost(viewerId, pid)}
             onTogglePin={(pid, sc) => togglePinPost(pid, sc)}
             onEditPost={(pid, parts, lf) => editSocialPost(pid, viewerId, parts, lf)}
+            onOpenEditComposer={(target) => setEditingPost(target)}
             onDeleteOrArchive={(pid, mode) => deleteOrArchivePost(pid, viewerId, mode)}
             onSummarizeAi={summarizePostWithAi}
             onVotePoll={(pid, oid) => {
@@ -775,6 +812,25 @@ export default function UserProfileScreen() {
         onClose={() => setViewingStoryGroup(null)}
         onMarkViewed={(sid) => markStoryViewed(sid, viewerId)}
         onReact={(sid, emo) => reactToStory(sid, emo, viewerId)}
+      />
+
+      <AdvancedThreadComposerModal
+        visible={Boolean(editingPost)}
+        viewerId={viewerId}
+        viewerName={viewerName}
+        savedDraft={null}
+        editingPost={editingPost}
+        communities={communities}
+        knownUsers={Object.values(profilesById)}
+        questionSets={allSets}
+        onSaveDraft={() => undefined}
+        onClose={() => setEditingPost(null)}
+        onSaveEditedPost={(pid, patch) => {
+          editSocialPost(pid, viewerId, patch);
+          setEditingPost(null);
+          setNotice('Đã cập nhật bài viết.');
+        }}
+        onPublish={() => undefined}
       />
 
       {safetyModalOpen ? (

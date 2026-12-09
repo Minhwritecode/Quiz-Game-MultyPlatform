@@ -1,5 +1,9 @@
 import * as ImagePicker from 'expo-image-picker';
 import { Platform } from 'react-native';
+import {
+  uploadDataUrlToSupabaseStorage,
+  uploadMediaBlobToSupabaseStorage,
+} from '@/features/scan-ocr/data/mediaPicker';
 import type { SocialMediaItem } from '../domain/models';
 
 export interface StickerOrGifItem {
@@ -189,11 +193,13 @@ export async function pickMultipleMediaImages(
           onProgress?.(Math.round(((i + 0.5) / files.length) * 100));
           const compressed = await compressWebImageFile(f).catch(() => null);
           if (compressed) {
+            const cloudImg = await uploadDataUrlToSupabaseStorage(compressed.uri, 'posts', 'jpg');
+            const finalImg = cloudImg || compressed.uri;
             items.push({
               id: `img-${Date.now()}-${i}`,
               kind: 'image',
-              uri: compressed.uri,
-              thumbnailUri: compressed.uri,
+              uri: finalImg,
+              thumbnailUri: finalImg,
               width: compressed.width,
               height: compressed.height,
               altText: f.name.replace(/\.[^.]+$/, ''),
@@ -351,11 +357,20 @@ export async function pickVideoWithAutoCover(
         }
         const blobUrl = URL.createObjectURL(file);
         const snap = await captureVideoFrameAtTime(blobUrl, 0.15, aspect);
+        const extGuess =
+          file.name.split('.').pop()?.toLowerCase() ||
+          (file.type.includes('webm') ? 'webm' : file.type.includes('quicktime') ? 'mov' : 'mp4');
+        const [cloudVideoUrl, cloudThumbUrl] = await Promise.all([
+          uploadMediaBlobToSupabaseStorage(file, 'posts', extGuess, file.type || 'video/mp4'),
+          snap.thumbnailUri
+            ? uploadDataUrlToSupabaseStorage(snap.thumbnailUri, 'posts', 'jpg')
+            : Promise.resolve(null),
+        ]);
         resolve({
           id: `vid-${Date.now()}`,
           kind: 'video',
-          uri: blobUrl,
-          thumbnailUri: snap.thumbnailUri,
+          uri: cloudVideoUrl || blobUrl,
+          thumbnailUri: cloudThumbUrl || snap.thumbnailUri,
           coverTimestampSec: 0.15,
           aspectRatio: aspect,
           durationSec: snap.durationSec,

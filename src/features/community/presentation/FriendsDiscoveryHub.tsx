@@ -13,6 +13,9 @@ import {
   subscribeOnlineScholars,
 } from '@/composition/platform';
 import { useSocialStore } from '@/features/social/state/useSocialStore';
+import { isStoryActive24h } from '../domain/models';
+import { useCommunityStore } from '../state/useCommunityStore';
+import { StoryAvatarRing } from './StoryAvatarRing';
 import {
   areUsersBlocked,
   areUsersFriends,
@@ -42,6 +45,7 @@ export const FriendsDiscoveryHub = memo(function FriendsDiscoveryHub({
   const viewerName = user?.displayName ?? 'Thành viên Papyrus';
 
   const profilesById = useSocialStore((s) => s.profilesById);
+  const stories = useCommunityStore((s) => s.stories);
   const posts = useSocialStore((s) => s.posts);
   const follows = useSocialStore((s) => s.follows);
   const friendRequests = useSocialStore((s) => s.friendRequests);
@@ -376,6 +380,13 @@ export const FriendsDiscoveryHub = memo(function FriendsDiscoveryHub({
               (r) => r.senderId === viewerId && r.receiverId === profile.id && r.status === 'pending'
             );
             const isOnline = onlineIds.has(profile.id) || Boolean(profile.isOnline);
+            const peerActiveStories = stories.filter(
+              (s) => s.authorId === profile.id && isStoryActive24h(s)
+            );
+            const peerHasStory = peerActiveStories.length > 0;
+            const peerSeenAll =
+              peerHasStory &&
+              peerActiveStories.every((s) => s.viewedByIds.includes(viewerId));
 
             return (
               <Card key={profile.id} style={styles.peerCard}>
@@ -384,20 +395,22 @@ export const FriendsDiscoveryHub = memo(function FriendsDiscoveryHub({
                     onPress={() => router.push({ pathname: '/user/[userId]', params: { userId: profile.id } })}
                     style={{ position: 'relative' }}
                   >
-                    {profile.avatarUrl ? (
-                      <Image source={{ uri: profile.avatarUrl }} style={styles.peerAvatar} />
-                    ) : (
-                      <View
-                        style={[
-                          styles.peerAvatar,
-                          { backgroundColor: palette.indigo, alignItems: 'center', justifyContent: 'center' },
-                        ]}
-                      >
-                        <Text style={{ color: '#FFF', fontSize: 18, fontWeight: '900' }}>
-                          {(profile.displayName[0] || 'P').toUpperCase()}
-                        </Text>
-                      </View>
-                    )}
+                    <StoryAvatarRing size={48} hasStory={peerHasStory} seen={peerSeenAll} ringThickness={1.8}>
+                      {profile.avatarUrl ? (
+                        <Image source={{ uri: profile.avatarUrl }} style={styles.peerAvatar} />
+                      ) : (
+                        <View
+                          style={[
+                            styles.peerAvatar,
+                            { backgroundColor: palette.indigo, alignItems: 'center', justifyContent: 'center' },
+                          ]}
+                        >
+                          <Text style={{ color: '#FFF', fontSize: 18, fontWeight: '900' }}>
+                            {(profile.displayName[0] || 'P').toUpperCase()}
+                          </Text>
+                        </View>
+                      )}
+                    </StoryAvatarRing>
                     {isOnline && profile.privacy.showOnlineStatus && <View style={styles.onlineDot} />}
                   </Pressable>
 

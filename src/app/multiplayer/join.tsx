@@ -72,7 +72,7 @@ export default function JoinRoomScreen() {
             Nhập mã phòng trực tiếp
           </Text>
           <Text style={[typography.body, { color: palette.inkMuted, textAlign: 'center', marginTop: 4 }]}>
-            Nhập mã phòng được chia sẻ bởi chủ phòng (Host) để cùng thi đấu thời gian thực.
+            Nhập mã phòng được chia sẻ bởi chủ phòng (Host) để vào thi đấu ngay.
           </Text>
         </View>
 

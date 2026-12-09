@@ -32,6 +32,7 @@ import { useAssistantUiStore } from '@/core/state/useAssistantUiStore';
 import { useCommunityStore } from '@/features/community/state/useCommunityStore';
 import { CreateStoryCard916, StoryCard916 } from '@/features/community/presentation/StoryCard916';
 import { StoryComposerModal, StoryViewerModal } from '@/features/community/presentation/StoryModalViewer';
+import { StoryAvatarRing } from '@/features/community/presentation/StoryAvatarRing';
 import {
   groupStoriesByAuthor,
   isStoryActive24h,
@@ -79,6 +80,16 @@ export default function HomeScreen() {
   const groupedHomeStories = useMemo(
     () => groupStoriesByAuthor(stories.filter((s) => isStoryActive24h(s))).slice(0, 8),
     [stories]
+  );
+  const currentUserId = user?.id;
+  const myHasActiveStory = useMemo(
+    () =>
+      Boolean(
+        currentUserId &&
+        currentUserId !== 'guest' &&
+        stories.some((s) => s.authorId === currentUserId && isStoryActive24h(s))
+      ),
+    [stories, currentUserId]
   );
   const latestCommunityPost = useMemo(
     () => socialPosts.find((p) => p.lifecycleStatus === 'published' && p.audience === 'public'),
@@ -485,14 +496,25 @@ export default function HomeScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={language === 'vi' ? 'Hồ sơ người dùng' : 'User profile'}
               >
-                {user?.avatarUrl ? (
-                  <Image
-                    source={{ uri: user.avatarUrl }}
-                    style={[styles.headerAvatarImg, { borderColor: palette.indigoBorder }]}
-                  />
-                ) : (
-                  <AppIcon name="person-circle-outline" size={32} color={palette.indigo} />
-                )}
+                <StoryAvatarRing
+                  size={32}
+                  hasStory={myHasActiveStory}
+                  seen={false}
+                  ringThickness={1.6}
+                  gapWidth={1.5}
+                >
+                  {user?.avatarUrl ? (
+                    <Image
+                      source={{ uri: user.avatarUrl }}
+                      style={[
+                        styles.headerAvatarImg,
+                        { borderWidth: myHasActiveStory ? 0 : 1.5, borderColor: palette.indigoBorder },
+                      ]}
+                    />
+                  ) : (
+                    <AppIcon name="person-circle-outline" size={30} color={palette.indigo} />
+                  )}
+                </StoryAvatarRing>
               </Pressable>
             </View>
           </View>

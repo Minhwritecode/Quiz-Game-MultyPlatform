@@ -1,5 +1,6 @@
 import * as ImagePicker from 'expo-image-picker';
 import { Platform } from 'react-native';
+import { supabase } from '@/core/network/supabase';
 
 export interface PickedStoryMedia {
   mediaType: 'image' | 'video';
@@ -8,11 +9,60 @@ export interface PickedStoryMedia {
   durationSec?: number;
 }
 
+const STORAGE_BUCKET = 'papyrus-media';
 const VIDEO_IDB_PREFIX = 'idb-video://';
 const MEDIA_IDB_NAME = 'papyrus_story_media_v1';
 const MEDIA_IDB_STORE = 'videos';
 let mediaDbPromise: Promise<IDBDatabase | null> | null = null;
 const liveBlobUrlCache = new Map<string, string>();
+
+export async function uploadMediaBlobToSupabaseStorage(
+  blob: Blob,
+  folder: 'covers' | 'avatars' | 'stories' | 'posts',
+  ext: string,
+  contentType: string
+): Promise<string | null> {
+  if (!supabase) return null;
+  try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    const uid = sessionData.session?.user?.id;
+    if (!uid) return null;
+    const safeExt = ext.replace(/[^a-z0-9]/gi, '').toLowerCase() || 'bin';
+    const objectPath = `${folder}/${uid}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${safeExt}`;
+    const { error } = await supabase.storage.from(STORAGE_BUCKET).upload(objectPath, blob, {
+      contentType,
+      cacheControl: '86400',
+      upsert: true,
+    });
+    if (error) return null;
+    const { data } = supabase.storage.from(STORAGE_BUCKET).getPublicUrl(objectPath);
+    return data?.publicUrl || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function uploadDataUrlToSupabaseStorage(
+  dataUrl: string,
+  folder: 'covers' | 'avatars' | 'stories' | 'posts',
+  ext = 'jpg'
+): Promise<string | null> {
+  if (!dataUrl || !dataUrl.startsWith('data:')) {
+    return /^https?:\/\//i.test(dataUrl) ? dataUrl : null;
+  }
+  try {
+    const res = await fetch(dataUrl);
+    const blob = await res.blob();
+    return await uploadMediaBlobToSupabaseStorage(
+      blob,
+      folder,
+      ext,
+      blob.type || 'image/jpeg'
+    );
+  } catch {
+    return null;
+  }
+}
 
 function openMediaIdb(): Promise<IDBDatabase | null> {
   if (Platform.OS !== 'web' || typeof indexedDB === 'undefined') {
@@ -60,6 +110,20 @@ async function saveVideoBlobToIdb(file: Blob): Promise<string | null> {
 }
 
 /**
+ * Synchronous fast-path check so `https://` cloud videos and warm cached blobs
+ * mount `<video>` immediately on frame 1 inside the user's tap gesture.
+ */
+export function getImmediatePlayableVideoUri(rawUri?: string | null): string | null {
+  if (!rawUri) return null;
+  const cached = liveBlobUrlCache.get(rawUri);
+  if (cached) return cached;
+  if (/^https?:\/\//i.test(rawUri) || rawUri.startsWith('blob:')) {
+    return rawUri;
+  }
+  return null;
+}
+
+/**
  * Resolves `idb-video://...`, `https://...`, `data:video/...`, or in-session `blob:...`
  * into a live browser-playable URL for `<video>` on iOS Safari & Desktop Web.
  */
@@ -67,9 +131,10 @@ export async function resolvePlayableVideoUri(rawUri?: string | null): Promise<s
   if (!rawUri) return null;
   if (Platform.OS !== 'web') return rawUri;
 
+  const immediate = getImmediatePlayableVideoUri(rawUri);
+  if (immediate) return immediate;
+
   if (rawUri.startsWith(VIDEO_IDB_PREFIX)) {
-    const cached = liveBlobUrlCache.get(rawUri);
-    if (cached) return cached;
     const db = await openMediaIdb();
     if (!db) return null;
     const blob = await new Promise<Blob | null>((resolve) => {
@@ -89,13 +154,14 @@ export async function resolvePlayableVideoUri(rawUri?: string | null): Promise<s
   }
 
   if (rawUri.startsWith('data:video/')) {
-    const cached = liveBlobUrlCache.get(rawUri.slice(0, 96));
+    const cacheKey = rawUri.slice(0, 96);
+    const cached = liveBlobUrlCache.get(cacheKey);
     if (cached) return cached;
     try {
       const res = await fetch(rawUri);
       const blob = await res.blob();
       const objectUrl = URL.createObjectURL(blob);
-      liveBlobUrlCache.set(rawUri.slice(0, 96), objectUrl);
+      liveBlobUrlCache.set(cacheKey, objectUrl);
       return objectUrl;
     } catch {
       return rawUri;
@@ -126,7 +192,7 @@ function readWebFileAsDataUrl(accept: string): Promise<{ dataUrl: string; file: 
         } catch {
           // Ignore
         }
-      }, 300);
+      }, 400);
       resolve(val);
     };
 
@@ -162,7 +228,7 @@ function cropAndCompressDataUrl(
   if (typeof document === 'undefined') return Promise.resolve(srcDataUrl);
   return new Promise((resolve, reject) => {
     const img = new window.Image();
-    // IMPORTANT: Never set crossOrigin='anonymous' on local data:/blob: URLs (breaks iOS Safari!)
+    // Never set crossOrigin='anonymous' on local data:/blob: URLs (breaks iOS Safari!)
     if (/^https?:\/\//i.test(srcDataUrl)) {
       img.crossOrigin = 'anonymous';
     }
@@ -195,7 +261,7 @@ function cropAndCompressDataUrl(
 
 /**
  * Extracts ONLY a crisp JPEG cover image from a video URL/DataURI on Web
- * while keeping 100% of the original video duration untouched!
+ * while keeping 100% of the original video duration untouched.
  */
 function captureFirstVideoFrameWeb(videoSrc: string): Promise<{ thumbnailUri: string; durationSec?: number }> {
   if (typeof document === 'undefined') {
@@ -275,33 +341,33 @@ function captureFirstVideoFrameWeb(videoSrc: string): Promise<{ thumbnailUri: st
 }
 
 export async function compressCoverImageFileWeb(file: File): Promise<string> {
-  if (typeof document === 'undefined' || typeof URL === 'undefined') {
-    throw new Error('Trình duyệt không hỗ trợ xử lý tệp ảnh.');
-  }
-  const objectUrl = URL.createObjectURL(file);
-  try {
-    return await cropAndCompressDataUrl(objectUrl, 780, 260, 0.74);
-  } catch {
-    const dataUrl = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () =>
-        typeof reader.result === 'string'
-          ? resolve(reader.result)
-          : reject(new Error('Không đọc được ảnh bìa.'));
-      reader.onerror = () => reject(new Error('Không đọc được ảnh bìa.'));
-      reader.readAsDataURL(file);
-    });
-    return await cropAndCompressDataUrl(dataUrl, 780, 260, 0.74).catch(() => dataUrl);
-  } finally {
-    URL.revokeObjectURL(objectUrl);
-  }
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () =>
+      typeof reader.result === 'string'
+        ? resolve(reader.result)
+        : reject(new Error('Không đọc được ảnh bìa.'));
+    reader.onerror = () => reject(new Error('Không đọc được ảnh bìa.'));
+    reader.readAsDataURL(file);
+  });
+  const crisp = await cropAndCompressDataUrl(dataUrl, 960, 320, 0.84);
+  const cloudUrl = await uploadDataUrlToSupabaseStorage(crisp, 'covers', 'jpg');
+  if (cloudUrl) return cloudUrl;
+  return await cropAndCompressDataUrl(dataUrl, 640, 214, 0.68);
 }
 
+/**
+ * Picks & uploads a Profile Cover Photo using the exact same reliable file-input
+ * activation path as `pickAvatarImageDataUrl()` (100% iOS Safari & Chrome compatible).
+ */
 export async function pickCoverImageDataUrl(): Promise<string | null> {
   if (Platform.OS === 'web') {
     const picked = await readWebFileAsDataUrl('image/*');
     if (!picked) return null;
-    return await compressCoverImageFileWeb(picked.file);
+    const crisp = await cropAndCompressDataUrl(picked.dataUrl, 960, 320, 0.84);
+    const cloudUrl = await uploadDataUrlToSupabaseStorage(crisp, 'covers', 'jpg');
+    if (cloudUrl) return cloudUrl;
+    return await cropAndCompressDataUrl(picked.dataUrl, 640, 214, 0.68);
   }
   const result = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ['images'],
@@ -312,14 +378,18 @@ export async function pickCoverImageDataUrl(): Promise<string | null> {
   });
   if (result.canceled || !result.assets?.[0]) return null;
   const asset = result.assets[0];
-  return asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : asset.uri;
+  const rawUri = asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : asset.uri;
+  const cloudUrl = await uploadDataUrlToSupabaseStorage(rawUri, 'covers', 'jpg');
+  return cloudUrl || rawUri;
 }
 
 export async function pickAvatarImageDataUrl(): Promise<string | null> {
   if (Platform.OS === 'web') {
     const picked = await readWebFileAsDataUrl('image/*');
     if (!picked) return null;
-    return await cropAndCompressDataUrl(picked.dataUrl, 260, 260, 0.84);
+    const compressed = await cropAndCompressDataUrl(picked.dataUrl, 260, 260, 0.84);
+    const cloudUrl = await uploadDataUrlToSupabaseStorage(compressed, 'avatars', 'jpg');
+    return cloudUrl || compressed;
   }
   const result = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ['images'],
@@ -330,17 +400,18 @@ export async function pickAvatarImageDataUrl(): Promise<string | null> {
   });
   if (result.canceled || !result.assets?.[0]) return null;
   const asset = result.assets[0];
-  return asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : asset.uri;
+  const rawUri = asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : asset.uri;
+  const cloudUrl = await uploadDataUrlToSupabaseStorage(rawUri, 'avatars', 'jpg');
+  return cloudUrl || rawUri;
 }
 
 export async function pickStoryMedia(kind: 'image' | 'video'): Promise<PickedStoryMedia | null> {
   if (Platform.OS === 'web') {
     if (kind === 'video' && typeof document !== 'undefined') {
-      // Pick raw Video File directly without truncating or re-encoding — only extract JPEG poster!
       return new Promise((resolve) => {
         const input = document.createElement('input');
         input.type = 'file';
-        input.accept = 'video/*';
+        input.accept = 'video/mp4,video/webm,video/quicktime,video/*';
         input.style.position = 'fixed';
         input.style.left = '-9999px';
         input.style.opacity = '0';
@@ -352,7 +423,7 @@ export async function pickStoryMedia(kind: 'image' | 'video'): Promise<PickedSto
             } catch {
               // Ignore
             }
-          }, 300);
+          }, 400);
         };
         input.onchange = async () => {
           const file = input.files?.[0];
@@ -363,47 +434,57 @@ export async function pickStoryMedia(kind: 'image' | 'video'): Promise<PickedSto
           }
           const objectUrl = URL.createObjectURL(file);
           const { thumbnailUri, durationSec } = await captureFirstVideoFrameWeb(objectUrl);
-          // Persist full-length video Blob in IndexedDB so it plays reliably across reloads on iOS Safari & Chrome
-          const idbUri = await saveVideoBlobToIdb(file);
+
+          const extGuess =
+            file.name.split('.').pop()?.toLowerCase() ||
+            (file.type.includes('webm') ? 'webm' : file.type.includes('quicktime') ? 'mov' : 'mp4');
+
+          // Upload both video & poster thumbnail to Supabase Storage (`papyrus-media`)
+          // so the story plays full-length across reloads and for all viewers on every device!
+          const [cloudVideoUrl, cloudThumbUrl, idbUri] = await Promise.all([
+            uploadMediaBlobToSupabaseStorage(
+              file,
+              'stories',
+              extGuess,
+              file.type || 'video/mp4'
+            ),
+            thumbnailUri
+              ? uploadDataUrlToSupabaseStorage(thumbnailUri, 'stories', 'jpg')
+              : Promise.resolve(null),
+            saveVideoBlobToIdb(file),
+          ]);
+
+          const finalThumb = cloudThumbUrl || thumbnailUri || '';
+
+          if (cloudVideoUrl) {
+            // Keep warm objectUrl in session cache for 0ms instant playback while storing permanent https:// URL!
+            liveBlobUrlCache.set(cloudVideoUrl, objectUrl);
+            resolve({
+              mediaType: 'video',
+              uri: cloudVideoUrl,
+              thumbnailUri: finalThumb,
+              durationSec,
+            });
+            return;
+          }
+
           if (idbUri) {
             URL.revokeObjectURL(objectUrl);
             resolve({
               mediaType: 'video',
               uri: idbUri,
-              thumbnailUri: thumbnailUri || '',
+              thumbnailUri: finalThumb,
               durationSec,
             });
             return;
           }
-          if (file.size <= 1_800_000) {
-            const reader = new FileReader();
-            reader.onload = () => {
-              const fullVideoDataUrl =
-                typeof reader.result === 'string' ? reader.result : objectUrl;
-              if (fullVideoDataUrl !== objectUrl) URL.revokeObjectURL(objectUrl);
-              resolve({
-                mediaType: 'video',
-                uri: fullVideoDataUrl,
-                thumbnailUri: thumbnailUri || '',
-                durationSec,
-              });
-            };
-            reader.onerror = () =>
-              resolve({
-                mediaType: 'video',
-                uri: objectUrl,
-                thumbnailUri: thumbnailUri || '',
-                durationSec,
-              });
-            reader.readAsDataURL(file);
-          } else {
-            resolve({
-              mediaType: 'video',
-              uri: objectUrl,
-              thumbnailUri: thumbnailUri || '',
-              durationSec,
-            });
-          }
+
+          resolve({
+            mediaType: 'video',
+            uri: objectUrl,
+            thumbnailUri: finalThumb,
+            durationSec,
+          });
         };
         input.oncancel = () => {
           cleanup();
@@ -416,7 +497,9 @@ export async function pickStoryMedia(kind: 'image' | 'video'): Promise<PickedSto
     const picked = await readWebFileAsDataUrl('image/*');
     if (!picked) return null;
     const portraitUri = await cropAndCompressDataUrl(picked.dataUrl, 540, 960, 0.84);
-    return { mediaType: 'image', uri: portraitUri, thumbnailUri: portraitUri };
+    const cloudImgUrl = await uploadDataUrlToSupabaseStorage(portraitUri, 'stories', 'jpg');
+    const finalImg = cloudImgUrl || portraitUri;
+    return { mediaType: 'image', uri: finalImg, thumbnailUri: finalImg };
   }
 
   const result = await ImagePicker.launchImageLibraryAsync({

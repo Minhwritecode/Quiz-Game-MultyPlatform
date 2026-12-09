@@ -27,6 +27,7 @@ export {
 export { pickRichSourceDocument } from '@/features/scan-ocr/data/documentSource';
 export {
   compressCoverImageFileWeb,
+  getImmediatePlayableVideoUri,
   pickAvatarImageDataUrl,
   pickCoverImageDataUrl,
   pickStoryMedia,

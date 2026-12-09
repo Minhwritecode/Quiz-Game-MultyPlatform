@@ -19,7 +19,11 @@ import { useCommunityStore } from '../state/useCommunityStore';
 import { useSocialStore } from '@/features/social/state/useSocialStore';
 import { Button, Card, usePalette } from '@/shared/ui';
 import { radii, spacing, typography } from '@/core/theme/tokens';
-import { pickStoryMedia, resolvePlayableVideoUri } from '@/composition/platform';
+import {
+  getImmediatePlayableVideoUri,
+  pickStoryMedia,
+  resolvePlayableVideoUri,
+} from '@/composition/platform';
 import { usePapyrusStore } from '@/core/state/usePapyrusStore';
 import { VideoCoverEditorModal } from '@/features/social/presentation/VideoCoverEditorModal';
 import { GifStickerEmojiPickerModal } from '@/features/social/presentation/GifStickerEmojiPickerModal';
@@ -58,10 +62,10 @@ export function StoryViewerModal({
     initialIndex !== undefined
       ? initialIndex
       : firstUnreadIdx >= 0
-      ? firstUnreadIdx
-      : slideList[0]?.authorId === viewerId
-      ? slideList.length - 1
-      : 0;
+        ? firstUnreadIdx
+        : slideList[0]?.authorId === viewerId
+          ? slideList.length - 1
+          : 0;
   const groupKey = `${slideList.map((s) => s.id).join('|')}::${defaultIdx}`;
   return (
     <StoryViewerModalInner
@@ -177,10 +181,14 @@ function StoryViewerModalInner({
   );
 
   const rawVideoCandidate = story.mediaType === 'video' || story.videoUri ? story.videoUri : null;
+  const immediateVideoUri = getImmediatePlayableVideoUri(rawVideoCandidate);
 
   useEffect(() => {
     let active = true;
     if (!rawVideoCandidate) return undefined;
+    if (immediateVideoUri) {
+      return undefined;
+    }
     void resolvePlayableVideoUri(rawVideoCandidate).then((resolved) => {
       if (!active) return;
       setVideoState({
@@ -192,14 +200,14 @@ function StoryViewerModalInner({
     return () => {
       active = false;
     };
-  }, [rawVideoCandidate, story.id]);
+  }, [immediateVideoUri, rawVideoCandidate, story.id]);
 
-  const activePlayableVideo =
-    rawVideoCandidate && videoState.forStoryId === story.id && !videoState.failed
-      ? videoState.playableUri
-      : null;
   const videoFailedForSlide =
     Boolean(rawVideoCandidate) && videoState.forStoryId === story.id && videoState.failed;
+  const activePlayableVideo =
+    rawVideoCandidate && !videoFailedForSlide
+      ? immediateVideoUri || (videoState.forStoryId === story.id ? videoState.playableUri : null)
+      : null;
   const isVideo = Boolean((story.mediaType === 'video' || story.videoUri) && !videoFailedForSlide);
   const isWebVideo = Boolean(isVideo && activePlayableVideo && Platform.OS === 'web');
   const effectivePaused = paused || inspectorOpen;
@@ -329,10 +337,19 @@ function StoryViewerModalInner({
               width: 390,
               height: 690,
               playsInline: true,
+              preload: 'auto',
               autoPlay: !reduceMotion && !effectivePaused,
               muted,
-              onLoadedMetadata: () => {
+              onLoadedMetadata: (e: { currentTarget: HTMLVideoElement }) => {
                 progressAnim.setValue(0);
+                const el = e.currentTarget;
+                if (el && !reduceMotion && !effectivePaused && el.paused) {
+                  void el.play().catch(() => {
+                    el.muted = true;
+                    setMuted(true);
+                    void el.play().catch(() => undefined);
+                  });
+                }
               },
               onTimeUpdate: (e: { currentTarget: HTMLVideoElement }) => {
                 const el = e.currentTarget;
@@ -569,8 +586,6 @@ function StoryViewerModalInner({
                   />
                   {replyText.trim().length > 0 ? (
                     <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Gửi"
                       onPress={() => {
                         const msg = replyText.trim();
                         onClose();
@@ -897,7 +912,7 @@ function StoryComposerModalInner({
         <Card style={[styles.composerCard, { backgroundColor: palette.paper }]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <Text style={[typography.title, { color: palette.ink }]}>Tạo tin mới (24h)</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Đóng" onPress={onClose} hitSlop={8}>
+            <Pressable onPress={onClose} hitSlop={8}>
               <AppIcon name="close" size={22} color={palette.inkMuted} />
             </Pressable>
           </View>

@@ -129,8 +129,20 @@ export async function syncUnifiedProfileToSupabase(
       patch.is_private = profile.privacy.isPrivateAccount;
     }
 
+    if (profile.coverUrl !== undefined || profile.avatarUrl !== undefined) {
+      await supabase
+        .rpc('update_my_profile_media', {
+          p_cover_url: profile.coverUrl ?? null,
+          p_avatar_url: profile.avatarUrl ?? null,
+          p_clear_cover: profile.coverUrl === null,
+        })
+        .then(() => undefined, () => undefined);
+    }
+
     if (Object.keys(patch).length === 0) return true;
-    const { error } = await supabase.from('profiles').update(patch).eq('id', uid);
+    const { error } = await supabase
+      .from('profiles')
+      .upsert({ id: uid, ...patch }, { onConflict: 'id' });
     return !error;
   } catch {
     return false;
@@ -631,11 +643,21 @@ export async function persistStoryToSupabase(story: ScholarStory): Promise<boole
     const uid = await getAuthenticatedUserId();
     if (!uid) return false;
     const safeImage =
-      story.imageUri && !story.imageUri.startsWith('blob:') ? story.imageUri : null;
+      story.imageUri &&
+      !story.imageUri.startsWith('blob:') &&
+      !story.imageUri.startsWith('idb-video://')
+        ? story.imageUri
+        : null;
     const safeVideo =
-      story.videoUri && !story.videoUri.startsWith('blob:') ? story.videoUri : null;
+      story.videoUri &&
+      !story.videoUri.startsWith('blob:') &&
+      !story.videoUri.startsWith('idb-video://')
+        ? story.videoUri
+        : null;
     const safeThumb =
-      story.thumbnailUri && !story.thumbnailUri.startsWith('blob:')
+      story.thumbnailUri &&
+      !story.thumbnailUri.startsWith('blob:') &&
+      !story.thumbnailUri.startsWith('idb-video://')
         ? story.thumbnailUri
         : safeImage;
 

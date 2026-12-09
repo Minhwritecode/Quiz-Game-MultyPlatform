@@ -39,6 +39,7 @@ import {
   StoryComposerModal,
   StoryViewerModal,
 } from '@/features/community/presentation/StoryModalViewer';
+import { StoryAvatarRing } from '@/features/community/presentation/StoryAvatarRing';
 import { FriendsDiscoveryHub } from '@/features/community/presentation/FriendsDiscoveryHub';
 import { useSocialStore } from '@/features/social/state/useSocialStore';
 import {
@@ -62,12 +63,24 @@ type DiscoverSubTab = 'documents_and_posts' | 'users';
 const AREA_CLUSTERS = ['ALL', 'TP. Hồ Chí Minh', 'Hà Nội', 'Đà Nẵng', 'Cần Thơ', 'Quốc tế'];
 
 const QUICK_SEARCH_TOPICS = [
+  'Thời sự & Giáo dục',
+  'Stack Overflow',
+  'VNExpress',
   'Trí tuệ nhân tạo',
-  'Google Gemini',
-  'Bán dẫn & Lượng tử',
-  'Kỹ thuật Phần mềm',
-  'Khoa học Vũ trụ',
-  'Lịch sử Việt Nam',
+  'Bán dẫn & Vi mạch',
+  'Tuyển sinh Đại học',
+  'Khoa học mỗi ngày',
+  'TypeScript & React',
+];
+
+type SearchSourceGroup = 'all' | 'press' | 'coding' | 'academic' | 'wiki';
+
+const SEARCH_SOURCE_FILTERS: Array<{ id: SearchSourceGroup; label: string }> = [
+  { id: 'all', label: 'Tất cả nguồn' },
+  { id: 'press', label: 'Thời sự & Báo chí' },
+  { id: 'coding', label: 'Stack Overflow & Code' },
+  { id: 'academic', label: 'Khoa học & Nghiên cứu' },
+  { id: 'wiki', label: 'Kiến thức mỗi ngày' },
 ];
 
 function buildSourceDocFromArticle(art: DailyKnowledgeArticle) {
@@ -126,6 +139,13 @@ export default function CommunityScreen() {
     const activeOnly = stories.filter((s) => isStoryActive24h(s, storyNowMs));
     return groupStoriesByAuthor(activeOnly);
   }, [stories, storyNowMs]);
+
+  const viewerHasActiveStory = useMemo(
+    () =>
+      !isGuest &&
+      stories.some((s) => s.authorId === viewerId && isStoryActive24h(s, storyNowMs)),
+    [isGuest, stories, storyNowMs, viewerId]
+  );
 
   // Production Social Media & Threads Store
   const profilesById = useSocialStore((s) => s.profilesById);
@@ -252,6 +272,7 @@ export default function CommunityScreen() {
 
   const [composerOpen, setComposerOpen] = useState(false);
   const [quotedPost, setQuotedPost] = useState<SocialPostItem | null>(null);
+  const [editingPost, setEditingPost] = useState<SocialPostItem | null>(null);
   const [composerCommunityId, setComposerCommunityId] = useState<string | null>(null);
   const [composerPrefill, setComposerPrefill] = useState<{
     text: string;
@@ -288,12 +309,14 @@ export default function CommunityScreen() {
   const [eventDesc, setEventDesc] = useState('');
   const [eventLocation, setEventLocation] = useState('Phòng thảo luận trực tuyến');
 
-  // Realtime Search Engine State
+  // Instant Multi-Source Search Engine State
   const [docSearchQuery, setDocSearchQuery] = useState('');
+  const [sourceGroupFilter, setSourceGroupFilter] = useState<SearchSourceGroup>('all');
   const [searchingDocs, setSearchingDocs] = useState(false);
   const [hasCompletedSearch, setHasCompletedSearch] = useState(false);
   const [liveWikiResults, setLiveWikiResults] = useState<DailyKnowledgeArticle[]>([]);
   const [dailyFeed, setDailyFeed] = useState<DailyKnowledgeArticle[]>([]);
+  const [knownArticlesPool, setKnownArticlesPool] = useState<DailyKnowledgeArticle[]>([]);
   const [loadingDaily, setLoadingDaily] = useState(true);
   const [lastSyncedAt, setLastSyncedAt] = useState<string>(() =>
     new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
@@ -314,18 +337,31 @@ export default function CommunityScreen() {
     [isGuest, notifyToast]
   );
 
+  const mergeIntoKnownPool = useCallback((incoming: DailyKnowledgeArticle[]) => {
+    if (incoming.length === 0) return;
+    setKnownArticlesPool((prev) => {
+      const map = new Map<string, DailyKnowledgeArticle>();
+      for (const it of incoming) map.set(it.id, it);
+      for (const it of prev) {
+        if (!map.has(it.id)) map.set(it.id, it);
+      }
+      return Array.from(map.values()).slice(0, 140);
+    });
+  }, []);
+
   const reloadDailyTrending = useCallback(async () => {
     setLoadingDaily(true);
     try {
       const items = await fetchDailyUpdatedKnowledgeFeed(true);
       setDailyFeed(items);
+      mergeIntoKnownPool(items);
       setLastSyncedAt(
         new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
       );
     } finally {
       setLoadingDaily(false);
     }
-  }, []);
+  }, [mergeIntoKnownPool]);
 
   useEffect(() => {
     let active = true;
@@ -333,6 +369,7 @@ export default function CommunityScreen() {
       .then((items) => {
         if (!active) return;
         setDailyFeed(items);
+        mergeIntoKnownPool(items);
         setLastSyncedAt(
           new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
         );
@@ -343,45 +380,49 @@ export default function CommunityScreen() {
     return () => {
       active = false;
     };
-  }, [refreshTick]);
+  }, [mergeIntoKnownPool, refreshTick]);
 
-  const executeLiveSearch = useCallback(async (rawQuery: string) => {
-    const clean = rawQuery.trim();
-    searchAbortRef.current?.abort();
-    if (clean.length < 2) {
-      searchSeqRef.current += 1;
-      setSearchingDocs(false);
-      setHasCompletedSearch(false);
-      setLiveWikiResults([]);
-      return;
-    }
-    const seq = ++searchSeqRef.current;
-    const ctrl = new AbortController();
-    searchAbortRef.current = ctrl;
-    setSearchingDocs(true);
-    try {
-      const res = await searchAcademicKnowledgeLive(clean, ctrl.signal);
-      if (seq !== searchSeqRef.current || ctrl.signal.aborted) return;
-      setLiveWikiResults(res);
-      setHasCompletedSearch(true);
-      setLastSyncedAt(
-        new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
-      );
-    } finally {
-      if (seq === searchSeqRef.current) {
+  const executeLiveSearch = useCallback(
+    async (rawQuery: string) => {
+      const clean = rawQuery.trim();
+      searchAbortRef.current?.abort();
+      if (clean.length < 1) {
+        searchSeqRef.current += 1;
         setSearchingDocs(false);
+        setHasCompletedSearch(false);
+        setLiveWikiResults([]);
+        return;
       }
-    }
-  }, []);
+      const seq = ++searchSeqRef.current;
+      const ctrl = new AbortController();
+      searchAbortRef.current = ctrl;
+      setSearchingDocs(true);
+      try {
+        const res = await searchAcademicKnowledgeLive(clean, ctrl.signal);
+        if (seq !== searchSeqRef.current || ctrl.signal.aborted) return;
+        setLiveWikiResults(res);
+        mergeIntoKnownPool(res);
+        setHasCompletedSearch(true);
+        setLastSyncedAt(
+          new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
+        );
+      } finally {
+        if (seq === searchSeqRef.current) {
+          setSearchingDocs(false);
+        }
+      }
+    },
+    [mergeIntoKnownPool]
+  );
 
   useEffect(() => {
     const clean = docSearchQuery.trim();
-    if (clean.length < 2) {
+    if (clean.length < 1) {
       return;
     }
     const t = setTimeout(() => {
       void executeLiveSearch(clean);
-    }, 240);
+    }, 90);
     return () => clearTimeout(t);
   }, [docSearchQuery, executeLiveSearch]);
 
@@ -389,12 +430,13 @@ export default function CommunityScreen() {
     searchAbortRef.current?.abort();
     searchSeqRef.current += 1;
     setDocSearchQuery('');
+    setSourceGroupFilter('all');
     setSearchingDocs(false);
     setHasCompletedSearch(false);
     setLiveWikiResults([]);
     setBrokenThumbs({});
     void reloadDailyTrending();
-    notifyToast('Đã đặt lại công cụ tra cứu và làm mới nguồn tin thời gian thực.');
+    notifyToast('Đã đặt lại công cụ tra cứu và làm mới nguồn tin.');
   };
 
   const graph = useMemo(
@@ -451,7 +493,7 @@ export default function CommunityScreen() {
 
   const matchedSocialPosts = useMemo(() => {
     const q = docSearchQuery.trim();
-    if (q.length < 2) return [];
+    if (q.length < 1) return [];
     return socialPosts
       .filter((p) => canViewerAccessPost(p, viewerId, graph))
       .filter((p) =>
@@ -465,13 +507,80 @@ export default function CommunityScreen() {
 
   const matchedQuestionSets = useMemo(() => {
     const q = docSearchQuery.trim();
-    if (q.length < 2) return [];
+    if (q.length < 1) return [];
     return allSets
       .filter((s) =>
         matchesVietnameseSearch(`${s.title} ${s.subject} ${(s.tags ?? []).join(' ')}`, q)
       )
       .slice(0, 5);
   }, [allSets, docSearchQuery]);
+
+  // 0ms Instant Typeahead Filtering + Live Multi-Source Merge + Category Source Filter:
+  const instantDisplayedArticles = useMemo(() => {
+    const matchesGroup = (art: DailyKnowledgeArticle) => {
+      if (sourceGroupFilter === 'all') return true;
+      if (sourceGroupFilter === 'press') {
+        return (
+          art.source === 'VNExpress' ||
+          art.source === 'VTV News' ||
+          art.source === 'VietNamNet' ||
+          art.source === 'Tuổi Trẻ' ||
+          art.source === 'Dân Trí' ||
+          art.source === 'Thanh Niên' ||
+          art.source === 'Google News'
+        );
+      }
+      if (sourceGroupFilter === 'coding') {
+        return (
+          art.source === 'Stack Overflow' ||
+          art.source === 'freeCodeCamp' ||
+          art.source === 'Dev.to Tech' ||
+          art.source === 'Hacker News'
+        );
+      }
+      if (sourceGroupFilter === 'academic') {
+        return (
+          art.source === 'ScienceDaily' ||
+          art.source === 'arXiv Research' ||
+          art.source === 'OpenAlex Khoa Học'
+        );
+      }
+      return art.source === 'Wikipedia VI' || art.source === 'Wikipedia EN';
+    };
+
+    const q = docSearchQuery.trim();
+    if (!q) {
+      const base = dailyFeed.filter(matchesGroup);
+      return base.length > 0 ? base : dailyFeed;
+    }
+    const localMatches = [...knownArticlesPool, ...dailyFeed].filter(
+      (art) =>
+        matchesGroup(art) &&
+        matchesVietnameseSearch(`${art.title} ${art.source} ${art.category} ${art.summary}`, q)
+    );
+    const mergedMap = new Map<string, DailyKnowledgeArticle>();
+    for (const item of liveWikiResults) {
+      if (
+        matchesGroup(item) &&
+        (matchesVietnameseSearch(
+          `${item.title} ${item.source} ${item.category} ${item.summary}`,
+          q
+        ) ||
+          liveWikiResults.length <= 8)
+      ) {
+        mergedMap.set(item.id, item);
+      }
+    }
+    for (const item of localMatches) {
+      if (!mergedMap.has(item.id)) {
+        mergedMap.set(item.id, item);
+      }
+    }
+    if (mergedMap.size === 0 && liveWikiResults.length > 0) {
+      return liveWikiResults.filter(matchesGroup);
+    }
+    return Array.from(mergedMap.values()).slice(0, 24);
+  }, [dailyFeed, docSearchQuery, knownArticlesPool, liveWikiResults, sourceGroupFilter]);
 
   const selectedCommunity = useMemo(
     () => communities.find((c) => c.id === selectedCommunityId) ?? null,
@@ -549,6 +658,7 @@ export default function CommunityScreen() {
         }}
         onOpenQuoteComposer={(target) => {
           if (!requireSignedIn('trích dẫn bài viết')) return;
+          setEditingPost(null);
           setQuotedPost(target);
           setComposerPrefill(null);
           setComposerCommunityId(null);
@@ -571,6 +681,13 @@ export default function CommunityScreen() {
           if (!requireSignedIn('chỉnh sửa bài viết')) return;
           editSocialPost(pid, viewerId, nextParts, nextLongForm);
           notifyToast('Đã lưu chỉnh sửa.');
+        }}
+        onOpenEditComposer={(target) => {
+          if (!requireSignedIn('chỉnh sửa bài viết')) return;
+          setQuotedPost(null);
+          setComposerPrefill(null);
+          setEditingPost(target);
+          setComposerOpen(true);
         }}
         onDeleteOrArchive={(pid, mode) => {
           if (!requireSignedIn('quản lý bài viết')) return;
@@ -731,6 +848,7 @@ export default function CommunityScreen() {
                 accessibilityLabel="Đăng bài viết mới"
                 onPress={() => {
                   if (!requireSignedIn('đăng bài viết mới')) return;
+                  setEditingPost(null);
                   setQuotedPost(null);
                   setComposerPrefill(null);
                   setComposerCommunityId(selectedCommunity?.id ?? null);
@@ -853,6 +971,7 @@ export default function CommunityScreen() {
               <Pressable
                 onPress={() => {
                   if (!requireSignedIn('đăng bài viết mới')) return;
+                  setEditingPost(null);
                   setQuotedPost(null);
                   setComposerPrefill(null);
                   setComposerCommunityId(null);
@@ -863,15 +982,17 @@ export default function CommunityScreen() {
                   { backgroundColor: palette.paperRaised, borderColor: palette.paperMuted },
                 ]}
               >
-                <View style={[styles.avatarCircle, { backgroundColor: palette.indigo }]}>
-                  {viewerAvatar ? (
-                    <Image source={{ uri: viewerAvatar }} style={styles.avatarImg} />
-                  ) : (
-                    <Text style={{ color: palette.onPrimary, fontWeight: '800', fontSize: 14 }}>
-                      {(viewerName[0] || 'P').toUpperCase()}
-                    </Text>
-                  )}
-                </View>
+                <StoryAvatarRing size={40} hasStory={viewerHasActiveStory} seen={false}>
+                  <View style={[styles.avatarCircle, { backgroundColor: palette.indigo }]}>
+                    {viewerAvatar ? (
+                      <Image source={{ uri: viewerAvatar }} style={styles.avatarImg} />
+                    ) : (
+                      <Text style={{ color: palette.onPrimary, fontWeight: '800', fontSize: 14 }}>
+                        {(viewerName[0] || 'P').toUpperCase()}
+                      </Text>
+                    )}
+                  </View>
+                </StoryAvatarRing>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={{ fontSize: 13.5, fontWeight: '800', color: palette.ink }}>
                     {isGuest ? 'Đăng nhập để chia sẻ bài viết' : viewerName}
@@ -1779,7 +1900,7 @@ export default function CommunityScreen() {
                     >
                       <View style={{ flex: 1, minWidth: 200, gap: 2 }}>
                         <Text style={[typography.title, { color: palette.ink }]}>
-                          Tra cứu kiến thức & nguồn tin thời gian thực
+                          Tra cứu kiến thức & báo chí đa nguồn
                         </Text>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                           <View
@@ -1790,8 +1911,8 @@ export default function CommunityScreen() {
                               backgroundColor: palette.mint,
                             }}
                           />
-                          <Text style={{ fontSize: 11.5, color: palette.inkMuted }}>
-                            Trực tiếp · Google News · Wikipedia · OpenAlex · Hacker News ({lastSyncedAt})
+                          <Text style={{ fontSize: 11.5, color: palette.inkMuted, flexShrink: 1 }}>
+                            VNExpress · VTV · Stack Overflow · ScienceDaily · arXiv · Wikipedia ({lastSyncedAt})
                           </Text>
                         </View>
                       </View>
@@ -1820,7 +1941,7 @@ export default function CommunityScreen() {
                         value={docSearchQuery}
                         onChangeText={(val) => {
                           setDocSearchQuery(val);
-                          if (val.trim().length < 2) {
+                          if (val.trim().length < 1) {
                             searchAbortRef.current?.abort();
                             searchSeqRef.current += 1;
                             setSearchingDocs(false);
@@ -1834,7 +1955,7 @@ export default function CommunityScreen() {
                             void executeLiveSearch(docSearchQuery);
                           }
                         }}
-                        placeholder="Nhập chủ đề, khái niệm, tin tức hoặc từ khóa..."
+                        placeholder="Gõ từ khóa để nhảy ngay tới bài liên quan (VNExpress, Wikipedia...)"
                         placeholderTextColor={palette.inkMuted}
                         style={[
                           styles.aiInput,
@@ -1847,15 +1968,49 @@ export default function CommunityScreen() {
                       />
                       <Button
                         size="sm"
-                        disabled={docSearchQuery.trim().length < 2 || searchingDocs}
+                        disabled={docSearchQuery.trim().length < 1 || searchingDocs}
                         onPress={() => {
                           recordSearchQuery(viewerId, docSearchQuery.trim());
                           void executeLiveSearch(docSearchQuery);
                         }}
                       >
-                        {searchingDocs ? 'Đang tìm...' : 'Tìm'}
+                        {searchingDocs ? 'Đang lọc...' : 'Tìm'}
                       </Button>
                     </View>
+
+                    {/* Source Group Filter Bar (Press / Stack Overflow & Code / Science / Daily Knowledge) */}
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={{ gap: 6 }}
+                    >
+                      {SEARCH_SOURCE_FILTERS.map((sf) => {
+                        const active = sourceGroupFilter === sf.id;
+                        return (
+                          <Pressable
+                            key={sf.id}
+                            onPress={() => setSourceGroupFilter(sf.id)}
+                            style={[
+                              styles.topicChip,
+                              {
+                                backgroundColor: active ? palette.indigo : palette.paper,
+                                borderColor: active ? palette.indigo : palette.indigoBorder,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={{
+                                fontSize: 11.5,
+                                fontWeight: '800',
+                                color: active ? palette.onPrimary : palette.indigo,
+                              }}
+                            >
+                              {sf.label}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </ScrollView>
 
                     {/* Quick Real-Time Topic Chips */}
                     <ScrollView
@@ -1990,21 +2145,21 @@ export default function CommunityScreen() {
                       }}
                     >
                       <Text style={[typography.title, { color: palette.ink }]}>
-                        {docSearchQuery.trim().length >= 2
-                          ? `Kết quả cho "${docSearchQuery.trim()}" (${liveWikiResults.length})`
+                        {docSearchQuery.trim().length >= 1
+                          ? `Kết quả cho "${docSearchQuery.trim()}" (${instantDisplayedArticles.length})`
                           : 'Tin tức & học liệu mới nhất hôm nay'}
                       </Text>
                       {searchingDocs ? (
-                        <Badge tone="primary">Đang cập nhật trực tiếp…</Badge>
+                        <Badge tone="primary">Đang cập nhật nguồn báo chí…</Badge>
                       ) : null}
                     </View>
 
-                    {loadingDaily && dailyFeed.length === 0 && liveWikiResults.length === 0 ? (
+                    {loadingDaily && dailyFeed.length === 0 && instantDisplayedArticles.length === 0 ? (
                       <PapyrusPageSkeleton />
-                    ) : docSearchQuery.trim().length >= 2 &&
+                    ) : docSearchQuery.trim().length >= 1 &&
                       !searchingDocs &&
                       hasCompletedSearch &&
-                      liveWikiResults.length === 0 ? (
+                      instantDisplayedArticles.length === 0 ? (
                       <Card style={{ alignItems: 'center', gap: 8, paddingVertical: spacing.lg }}>
                         <AppIcon name="search-outline" size={26} color={palette.indigo} />
                         <Text style={[typography.title, { color: palette.ink, textAlign: 'center' }]}>
@@ -2015,12 +2170,7 @@ export default function CommunityScreen() {
                         </Text>
                       </Card>
                     ) : (
-                      (docSearchQuery.trim().length >= 2
-                        ? liveWikiResults.length > 0
-                          ? liveWikiResults
-                          : dailyFeed
-                        : dailyFeed
-                      ).map((art) => {
+                      instantDisplayedArticles.map((art) => {
                         const fallbackPhoto = pickEditorialPhotoFallback(
                           art.id,
                           art.title,
@@ -2234,6 +2384,7 @@ export default function CommunityScreen() {
         viewerName={viewerName}
         savedDraft={mySlice?.draft ?? null}
         quotedPost={quotedPost}
+        editingPost={editingPost}
         initialPrefill={composerPrefill}
         communities={communities}
         knownUsers={Object.values(profilesById)}
@@ -2244,7 +2395,14 @@ export default function CommunityScreen() {
         onClose={() => {
           setComposerOpen(false);
           setQuotedPost(null);
+          setEditingPost(null);
           setComposerPrefill(null);
+        }}
+        onSaveEditedPost={(pid, patch) => {
+          if (!requireSignedIn('chỉnh sửa bài viết')) return;
+          editSocialPost(pid, viewerId, patch);
+          setEditingPost(null);
+          notifyToast('Đã cập nhật toàn bộ bài viết.');
         }}
         onPublish={(payload) => {
           if (!requireSignedIn('đăng bài viết')) return;

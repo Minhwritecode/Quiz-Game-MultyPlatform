@@ -75,6 +75,27 @@ const DEFAULT_ALGO: YourAlgoConfig = {
   preferenceExpiresAt: null,
 };
 
+export interface EditSocialPostPatch {
+  postKind?: PostKind;
+  threadParts: string[];
+  longFormBody?: string;
+  mediaItems?: SocialMediaItem[];
+  poll?: UnifiedPoll | null;
+  attachedQuiz?: SocialPostItem['attachedQuiz'];
+  codeSnippet?: string;
+  debate?: SocialPostItem['debate'];
+  isSpoiler?: boolean;
+  spoilerWarning?: string;
+  isAnonymous?: boolean;
+  audience?: PostAudience;
+  replyPermission?: ReplyPermission;
+  communityId?: string | null;
+  topics?: string[];
+  hashtags?: string[];
+  mentionedUserIds?: string[];
+  locationLabel?: string | null;
+}
+
 export interface ComposerDraftPayload {
   postKind: PostKind;
   threadParts: string[];
@@ -322,7 +343,7 @@ interface SocialStoreState {
   editSocialPost: (
     postId: string,
     editorId: string,
-    nextParts: string[],
+    nextPartsOrPatch: string[] | EditSocialPostPatch,
     nextLongForm?: string,
     nextMedia?: SocialMediaItem[]
   ) => boolean;
@@ -1404,12 +1425,27 @@ export const useSocialStore = create<SocialStoreState>()(
           return newPost;
         },
 
-        editSocialPost: (postId, editorId, nextParts, nextLongForm, nextMedia) => {
+        editSocialPost: (postId, editorId, nextPartsOrPatch, nextLongForm, nextMedia) => {
           if (!editorId || editorId === 'guest') return false;
           const target = get().posts.find((p) => p.id === postId);
           if (!target) return false;
           const realOwner = target.internalAuthorId || target.authorId;
           if (realOwner !== editorId) return false;
+
+          const patch: EditSocialPostPatch = Array.isArray(nextPartsOrPatch)
+            ? {
+                threadParts: nextPartsOrPatch,
+                ...(nextLongForm !== undefined ? { longFormBody: nextLongForm } : {}),
+                ...(nextMedia !== undefined ? { mediaItems: nextMedia } : {}),
+              }
+            : nextPartsOrPatch;
+
+          const nextCommunity =
+            patch.communityId !== undefined
+              ? patch.communityId
+                ? get().communities.find((c) => c.id === patch.communityId)
+                : null
+              : undefined;
 
           let updatedPost: SocialPostItem | null = null;
           set((s) => ({
@@ -1417,9 +1453,36 @@ export const useSocialStore = create<SocialStoreState>()(
               if (p.id !== postId) return p;
               updatedPost = {
                 ...p,
-                threadParts: nextParts,
-                longFormBody: nextLongForm !== undefined ? nextLongForm : p.longFormBody,
-                mediaItems: nextMedia !== undefined ? nextMedia : p.mediaItems,
+                postKind: patch.postKind !== undefined ? patch.postKind : p.postKind,
+                threadParts: patch.threadParts,
+                longFormBody:
+                  'longFormBody' in patch ? patch.longFormBody : p.longFormBody,
+                mediaItems: patch.mediaItems !== undefined ? patch.mediaItems : p.mediaItems,
+                poll: 'poll' in patch ? (patch.poll ?? null) : p.poll,
+                attachedQuiz:
+                  'attachedQuiz' in patch ? (patch.attachedQuiz ?? null) : p.attachedQuiz,
+                codeSnippet:
+                  'codeSnippet' in patch ? patch.codeSnippet : p.codeSnippet,
+                debate: 'debate' in patch ? (patch.debate ?? null) : p.debate,
+                isSpoiler: patch.isSpoiler !== undefined ? patch.isSpoiler : p.isSpoiler,
+                spoilerWarning:
+                  patch.spoilerWarning !== undefined ? patch.spoilerWarning : p.spoilerWarning,
+                isAnonymous: patch.isAnonymous !== undefined ? patch.isAnonymous : p.isAnonymous,
+                audience: patch.audience !== undefined ? patch.audience : p.audience,
+                replyPermission:
+                  patch.replyPermission !== undefined ? patch.replyPermission : p.replyPermission,
+                communityId:
+                  patch.communityId !== undefined ? patch.communityId : p.communityId,
+                communityName:
+                  nextCommunity !== undefined ? (nextCommunity?.name ?? null) : p.communityName,
+                topics: patch.topics !== undefined ? patch.topics : p.topics,
+                hashtags: patch.hashtags !== undefined ? patch.hashtags : p.hashtags,
+                mentionedUserIds:
+                  patch.mentionedUserIds !== undefined
+                    ? patch.mentionedUserIds
+                    : p.mentionedUserIds,
+                locationLabel:
+                  patch.locationLabel !== undefined ? patch.locationLabel : p.locationLabel,
                 editHistory: [
                   {
                     id: `ver-${Date.now()}`,

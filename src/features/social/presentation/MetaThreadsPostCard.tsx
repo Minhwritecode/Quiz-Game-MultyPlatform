@@ -27,6 +27,10 @@ import { canViewerReplyToPost, type SocialGraphSnapshot } from '../domain/rankin
 import { UnifiedZaloPollCard } from './UnifiedZaloPollCard';
 import { SharedPostCard } from './SharedPostCard';
 import { GifStickerEmojiPickerModal } from './GifStickerEmojiPickerModal';
+import {
+  StoryAvatarRing,
+  useUserStoryRingState,
+} from '@/features/community/presentation/StoryAvatarRing';
 
 function formatRelativeTimeVi(iso: string): string {
   const diffSec = Math.max(1, Math.round((Date.now() - Date.parse(iso)) / 1000));
@@ -101,6 +105,7 @@ export const MetaThreadsPostCard = memo(function MetaThreadsPostCard({
   onToggleFavourite,
   onTogglePin,
   onEditPost,
+  onOpenEditComposer,
   onDeleteOrArchive,
   onSummarizeAi,
   onVotePoll,
@@ -138,6 +143,7 @@ export const MetaThreadsPostCard = memo(function MetaThreadsPostCard({
   onToggleFavourite: (postId: string) => void;
   onTogglePin: (postId: string, scope: 'profile' | 'community') => void;
   onEditPost: (postId: string, nextParts: string[], nextLongForm?: string) => void;
+  onOpenEditComposer?: (post: SocialPostItem) => void;
   onDeleteOrArchive: (postId: string, mode: 'delete' | 'archive') => void;
   onSummarizeAi: (postId: string) => Promise<void>;
   onVotePoll: (postId: string, optionId: string) => void;
@@ -201,6 +207,10 @@ export const MetaThreadsPostCard = memo(function MetaThreadsPostCard({
   const [debateArgsExpanded, setDebateArgsExpanded] = useState(false);
 
   const isOwnPost = (post.internalAuthorId || post.authorId) === viewerId;
+  const authorStoryRing = useUserStoryRingState(
+    post.isAnonymous ? null : post.authorId,
+    viewerId
+  );
   const canReply = canViewerReplyToPost(post, viewerId, graph);
   const hasReposted = post.repostedByIds.includes(viewerId);
 
@@ -293,15 +303,22 @@ export const MetaThreadsPostCard = memo(function MetaThreadsPostCard({
           onPress={() => navigateToProfile(post.authorId, post.isAnonymous)}
           style={styles.authorLeft}
         >
-          <View style={[styles.avatarCircle, { backgroundColor: post.isAnonymous ? '#475569' : palette.indigo }]}>
-            {post.authorAvatar && !post.isAnonymous ? (
-              <Image source={{ uri: post.authorAvatar }} style={styles.avatarImg} />
-            ) : (
-              <Text style={{ color: '#FFF', fontWeight: '900', fontSize: 15 }}>
-                {post.isAnonymous ? '?' : (post.authorName[0] || 'P').toUpperCase()}
-              </Text>
-            )}
-          </View>
+          <StoryAvatarRing
+            size={42}
+            hasStory={!post.isAnonymous && authorStoryRing.hasActiveStory}
+            seen={!authorStoryRing.hasUnseenStory}
+            ringThickness={1.8}
+          >
+            <View style={[styles.avatarCircle, { backgroundColor: post.isAnonymous ? '#475569' : palette.indigo }]}>
+              {post.authorAvatar && !post.isAnonymous ? (
+                <Image source={{ uri: post.authorAvatar }} style={styles.avatarImg} />
+              ) : (
+                <Text style={{ color: '#FFF', fontWeight: '900', fontSize: 15 }}>
+                  {post.isAnonymous ? '?' : (post.authorName[0] || 'P').toUpperCase()}
+                </Text>
+              )}
+            </View>
+          </StoryAvatarRing>
 
           <View style={{ flex: 1, minWidth: 0 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -1505,8 +1522,12 @@ export const MetaThreadsPostCard = memo(function MetaThreadsPostCard({
                   <Pressable
                     onPress={() => {
                       setMoreMenuOpen(false);
-                      setEditDraftText(post.threadParts.join('\n\n'));
-                      setEditingOpen(true);
+                      if (onOpenEditComposer) {
+                        onOpenEditComposer(post);
+                      } else {
+                        setEditDraftText(post.threadParts.join('\n\n'));
+                        setEditingOpen(true);
+                      }
                     }}
                     style={[styles.menuItemRow, { borderColor: palette.paperMuted }]}
                   >
