@@ -1,74 +1,141 @@
 <p align="center">
-  <img src="assets/icon.png" width="128" height="128" alt="Papyrus Logo" />
+  <img src="assets/branding/papyrus-hero-banner.jpg" alt="Papyrus — From Ancient Scroll to AI Power" width="100%" />
+</p>
+
+<p align="center">
+  <a href="https://papyrus-lyart-five.vercel.app">
+    <img src="assets/icon.png" width="84" height="84" alt="Papyrus App Icon" />
+  </a>
 </p>
 
 <h1 align="center">Papyrus v3.1</h1>
 
 <p align="center">
   <strong>From Ancient Scroll to AI Power.</strong><br/>
-  A cross-platform (iOS · Android · Web) AI study studio, 3D gamified learning arena, live multiplayer quiz platform, and academic social network built with Expo Router, Three.js, and Supabase.
+  Cross-platform (iOS · Android · Web) AI Study Studio, 3D Gamified Learning Arena, Live Multiplayer Quiz Platform & Academic Social Network.
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/Release-v3.1.0-1C3F94?style=flat-square" />
-  <img alt="Expo & React Native" src="https://img.shields.io/badge/Expo%20%2B%20React%20Native-0.88-4F46E5?style=flat-square" />
-  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-Strict-3178C6?style=flat-square" />
-  <img alt="Three.js & Blender" src="https://img.shields.io/badge/3D-Three.js%20%2B%20Blender%204.2-7C3AED?style=flat-square" />
-  <img alt="Supabase" src="https://img.shields.io/badge/Backend-Supabase%20%2B%20pgvector-15803D?style=flat-square" />
-  <img alt="Docker" src="https://img.shields.io/badge/GHCR-papyrus--web-9A5804?style=flat-square" />
+  <a href="https://papyrus-lyart-five.vercel.app">
+    <img alt="Live Web App" src="https://img.shields.io/badge/Live%20Demo-papyrus--lyart--five.vercel.app-1C3F94?style=for-the-badge&logo=vercel&logoColor=white" />
+  </a>
+  <a href="https://github.com/Minhwritecode/Quiz-Game-MultyPlatform/releases">
+    <img alt="Release v3.1.0" src="https://img.shields.io/badge/Release-v3.1.0-9A5804?style=for-the-badge&logo=github&logoColor=white" />
+  </a>
+  <a href="https://github.com/Minhwritecode/Quiz-Game-MultyPlatform/pkgs/container/papyrus-web">
+    <img alt="Docker GHCR" src="https://img.shields.io/badge/GHCR-papyrus--web%3A3.1.0-0F766E?style=for-the-badge&logo=docker&logoColor=white" />
+  </a>
 </p>
+
+<p align="center">
+  <img alt="Expo & React Native" src="https://img.shields.io/badge/Expo%20%2B%20React%20Native-Mobile%20%C2%B7%20Web-4F46E5?style=flat-square&logo=expo&logoColor=white" />
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-Strict-3178C6?style=flat-square&logo=typescript&logoColor=white" />
+  <img alt="Three.js & Blender" src="https://img.shields.io/badge/3D%20Engine-Three.js%20%2B%20Blender%204.2-7C3AED?style=flat-square&logo=three.js&logoColor=white" />
+  <img alt="Supabase" src="https://img.shields.io/badge/Backend-Supabase%20%2B%20pgvector-15803D?style=flat-square&logo=supabase&logoColor=white" />
+  <img alt="Quality Gates" src="https://img.shields.io/badge/Tests-48%20Suites%20%C2%B7%20157%20Passed-16A34A?style=flat-square&logo=jest&logoColor=white" />
+</p>
+
+<p align="center">
+  <a href="#visual-showcase">Visual Showcase</a> •
+  <a href="#key-features">Key Features</a> •
+  <a href="#instant-press-study--research-search-engine">Search Engine</a> •
+  <a href="#system-architecture">Architecture</a> •
+  <a href="#getting-started">Getting Started</a> •
+  <a href="#docker--github-container-registry-papyrus-web">Docker</a> •
+  <a href="#quality-gates">Quality Gates</a>
+</p>
+
+---
+
+## Visual Showcase
+
+<p align="center">
+  <img src="assets/branding/papyrus-ecosystem-showcase.jpg" alt="Papyrus Ecosystem Showcase — AI Study Studio, 3D Boss Arena, Multiplayer Podium, and Social Knowledge Feed" width="100%" />
+</p>
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="assets/icon.png" width="110" height="110" alt="Papyrus Brand Emblem" /><br/>
+      <strong>Papyrus Scroll Emblem</strong><br/>
+      <sub>Warm Paper (<code>#F7F3E8</code>), Egyptian Lapis (<code>#1C3F94</code>) &amp; Amber Gold (<code>#9A5804</code>)</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="assets/ai-bot.png" width="110" height="110" alt="Papybot AI Tutor" /><br/>
+      <strong>Papybot AI Tutor</strong><br/>
+      <sub>Multimodal <code>pgvector</code> RAG tutor with OCR, PDF/DOCX &amp; Voice I/O</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="assets/characters/papyrus/victory.png" width="110" height="110" alt="Papyrus Scholar Mascot" /><br/>
+      <strong>Scholar Streak Companion</strong><br/>
+      <sub>3D Boss Survival combat, daily streaks & celebration sprites</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
 ## Key Features
 
 ### 1. Warm Paper & Egyptian Ink Design System + Spatial 3D Onboarding
-- **Warm Paper & Egyptian Ink UI**: Glare-free, high-contrast academic design system (`#F7F3E8` Warm Paper, `#1C3F94` Egyptian Lapis Blue, `#9A5804` Amber Gold) with full **Light / Dark / System** support, mobile-first responsiveness (`320px–390px` viewports up to wide desktop grids), in-place pull-to-refresh, and distinct **Navigation Loaders** vs. **Offline/Slow-Network Skeletons**.
-- **3D Morph Splash Screen**: Modeled in **Blender 4.2** with GPU Shape Keys (Draco-compressed `.glb`, `96 KB`, `3,516 tris`) and rendered at 60fps in Three.js (`morphTargetInfluences`) with automatic 2D fallback and **Reduce Motion** support.
-- **9.5s Optical-Illusion Onboarding Video (Remotion)**: Plays once per newly signed-in account (`WebM 662 KB`, `MP4 faststart 1.1 MB`, `WebP poster 21 KB`) with instant replay available in **Settings**.
+- **Warm Paper & Egyptian Ink UI**: Glare-free academic design system (`#F7F3E8` Warm Paper, `#1C3F94` Egyptian Lapis Blue, `#9A5804` Amber Gold) with full **Light / Dark / System** themes, mobile-first responsiveness (`320px–390px` viewports scaling seamlessly to wide desktop layouts), pull-to-refresh, and distinct **Navigation Loaders** vs. **Offline/Slow-Network Skeletons**.
+- **3D Morph Splash Screen**: Modeled in **Blender 4.2** with GPU Shape Keys (Draco-compressed `.glb`, `96 KB`, `3,516 tris`) and rendered at 60fps in Three.js (`morphTargetInfluences`) with automatic 2D fallback (`Model3DErrorBoundary`) and **Reduce Motion** support.
+- **9.5s Optical-Illusion Onboarding Video (Remotion)**: Plays once per newly signed-in account (`WebM 662 KB`, `MP4 faststart 1.1 MB`, `WebP poster 21 KB`) with instant replay in **Settings**.
 
 ### 2. Multimodal Papybot AI Tutor, Document OCR & Streaming Quiz Engine
-- **Multi-Source Document Intake & Source Handoff**: Multi-page camera & gallery scan sessions with **on-device ML Kit OCR**, plus direct **PDF**, **DOCX**, **Markdown**, and **TXT** extraction that hands verified source text directly into the quiz generator queue with per-account background job recovery and a **2-Column Library Shelf** on `/library`.
-- **Streaming AI Quiz Generation**: Question streaming via the `generate-questions` Edge Function with single-question regeneration, fill-missing-questions partial recovery, safe idempotent saving, and a **6-Format Question Editor** (Multiple Choice single/multi-select, True/False, Poll, Word Cloud, 5-star/10-point Rating, and Open Text with monospace Code Snippets and CSV import/export).
-- **Multimodal Papybot Tutor (`pgvector` RAG)**: Conversational AI tutor supporting natural dialogue, camera/photo attachments, PDF/DOCX uploads, microphone speech-to-text, text-to-speech lecture playback, source-grounded `pgvector` retrieval, and cross-device chat history sync.
+- **Multi-Source Document Intake & Source Handoff**: Multi-page camera & gallery scan sessions with **on-device ML Kit OCR**, plus **PDF**, **DOCX**, **Markdown**, and **TXT** extraction that hands verified source text directly into the quiz generator queue with per-account background job recovery and a **2-Column Library Shelf** on `/library`.
+- **Streaming AI Quiz Generation**: Live question streaming via the `generate-questions` Edge Function with single-question regeneration, fill-missing-questions partial recovery, safe idempotent saving, and a **6-Format Question Editor** (Multiple Choice single/multi-select, True/False, Poll, Word Cloud, 5-star/10-point Rating, and Open Text with monospace Code Snippets and CSV import/export).
+- **Multimodal Papybot Tutor (`pgvector` RAG)**: Conversational AI tutor supporting natural dialogue, camera/photo attachments, PDF/DOCX uploads, microphone speech-to-text, lecture text-to-speech playback, source-grounded `pgvector` retrieval, and cross-device chat history sync.
 
 ### 3. Gamified 3D Action Modes & Live Multiplayer Arena
-- **3D Target Archer (`/games/archer`)**: Non-quiz action reflex game where learners aim and shoot arrows at moving 3D concept targets matching the active prompt.
-- **3D Alchemy Cauldron (`/games/alchemy`)**: Interactive 3D sorting and synthesis lab for categorizing terms, formulas, and reactions into elemental cauldrons.
-- **3D Survival Boss Arena (`/games/survival`)**: High-stakes 3-heart streak combat starring rigged 3D characters, elemental spells, combo multipliers, and WebGL memory-safe disposal.
-- **Memory Match Library (`/games/match`) & Study Sanctuary (`/study/[setId]`)**: Timed concept-to-answer card matching, sequential/randomized/wrong-only review modes, daily Pomodoro focus timer, daily quests, and PDF study report export.
-- **Kahoot Live & Ranked 1v1 ELO Colosseum (`/battle`, `/multiplayer/*`)**:
-  - Unified **6-character PIN** and **QR Code** room entry supporting both instant Kahoot Live classroom sessions (up to multi-player lobbies) and competitive 2–4 player Colosseum rooms.
-  - **Server-authoritative scoring** via `submit_answer` RPC, 30s disconnect grace period, automatic host migration, category-specific ELO ratings, and **Global & Friends Leaderboards**.
 
-### 4. Production Social Network, Study Communities & Dedicated Messaging
+| Mode | Route | Core Experience |
+| :--- | :--- | :--- |
+| **3D Target Archer** | `/games/archer` | Action reflex shooting arrows at moving 3D concept targets matching the prompt |
+| **3D Alchemy Cauldron** | `/games/alchemy` | Interactive 3D sorting & synthesis lab for formulas, terms, and reactions |
+| **3D Survival Boss Arena** | `/games/survival` | 3-heart streak combat with rigged 3D characters, elemental spells & Obsidian Boss |
+| **Memory Match & Sanctuary** | `/games/match`, `/study/[setId]` | Timed card matching, wrong-answer drill mode, Pomodoro timer & PDF reports |
+| **Kahoot Live & 1v1 ELO** | `/battle`, `/multiplayer/*` | Unified **6-character PIN / QR Code** rooms, host migration, 30s grace & ELO ranks |
+
+### 4. Academic Social Network, Stories, Cloud Media & Dedicated Messaging
 - **Meta Threads-Style Social Feed (`/community`) & Full Post Editor**:
-  - Distraction-free Thread Composer and **Full Post Editor** supporting creation and full-field editing across multi-part threads, long-form articles, multi-image/video carousels, **Video Cover Frame Editor** (`9:16`, `16:9`, `4:5`, `1:1`), **GIPHY Sticker & GIF Picker**, interactive polls, attached playable quizzes, code snippets, 24h auto-expiring Ghost Posts, spoiler gates, anonymous posts, 2-side Debate mode, topics, audience & reply permissions, location labels, and scheduled publishing.
-  - Customizable feed modes (*For You*, *Following*, *Friends*, *Trending*, *Academic*, *Debate*, *Nearby Area Clusters*, and user-created *Custom Feeds*) plus natural-language AI feed filtering.
-- **24-Hour Grouped Stories, Cloud Media Storage & Luminous Avatar Rings**:
-  - Active stories (`< 24h`) group into **one single 9:16 Story Box per author** with segmented progress bars, tap-left/right slide flipping, **viewer & reaction analytics**, and cloud-persisted full-length video playback via the Supabase **`papyrus-media`** Storage bucket (also powering persistent profile cover banners and avatars across mobile Safari and Web).
-  - Avatars across feeds, profiles, stories, and discovery cards display a **thin, silky-smooth glowing luminous ring (`StoryAvatarRing`)** whenever an author has active 24-hour stories, plus a built-in **Story Manager** on `/profile` for reviewing and pinning story highlights.
-- **Instant Multi-Source Knowledge & Press Search Engine (`/api/search`)**:
-  - Keystroke-instant live discovery starting from character 1 with source category filters (*All Sources*, *News & Current Affairs*, *Stack Overflow & Code*, *Science & Research*, *Daily Knowledge*) across **VNExpress**, **VTV News**, **VietNamNet**, **Tuổi Trẻ**, **Dân Trí**, **Thanh Niên**, **Stack Overflow**, **freeCodeCamp**, **ScienceDaily**, **arXiv Research**, **Wikipedia (VI/EN)**, **OpenAlex**, **Dev.to**, **Hacker News**, and **Google News**, complete with thumbnails and one-tap AI Quiz generation or document library saving.
-- **Study Communities & RBAC Groups**: Public, Private, and Hidden communities with Owner / Admin / Moderator / Member roles, post approval queues, live study events with RSVP, and contribution points.
-- **Dedicated Messaging Center (`/messages`)**: Split-pane desktop and mobile-first 1-on-1 & Group chat with message requests, replies, forwarding, editing, unsend/recall, pinned messages, voice notes, GIPHY stickers/GIFs, polls, and permission-aware embedded `SharedPostCard` previews.
-- **Unified Social Graph & Strict Guest Isolation**: Real Supabase synchronization across profiles, posts, stories, communities, and messages; distinct 1-way Follow (with Private Account approval) vs. 2-way Friendships; Block/Mute/Restrict enforcement; and strict read-only Guest isolation.
+  - Distraction-free Thread Composer & **Full Post Editor** supporting creation and full-field editing across multi-part threads, long-form articles, multi-image/video carousels, **Video Cover Frame Editor** (`9:16`, `16:9`, `4:5`, `1:1`), **GIPHY Sticker & GIF Picker**, interactive polls, attached playable quizzes, code snippets, 24h Ghost Posts, spoiler gates, anonymous mode, 2-side Debate mode, topics, audience/reply rules, location labels, and scheduled publishing.
+  - Feed lenses: *For You*, *Following*, *Friends*, *Trending*, *Academic*, *Debate*, *Nearby Area Clusters*, and user-created *Custom Feeds*, plus natural-language AI feed filtering.
+- **24-Hour Grouped Stories, Cloud Media Storage (`papyrus-media`) & Luminous Avatar Rings**:
+  - Active stories (`< 24h`) group into **one 9:16 Story Box per author** with segmented progress bars, tap-left/right slide flipping, **viewer & reaction analytics**, and cloud-persisted full-length video playback backed by Supabase **`papyrus-media`** Storage (also powering persistent profile cover banners and avatars on iOS Safari and Web).
+  - Avatars across feeds, profiles, stories, and discovery cards render a **thin, silky-smooth glowing luminous ring (`StoryAvatarRing`)** whenever an author has active 24-hour stories, paired with a **Story Manager** on `/profile` for pinning highlights.
+- **Study Communities & Dedicated Messaging (`/messages`)**: Public/Private/Hidden communities with RBAC roles (`Owner`, `Admin`, `Moderator`, `Member`), post approval queues, RSVP study events, and split-pane 1-on-1 & Group chat (replies, forwarding, unsend, voice notes, GIPHY, polls, `SharedPostCard`).
 
-### 5. Account Security Center, External Notifications & Enterprise Admin Console
-- **Passkeys, 2FA & Device Sessions**: Morph-animated Auth portal supporting Email/Password, Magic Link, OAuth, **WebAuthn Biometric Passkeys** (Face ID / Touch ID), **TOTP Two-Factor Authentication (2FA)**, and active device session revocation.
-- **Smart Study Reminders & Push Notifications**: Duolingo-style 20-hour inactivity nudges, Web Notification API / OS push dispatch even when the app tab is in the background, per-user streak isolation, and read-status indicators.
-- **Enterprise Admin Console (`/admin`)**: Real-time KPI overview, registered user management, Trust & Safety moderation queue with user **Appeals** workflow, targeted user-only broadcasts, and the **Admin Document Gift Center** (upload PDF/DOCX/Markdown study guides to Supabase Storage and gift them to specific users, communities, or all learners with immutable audit logs).
+### 5. Instant Press, Study & Research Search Engine
+
+Keystroke-instant discovery starting from character 1 (`/api/search`), equipped with 5 category filter pills (*All Sources*, *News & Current Affairs*, *Stack Overflow & Code*, *Science & Research*, *Daily Knowledge*) and one-tap **AI Quiz generation** or **Library saving**:
+
+| Category | Integrated Sources |
+| :--- | :--- |
+| **Vietnamese Daily Press & Education** | **VNExpress** (Tin mới, Khoa học, Giáo dục, Số hóa + Live Search), **VTV News**, **VietNamNet**, **Tuổi Trẻ**, **Dân Trí**, **Thanh Niên**, **Google News** |
+| **Engineering Q&A & Coding** | **Stack Overflow** (Stack Exchange API v2.3), **freeCodeCamp**, **Dev.to**, **Hacker News** |
+| **Science & Academic Research** | **ScienceDaily**, **arXiv Research** (`cs.AI`, `cs.SE`), **OpenAlex**, **Wikipedia (VI/EN)** daily featured & most-read feeds |
+
+### 6. Security Center, Smart Reminders & Enterprise Admin Console
+- **Passkeys, 2FA & Device Sessions**: Morph-animated Auth portal supporting Email/Password, Magic Link, OAuth, **WebAuthn Biometric Passkeys** (Face ID / Touch ID), **TOTP 2FA**, and remote session revocation.
+- **Smart Study Nudges**: Duolingo-style 20-hour inactivity notifications, OS/Web push dispatch, per-user streak isolation, and unread indicators.
+- **Enterprise Admin Console (`/admin`)**: KPI metrics, user management, Trust & Safety moderation queue with **Appeals**, targeted broadcasts, and **Admin Document Gift Center** (upload PDF/DOCX/MD to Supabase Storage and gift directly to learners or communities).
 
 ---
 
 ## System Architecture
 
-Papyrus enforces strict feature-scoped **Clean Architecture (`Presentation → Domain ← Data`)** verified automatically via an AST dependency graph (`scripts/check-architecture.cjs`):
+Papyrus enforces feature-scoped **Clean Architecture (`Presentation → Domain ← Data`)** verified automatically via an AST dependency graph (`scripts/check-architecture.cjs`):
 
-- **Domain (`src/features/*/domain/`, `src/core/domain/`)**: Pure TypeScript business rules, ranking algorithms, permission guards, ELO math, and `zod` schemas with zero UI or network imports.
-- **Data (`src/features/*/data/`, `src/core/database/`, `src/core/network/`)**: SQLite, AsyncStorage, Supabase repositories, GIPHY media client, live academic search adapters, OCR, and Edge Function clients.
-- **Composition Root (`src/composition/`)**: Centralized Dependency Injection bridging domain and data layers into presentation screens.
-- **Presentation (`src/app/`, `src/features/*/presentation/`, `src/shared/`)**: Responsive Expo Router screens, Zustand stores, and memory-safe Three.js scenes wrapped in `Model3DErrorBoundary`.
+```mermaid
+flowchart LR
+  P["Presentation<br/>src/app/* · UI · Three.js"] --> C["Composition Root<br/>src/composition/*"]
+  P --> D["Domain<br/>Pure Rules · ELO · Zod"]
+  C --> D
+  C --> DA["Data<br/>Supabase · SQLite · OCR · APIs"]
+  DA --> D
+  DA --> SV["Cloud & Serverless<br/>Vercel /api/* · Supabase Edge Functions"]
+```
 
 ```text
 Quiz-Game-MultyPlatform/
@@ -84,10 +151,10 @@ Quiz-Game-MultyPlatform/
 │   └── shared/               # Reusable UI primitives, PapyrusLoader, Model3DView & Three.js scenes
 ├── api/                      # Vercel Serverless APIs (/api/papybot, /api/search, /api/webauthn)
 ├── supabase/
-│   ├── migrations/           # PostgreSQL migrations (RLS, RPCs, pgvector RAG, social, stories, admin gifts)
+│   ├── migrations/           # PostgreSQL migrations (RLS, RPCs, pgvector RAG, papyrus-media Storage, social)
 │   ├── functions/            # Deno Edge Functions (generate-questions, papybot, rag-ingest, billing, delete-account)
 │   └── tests/                # SQL verification suites for RLS policies & battle lifecycle
-├── assets/                   # Draco-compressed Blender .glb models, Remotion onboarding video & WebP sprites
+├── assets/                   # Branding banners, Blender .glb 3D models, Remotion video & sprites
 ├── scripts/                  # Blender headless scripts, release preflight & AST architecture checker
 ├── Dockerfile                # Multi-stage production Web build (Node 22 -> Nginx 1.27 Alpine)
 └── docker-compose.yml        # One-command Papyrus Web + optional local Ollama AI stack
@@ -139,7 +206,7 @@ EXPO_PUBLIC_SENTRY_DSN=
 ### 4. Set Up Supabase (Cloud or Local)
 
 ```bash
-# Link and push all PostgreSQL migrations (Core + RAG + Social + Stories + Admin Gifts)
+# Link and push all PostgreSQL migrations (Core + RAG + Social + Stories + papyrus-media + Admin Gifts)
 npx supabase login
 npx supabase link --project-ref <project-ref>
 npx supabase db push
@@ -200,6 +267,7 @@ npx --no-install expo export --platform web # 6. Production Web bundle export
 
 ## Project Documentation
 
+- [Papyrus Live Web App (Vercel)](https://papyrus-lyart-five.vercel.app)
 - [Papyrus UI/UX Prototype — Figma](https://www.figma.com/design/qdGvcsHXoTJcuq2NqsK9XS/Papyrus-UI-UX-Prototype?t=wiS4ZAcDfeWtDAkV-1)
 - [System Architecture Overview](docs/architecture/overview.md)
 - [Operations & Release Runbook](docs/release/RUNBOOK.md)
