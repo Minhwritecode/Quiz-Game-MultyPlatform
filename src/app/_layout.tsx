@@ -7,6 +7,7 @@ import { AccessibilityInfo, AppState, Platform, StyleSheet, Text, View, useColor
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { dependencies } from '@/composition/dependencies';
+import { subscribeChatDelivery } from '@/composition/social';
 import { usePapyrusStore } from '@/core/state/usePapyrusStore';
 import { useAuthStore } from '@/core/state/useAuthStore';
 import { useOnboardingStore } from '@/core/state/useOnboardingStore';
@@ -162,8 +163,6 @@ function RootLayout() {
   useEffect(() => dependencies.learning.start(), []);
   const bootstrapAuth = useAuthStore((state) => state.bootstrap);
   const bgmMuted = usePapyrusStore((state) => state.bgmMuted);
-  const eloRating = usePapyrusStore((state) => state.eloRating);
-  const totalScore = usePapyrusStore((state) => state.totalScore);
   const questionSets = usePapyrusStore((state) => state.questionSets);
 
   // Per-account isolation + Cloud hydration + Active Device Session check
@@ -219,36 +218,39 @@ function RootLayout() {
         store.ingestRealtimePost(ev.post);
       } else if (ev.type === 'new-story') {
         store.ingestRealtimeStory(ev.story);
-      } else if (ev.type === 'new-message') {
-        store.ingestRealtimeMessage(ev.message);
-        const myId = useAuthStore.getState().user?.id ?? 'guest';
-        if (ev.message.senderId === myId) return;
-
-        const foreground = isAppActivelyForegrounded();
-        const onMessages = pathnameRef.current.startsWith('/messages');
-        if (!foreground) {
-          sfx.playIncomingAlert();
-          void dispatchExternalNotification(
-            `💬 Tin nhắn mới từ ${ev.message.senderName}`,
-            ev.message.text.slice(0, 120)
-          );
-        } else if (!onMessages) {
-          // Inside app on another tab -> silent drop-down banner routing to Dedicated Messaging Center!
-          useRouteRefreshStore.getState().showDropBanner({
-            kind: 'message',
-            title: `💬 ${ev.message.senderName}`,
-            body: ev.message.text,
-            actionRoute: '/messages',
-          });
-        }
       }
     });
   }, []);
 
   useEffect(() => {
+    const uid = authUser?.id;
+    if (!uid) return;
+    const currentAccount = () => useAuthStore.getState().user?.id === uid;
+    const unsubscribe = subscribeChatDelivery(uid, event => {
+      if (!currentAccount() || !useSocialStore.getState().receiveChatDelivery(uid, event)) return;
+      const title = `💬 Tin nhắn mới từ ${event.message.senderName}`;
+      const body = event.message.text.slice(0, 120);
+      if (!isAppActivelyForegrounded()) {
+        sfx.playIncomingAlert();
+        void dispatchExternalNotification(title, body, currentAccount);
+      } else if (!pathnameRef.current.startsWith('/messages')) {
+        useRouteRefreshStore.getState().showDropBanner({
+          kind: 'message', title, body, recipientId: uid,
+          actionRoute: '/messages', actionParams: { convId: event.conversation.id },
+        });
+      }
+    });
+    return () => {
+      unsubscribe();
+      const store = useRouteRefreshStore.getState();
+      if (store.banner?.recipientId === uid) store.dismissDropBanner();
+    };
+  }, [authUser?.id]);
+
+  useEffect(() => {
     if (process.env.NODE_ENV === 'test') return;
-    registerScholarPresence(authUser, eloRating, totalScore);
-  }, [authUser, eloRating, totalScore]);
+    return registerScholarPresence(authUser?.id);
+  }, [authUser?.id]);
 
   useEffect(() => {
     if (process.env.NODE_ENV === 'test') return;

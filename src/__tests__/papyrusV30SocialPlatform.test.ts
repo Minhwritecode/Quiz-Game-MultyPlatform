@@ -1,3 +1,4 @@
+import { fetchSocialHydrationSnapshot } from '@/composition/social';
 import { answerLocally } from '@/features/assistant/data/localTutor';
 import {
   groupStoriesByAuthor,
@@ -73,6 +74,51 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
     mockMemoryStorage.clear();
     useSocialStore.setState(useSocialStore.getInitialState(), true);
     useCommunityStore.setState(useCommunityStore.getInitialState(), true);
+  });
+
+  it('keeps directory results in the active account and restores its own visibility settings', async () => {
+    const store = useSocialStore.getState();
+    store.switchAccountScope('alice');
+    const alice = store.ensureUserProfile({ id: 'alice', displayName: 'Alice' });
+    const bob = store.ensureUserProfile({ id: 'bob', displayName: 'Bob' });
+    jest.mocked(fetchSocialHydrationSnapshot).mockResolvedValueOnce({
+      viewerId: alice.id,
+      ownSettings: { id: alice.id, privacy: { isPrivateAccount: true, showOnlineStatus: false } },
+      profiles: [bob], posts: [], stories: [], communities: [], conversations: [],
+      chatMessages: [], follows: [], friendRequests: [],
+    });
+    await store.syncCloudDirectory();
+    const alicePrivacy = useSocialStore.getState().profilesById.alice!.privacy;
+    expect(alicePrivacy).toMatchObject({ isPrivateAccount: true, showOnlineStatus: false });
+    store.switchAccountScope('guest');
+    expect(useSocialStore.getState().profilesById).toEqual({});
+    store.switchAccountScope('alice');
+    expect(Object.keys(useSocialStore.getState().profilesById)).toEqual(['alice']);
+    expect(useSocialStore.getState().profilesById.alice!.privacy).toEqual(alicePrivacy);
+  });
+
+  it('delivers chat and permits a single alert only for the signed-in recipient', () => {
+    const store = useSocialStore.getState();
+    store.switchAccountScope('alice');
+    const conversation = store.openOrCreateDirectConversation({ id: 'alice', name: 'Alice', avatar: null }, { id: 'bob', name: 'Bob' })!;
+    const message = store.sendChatMessage({
+      conversationId: conversation.id, senderId: 'alice', senderName: 'Alice', text: 'Hello', senderAvatar: null,
+    })!;
+    const event = { conversation, message, inserted: true };
+    expect(store.receiveChatDelivery('alice', event)).toBe(false);
+    store.switchAccountScope('bob');
+    expect(store.receiveChatDelivery('bob', { ...event, inserted: false })).toBe(false);
+    expect(store.receiveChatDelivery('bob', event)).toBe(true);
+    expect(store.receiveChatDelivery('bob', event)).toBe(false);
+    expect(useSocialStore.getState().chatMessages).toHaveLength(1);
+    store.switchAccountScope('carol');
+    expect(store.receiveChatDelivery('bob', event)).toBe(false);
+    expect(store.receiveChatDelivery('carol', event)).toBe(false);
+    expect(useSocialStore.getState().chatMessages).toEqual([]);
+    store.switchAccountScope('guest');
+    expect(useSocialStore.getState().conversations).toEqual([]);
+    store.switchAccountScope('bob');
+    expect(useSocialStore.getState().chatMessages[0]?.id).toBe(message.id);
   });
 
   it('Urgent Bug #1: webVersionCheck records session baseline build and never loops infinitely on reload', async () => {
@@ -297,6 +343,7 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
   it('Section 4: Main Profile Name propagates everywhere & disambiguates same-name users with 0 fake followers', () => {
     const store = useSocialStore.getState();
 
+    store.switchAccountScope('user-khanh-1');
     const u1 = store.ensureUserProfile({
       id: 'user-khanh-1',
       displayName: 'Khánh Linh',

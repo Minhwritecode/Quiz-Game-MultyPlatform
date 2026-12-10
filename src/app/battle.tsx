@@ -162,15 +162,21 @@ export default function BattleScreen() {
     let active = true;
     setRoomId(null);
     setBattle(null);
-    setSets(mergedLocalPool.map((s) => ({ id: s.id, title: s.title })));
-
-    if (user) {
+    if (user?.id) {
       void dependencies.battleSession
         .load(roomOwner)
         .then((id) => {
           if (active) setRoomId(id);
         })
         .catch(() => undefined);
+    }
+    return () => { active = false; };
+  }, [roomOwner, user?.id]);
+
+  useEffect(() => {
+    let active = true;
+    setSets(mergedLocalPool.map((s) => ({ id: s.id, title: s.title })));
+    if (user?.id) {
       void dependencies.battle
         .sets()
         .then((cloudValue: { id: string; title: string }[]) => {
@@ -223,10 +229,13 @@ export default function BattleScreen() {
     }
   }, [params.code, params.invite, user]);
 
+  const finishedRoom = battle?.id === roomId && battle?.phase === 'finished';
   useEffect(() => {
-    if (!roomId) return;
+    if (!roomId || finishedRoom) return;
     let active = true;
     let fetching = false;
+    let realtimeConnected = false;
+    let poll: ReturnType<typeof setTimeout> | undefined;
     let consecutiveSnapshotFailures = 0;
     let hasLoadedSnapshot = false;
 
@@ -241,7 +250,9 @@ export default function BattleScreen() {
     };
 
     const refresh = async () => {
-      if (fetching || AppState.currentState === 'background') return;
+      if (!active || fetching || AppState.currentState === 'background') return;
+      clearTimeout(poll);
+      let nextPollMs = 3000;
       fetching = true;
       try {
         const next = await dependencies.battle.snapshot(roomId);
@@ -249,6 +260,21 @@ export default function BattleScreen() {
           hasLoadedSnapshot = true;
           consecutiveSnapshotFailures = 0;
           setBattle(next);
+          if (next.phase === 'finished') {
+            active = false;
+            setConnectionBanner('connected');
+            setError('');
+            return;
+          }
+          const fallbackMs = realtimeConnected ? 10000 : 3000;
+          if (next.phase === 'question_open' && next.question) {
+            const untilClose = Date.parse(next.question.closesAt) - Date.parse(next.serverTime);
+            nextPollMs = Math.min(fallbackMs, Math.max(250, untilClose));
+          } else if (next.phase === 'countdown' || next.phase === 'question_result') {
+            nextPollMs = 1000;
+          } else {
+            nextPollMs = fallbackMs;
+          }
           const myState = next.players.find((p) => p.userId === user?.id);
           if (myState?.forfeited || myState?.connectionState === 'forfeited') {
             setConnectionBanner('forfeited');
@@ -276,13 +302,15 @@ export default function BattleScreen() {
         }
       } finally {
         fetching = false;
+        if (active) poll = setTimeout(() => void refresh(), nextPollMs);
       }
     };
 
-    const heartbeat = () => {
+    const heartbeat = (refreshAfter = false) => {
+      if (!active || AppState.currentState === 'background') return;
       void dependencies.battle
         .heartbeat(roomId)
-        .then(refresh)
+        .then(() => { if (refreshAfter) void refresh(); })
         .catch((err) => {
           if (!active) return;
           const msg = err instanceof Error ? err.message : '';
@@ -301,22 +329,26 @@ export default function BattleScreen() {
         });
     };
 
-    heartbeat();
-    const unsubscribe = dependencies.battle.subscribe(roomId, () => void refresh());
-    const poll = setInterval(() => void refresh(), 1500);
-    const lease = setInterval(heartbeat, 10000);
+    heartbeat(true);
+    const unsubscribe = dependencies.battle.subscribe(roomId, () => void refresh(), (connected) => {
+      realtimeConnected = connected;
+      void refresh();
+    });
+    const lease = setInterval(() => heartbeat(), 10000);
     const appState = AppState.addEventListener('change', (state) => {
-      if (state === 'active') heartbeat();
+      if (state === 'active') {
+        heartbeat(true);
+      }
     });
 
     return () => {
       active = false;
-      clearInterval(poll);
+      clearTimeout(poll);
       clearInterval(lease);
       unsubscribe();
       appState.remove();
     };
-  }, [roomId, t.battle.lostConnection, t.battle.reconnecting]);
+  }, [roomId, finishedRoom, roomOwner, user?.id, t.battle.lostConnection, t.battle.reconnecting]);
 
   useEffect(() => {
     if (battle?.phase === 'finished') {

@@ -6,6 +6,7 @@ export interface InAppDropBannerItem {
   title: string;
   body: string;
   actionRoute: string;
+  recipientId?: string;
   actionParams?: Record<string, string>;
 }
 

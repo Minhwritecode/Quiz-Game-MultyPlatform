@@ -230,8 +230,10 @@ export default function ProfileScreen() {
   const [locationArea, setLocationArea] = useState('');
   const [interestsText, setInterestsText] = useState('');
   const [bio, setBio] = useState('');
-  const [isPrivateAccount, setIsPrivateAccount] = useState(false);
-  const [showOnlineStatus, setShowOnlineStatus] = useState(true);
+  const [privateDraft, setPrivateDraft] = useState<boolean>();
+  const [onlineDraft, setOnlineDraft] = useState<boolean>();
+  const isPrivateAccount = privateDraft ?? mySocialProfile?.privacy.isPrivateAccount ?? false;
+  const showOnlineStatus = onlineDraft ?? mySocialProfile?.privacy.showOnlineStatus ?? true;
 
   const [coverPresetId, setCoverPresetId] = useState('royal');
   const [customCoverUrl, setCustomCoverUrl] = useState<string | null | undefined>(undefined);
@@ -283,8 +285,6 @@ export default function ProfileScreen() {
             locationArea?: string;
             interestsText?: string;
             bio?: string;
-            isPrivateAccount?: boolean;
-            showOnlineStatus?: boolean;
             coverPresetId?: string;
             customCoverUrl?: string | null;
           };
@@ -293,8 +293,6 @@ export default function ProfileScreen() {
           setLocationArea(parsed.locationArea ?? '');
           if (parsed.interestsText !== undefined) setInterestsText(parsed.interestsText);
           setBio(parsed.bio ?? '');
-          setIsPrivateAccount(Boolean(parsed.isPrivateAccount));
-          setShowOnlineStatus(parsed.showOnlineStatus !== false);
           if (parsed.coverPresetId) setCoverPresetId(parsed.coverPresetId);
           if (parsed.customCoverUrl !== undefined) {
             setCustomCoverUrl((prev) =>
@@ -684,7 +682,7 @@ export default function ProfileScreen() {
           coverUrl: customCoverUrl ?? mySocialProfile?.coverUrl ?? null,
         });
       }
-      propagateIdentityUpdate(viewerId, {
+      const synced = await propagateIdentityUpdate(viewerId, {
         displayName: finalDisplayName,
         bio: bio.trim(),
         university: university.trim(),
@@ -696,19 +694,14 @@ export default function ProfileScreen() {
           .filter(Boolean),
         coverUrl: customCoverUrl ?? mySocialProfile?.coverUrl ?? null,
         privacy: {
-          ...(mySocialProfile?.privacy ?? {
-            isPrivateAccount: false,
-            allowMessagesFrom: 'everyone',
-            allowMentionsFrom: 'everyone',
-            showOnlineStatus: true,
-            showJoinedCommunities: true,
-            showPersonalInfo: 'public',
-            discoverableInRecommendations: true,
-          }),
-          isPrivateAccount,
-          showOnlineStatus,
+          ...(privateDraft !== undefined ? { isPrivateAccount: privateDraft } : {}),
+          ...(onlineDraft !== undefined ? { showOnlineStatus: onlineDraft } : {}),
         },
       });
+      if (!synced) {
+        setMessage('Đã lưu trên thiết bị. Chưa đồng bộ lên máy chủ, hãy thử lưu lại khi có kết nối.');
+        return;
+      }
       setEditModalOpen(false);
       setMessage('Đã lưu hồ sơ và đồng bộ thông tin trên toàn hệ thống.');
     } catch (error) {
@@ -945,7 +938,7 @@ export default function ProfileScreen() {
                   <Badge tone="primary">
                     Cấp {rankInfo.level} · {rankInfo.titleVi}
                   </Badge>
-                  {isPrivateAccount ? <Badge tone="neutral">Riêng tư</Badge> : null}
+                  {mySocialProfile?.privacy.isPrivateAccount ? <Badge tone="neutral">Riêng tư</Badge> : null}
                   {membershipTier === 'archmage' ? (
                     <Badge tone="reward">VIP Archmage</Badge>
                   ) : null}
@@ -1022,6 +1015,8 @@ export default function ProfileScreen() {
                           icon="settings-outline"
                           onPress={() => {
                             setName(user?.displayName ?? '');
+                            setPrivateDraft(undefined);
+                            setOnlineDraft(undefined);
                             setEditModalOpen(true);
                           }}
                           fullWidth
@@ -2135,7 +2130,7 @@ export default function ProfileScreen() {
               />
 
               <Pressable
-                onPress={() => setIsPrivateAccount((v) => !v)}
+                onPress={() => setPrivateDraft(!isPrivateAccount)}
                 style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
               >
                 <AppIcon
@@ -2149,7 +2144,7 @@ export default function ProfileScreen() {
               </Pressable>
 
               <Pressable
-                onPress={() => setShowOnlineStatus((v) => !v)}
+                onPress={() => setOnlineDraft(!showOnlineStatus)}
                 style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
               >
                 <AppIcon

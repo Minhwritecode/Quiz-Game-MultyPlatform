@@ -1,3 +1,4 @@
+import { storeChatMedia } from './chatMedia';
 import { Platform } from 'react-native';
 import { fetch } from 'expo/fetch';
 import { supabase } from '@/core/network/supabase';
@@ -57,7 +58,11 @@ function papybotApiUrl(): string {
   return 'https://papyrus-lyart-five.vercel.app/api/papybot';
 }
 
+type OwnDirectorySettings = Pick<SocialUserProfile['privacy'], 'isPrivateAccount' | 'showOnlineStatus'>;
+
 export interface CloudSocialSnapshot {
+  viewerId: string;
+  ownSettings?: { id: string; privacy: OwnDirectorySettings };
   profiles: SocialUserProfile[];
   posts: SocialPostItem[];
   stories: ScholarStory[];
@@ -128,6 +133,9 @@ export async function syncUnifiedProfileToSupabase(
     if (profile.privacy?.isPrivateAccount !== undefined) {
       patch.is_private = profile.privacy.isPrivateAccount;
     }
+    if (profile.privacy?.showOnlineStatus !== undefined) {
+      patch.show_online_status = profile.privacy.showOnlineStatus;
+    }
 
     if (profile.coverUrl !== undefined || profile.avatarUrl !== undefined) {
       await supabase
@@ -142,7 +150,7 @@ export async function syncUnifiedProfileToSupabase(
     if (Object.keys(patch).length === 0) return true;
     const { error } = await supabase
       .from('profiles')
-      .upsert({ id: uid, ...patch }, { onConflict: 'id' });
+      .update(patch).eq('id', uid);
     return !error;
   } catch {
     return false;
@@ -159,8 +167,8 @@ export async function fetchRealProfilesDirectory(limit = 60): Promise<SocialUser
     const uid = await getAuthenticatedUserId();
     if (!uid) return [];
     const { data, error } = await supabase
-      .from('profiles')
-      .select('*')
+      .from('scholar_directory')
+      .select('id, display_name, avatar_url, total_score')
       .order('total_score', { ascending: false })
       .limit(limit);
     if (error || !Array.isArray(data)) return [];
@@ -168,6 +176,85 @@ export async function fetchRealProfilesDirectory(limit = 60): Promise<SocialUser
   } catch {
     return [];
   }
+}
+
+type ChatRow = Record<string, unknown>;
+
+function mapChatMessage(m: ChatRow, profileMap?: Map<string, SocialUserProfile>): DirectOrGroupMessage {
+  const senderId = String(m.sender_id || '');
+  const sp = profileMap?.get(senderId);
+  return {
+    id: String(m.id),
+    conversationId: String(m.conversation_id),
+    senderId,
+    senderName:
+      sp?.displayName ||
+      String(m.sender_name_snapshot || '').trim() ||
+      'Thành viên Papyrus',
+    senderAvatar: sp?.avatarUrl ?? ((m.sender_avatar_snapshot as string | null) || null),
+    text: String(m.content || ''),
+    mediaAttachments: Array.isArray(m.attachments)
+      ? (m.attachments as DirectOrGroupMessage['mediaAttachments'])
+      : [],
+    sharedPost: (m.shared_post_snapshot as DirectOrGroupMessage['sharedPost']) ?? null,
+    poll: (m.poll_snapshot as UnifiedPoll | null) ?? null,
+    quizCard: (m.quiz_card as DirectOrGroupMessage['quizCard']) ?? null,
+    replyTo: (m.reply_snapshot as DirectOrGroupMessage['replyTo']) ?? null,
+    reactions:
+      m.reactions_map && typeof m.reactions_map === 'object'
+        ? (m.reactions_map as Record<string, string[]>)
+        : {},
+    isEdited: Boolean(m.is_edited),
+    isRecalled: Boolean(m.is_recalled),
+    deliveryStatus:
+      (m.delivery_status as DirectOrGroupMessage['deliveryStatus']) || 'delivered',
+    readByIds: [senderId],
+    createdAt: String(m.created_at || new Date().toISOString()),
+    updatedAt: m.updated_at ? String(m.updated_at) : undefined,
+  };
+}
+
+function mapConversation(
+  c: ChatRow, uid: string, latestMsg?: DirectOrGroupMessage, profileMap?: Map<string, SocialUserProfile>
+): MessagingConversation | null {
+  const cid = String(c.id);
+  const roster = (c.chat_conversation_members ?? []) as Record<string, unknown>[];
+  const memberIds = roster.map((m) => String(m.user_id));
+  const myMember = roster.find((m) => String(m.user_id) === uid);
+  const peerId =
+    c.kind === 'direct' ? memberIds.find((id) => id !== uid) : undefined;
+  const peerProf = peerId ? profileMap?.get(peerId) : undefined;
+  if (!myMember) return null;
+  return {
+    id: cid,
+    kind: (c.kind as MessagingConversation['kind']) || 'direct',
+    title:
+      (c.kind === 'direct' && (peerProf?.displayName || (latestMsg?.senderId === peerId && latestMsg?.senderName))) ||
+      String(c.title || '').trim() ||
+      'Cuộc trò chuyện',
+    subtitle:
+      c.kind === 'direct'
+        ? 'Trò chuyện trực tiếp'
+        : `${Math.max(1, memberIds.length)} thành viên`,
+    avatarUrl:
+      (c.kind === 'direct' ? peerProf?.avatarUrl : (c.avatar_url as string | null)) ??
+      null,
+    accentColor: '#1C3F94',
+    peerUserId: peerId,
+    memberIds,
+    adminIds: c.created_by ? [String(c.created_by)] : [uid],
+    requestState:
+      (myMember?.request_state as MessagingConversation['requestState']) || 'accepted',
+    isPinned: Boolean(myMember?.is_pinned),
+    isMuted: Boolean(myMember?.is_muted),
+    pinnedMessageId: (c.pinned_message_id as string | null) ?? null,
+    announcement: String(c.announcement || ''),
+    typingUserNames: [],
+    lastMessagePreview: latestMsg?.text || 'Bắt đầu cuộc trò chuyện',
+    lastMessageAt:
+      latestMsg?.createdAt || String(c.updated_at || c.created_at || new Date().toISOString()),
+    unreadByUserIds: {},
+  };
 }
 
 /**
@@ -181,6 +268,7 @@ export async function fetchSocialHydrationSnapshot(): Promise<CloudSocialSnapsho
     if (!uid) return null;
 
     const [
+      ownSettingsRes,
       profilesRes,
       postsRes,
       storiesRes,
@@ -188,20 +276,19 @@ export async function fetchSocialHydrationSnapshot(): Promise<CloudSocialSnapsho
       commMembersRes,
       commEventsRes,
       convsRes,
-      convMembersRes,
       msgsRes,
       followsRes,
       freqsRes,
     ] = await Promise.allSettled([
-      supabase.from('profiles').select('*').order('total_score', { ascending: false }).limit(80),
+      supabase.from('profiles').select('id, is_private, show_online_status').eq('id', uid).maybeSingle(),
+      supabase.from('scholar_directory').select('id, display_name, avatar_url, total_score').order('total_score', { ascending: false }).limit(80),
       supabase.from('social_posts').select('*').order('created_at', { ascending: false }).limit(100),
       supabase.from('social_stories').select('*').order('created_at', { ascending: false }).limit(80),
       supabase.from('social_communities').select('*').order('created_at', { ascending: true }).limit(40),
       supabase.from('social_community_members').select('*').limit(300),
       supabase.from('social_community_events').select('*').order('starts_at', { ascending: true }).limit(60),
-      supabase.from('chat_conversations').select('*').order('updated_at', { ascending: false }).limit(50),
-      supabase.from('chat_conversation_members').select('*').limit(200),
-      supabase.from('chat_messages').select('*').order('created_at', { ascending: true }).limit(250),
+      supabase.from('chat_conversations').select('*, chat_conversation_members(*)').order('updated_at', { ascending: false }).limit(50),
+      supabase.from('chat_messages').select('*').order('created_at', { ascending: false }).limit(250),
       supabase.from('social_follows').select('*').limit(300),
       supabase.from('social_friend_requests').select('*').limit(200),
     ]);
@@ -412,91 +499,15 @@ export async function fetchSocialHydrationSnapshot(): Promise<CloudSocialSnapsho
           })
         : [];
 
-    const convMembersRaw =
-      convMembersRes.status === 'fulfilled' && Array.isArray(convMembersRes.value.data)
-        ? (convMembersRes.value.data as Array<Record<string, unknown>>)
-        : [];
-
-    const chatMessages: DirectOrGroupMessage[] =
+    const chatMessages =
       msgsRes.status === 'fulfilled' && Array.isArray(msgsRes.value.data)
-        ? msgsRes.value.data.map((m: Record<string, unknown>) => {
-            const senderId = String(m.sender_id || '');
-            const sp = profileMap.get(senderId);
-            return {
-              id: String(m.id),
-              conversationId: String(m.conversation_id),
-              senderId,
-              senderName:
-                sp?.displayName ||
-                String(m.sender_name_snapshot || '').trim() ||
-                'Thành viên Papyrus',
-              senderAvatar: sp?.avatarUrl ?? ((m.sender_avatar_snapshot as string | null) || null),
-              text: String(m.content || ''),
-              mediaAttachments: Array.isArray(m.attachments)
-                ? (m.attachments as DirectOrGroupMessage['mediaAttachments'])
-                : [],
-              sharedPost: (m.shared_post_snapshot as DirectOrGroupMessage['sharedPost']) ?? null,
-              poll: (m.poll_snapshot as UnifiedPoll | null) ?? null,
-              quizCard: (m.quiz_card as DirectOrGroupMessage['quizCard']) ?? null,
-              replyTo: (m.reply_snapshot as DirectOrGroupMessage['replyTo']) ?? null,
-              reactions:
-                m.reactions_map && typeof m.reactions_map === 'object'
-                  ? (m.reactions_map as Record<string, string[]>)
-                  : {},
-              isEdited: Boolean(m.is_edited),
-              isRecalled: Boolean(m.is_recalled),
-              deliveryStatus:
-                (m.delivery_status as DirectOrGroupMessage['deliveryStatus']) || 'delivered',
-              readByIds: [senderId],
-              createdAt: String(m.created_at || new Date().toISOString()),
-              updatedAt: m.updated_at ? String(m.updated_at) : undefined,
-            };
-          })
+        ? msgsRes.value.data.map(row => mapChatMessage(row, profileMap)).reverse()
         : [];
-
-    const conversations: MessagingConversation[] =
+    const latest = new Map(chatMessages.map(message => [message.conversationId, message]));
+    const conversations =
       convsRes.status === 'fulfilled' && Array.isArray(convsRes.value.data)
-        ? convsRes.value.data.map((c: Record<string, unknown>) => {
-            const cid = String(c.id);
-            const roster = convMembersRaw.filter((m) => String(m.conversation_id) === cid);
-            const memberIds = roster.map((m) => String(m.user_id));
-            const myMember = roster.find((m) => String(m.user_id) === uid);
-            const peerId =
-              c.kind === 'direct' ? memberIds.find((id) => id !== uid) : undefined;
-            const peerProf = peerId ? profileMap.get(peerId) : undefined;
-            const convMsgs = chatMessages.filter((msg) => msg.conversationId === cid);
-            const latestMsg = convMsgs[convMsgs.length - 1];
-            return {
-              id: cid,
-              kind: (c.kind as MessagingConversation['kind']) || 'direct',
-              title:
-                (c.kind === 'direct' && peerProf?.displayName) ||
-                String(c.title || '').trim() ||
-                'Cuộc trò chuyện',
-              subtitle:
-                c.kind === 'direct'
-                  ? 'Trò chuyện trực tiếp'
-                  : `${Math.max(1, memberIds.length)} thành viên`,
-              avatarUrl:
-                (c.kind === 'direct' ? peerProf?.avatarUrl : (c.avatar_url as string | null)) ??
-                null,
-              accentColor: '#1C3F94',
-              peerUserId: peerId,
-              memberIds: memberIds.length > 0 ? memberIds : [uid],
-              adminIds: c.created_by ? [String(c.created_by)] : [uid],
-              requestState:
-                (myMember?.request_state as MessagingConversation['requestState']) || 'accepted',
-              isPinned: Boolean(myMember?.is_pinned),
-              isMuted: Boolean(myMember?.is_muted),
-              pinnedMessageId: (c.pinned_message_id as string | null) ?? null,
-              announcement: String(c.announcement || ''),
-              typingUserNames: [],
-              lastMessagePreview: latestMsg?.text || 'Bắt đầu cuộc trò chuyện',
-              lastMessageAt:
-                latestMsg?.createdAt || String(c.updated_at || c.created_at || new Date().toISOString()),
-              unreadByUserIds: {},
-            };
-          })
+        ? convsRes.value.data.map(row => mapConversation(row, uid, latest.get(row.id), profileMap))
+            .filter((c): c is MessagingConversation => c !== null)
         : [];
 
     const follows: FollowEdge[] =
@@ -521,7 +532,13 @@ export async function fetchSocialHydrationSnapshot(): Promise<CloudSocialSnapsho
           }))
         : [];
 
+    const own = ownSettingsRes.status === 'fulfilled' ? ownSettingsRes.value.data : null;
     return {
+      viewerId: uid,
+      ownSettings: own ? {
+        id: own.id,
+        privacy: { isPrivateAccount: own.is_private, showOnlineStatus: own.show_online_status },
+      } : undefined,
       profiles,
       posts,
       stories,
@@ -880,27 +897,12 @@ export async function persistConversationToSupabase(
   if (!supabase || !isValidUuid(conv.id)) return false;
   try {
     const uid = await getAuthenticatedUserId();
-    if (!uid) return false;
-    const { error } = await supabase.from('chat_conversations').upsert({
-      id: conv.id,
-      kind: conv.kind,
-      title: conv.title,
-      avatar_url: conv.avatarUrl,
-      created_by: uid,
-      announcement: conv.announcement || '',
+    if (!uid || !conv.memberIds.includes(uid)) return false;
+    const { data, error } = await supabase.rpc('ensure_chat_conversation', {
+      p_id: conv.id, p_kind: conv.kind, p_title: conv.title, p_avatar: conv.avatarUrl,
+      p_members: conv.memberIds.filter(isValidUuid),
     });
-    if (!error) {
-      const validMembers = Array.from(new Set([uid, ...conv.memberIds.filter(isValidUuid)]));
-      for (const mid of validMembers) {
-        await supabase.from('chat_conversation_members').upsert({
-          conversation_id: conv.id,
-          user_id: mid,
-          role: mid === uid ? 'owner' : 'member',
-          request_state: 'accepted',
-        });
-      }
-    }
-    return !error;
+    return !error && data === true;
   } catch {
     return false;
   }
@@ -913,11 +915,9 @@ export async function persistChatMessageToSupabase(
   if (!supabase || !isValidUuid(msg.conversationId)) return false;
   try {
     const uid = await getAuthenticatedUserId();
-    if (!uid) return false;
-    if (conv) {
-      await persistConversationToSupabase(conv);
-    }
-    const cleanAttachments = msg.mediaAttachments.filter((a) => !a.uri.startsWith('blob:'));
+    if (!uid || uid !== msg.senderId || !conv?.memberIds.includes(uid)) return false;
+    if (conv.adminIds[0] === uid && !await persistConversationToSupabase(conv)) return false;
+    const cleanAttachments = await storeChatMedia(conv.id, uid, msg.id, msg.mediaAttachments);
     const fullRow: Record<string, unknown> = {
       id: isValidUuid(msg.id) ? msg.id : undefined,
       conversation_id: msg.conversationId,
@@ -934,26 +934,66 @@ export async function persistChatMessageToSupabase(
       attachments: cleanAttachments,
       is_edited: msg.isEdited,
       is_recalled: msg.isRecalled,
-      delivery_status: msg.deliveryStatus,
+      delivery_status: 'delivered',
     };
-    const { error } = await supabase.from('chat_messages').upsert(fullRow);
-    if (!error) return true;
-
-    const minimalRow = {
-      id: isValidUuid(msg.id) ? msg.id : undefined,
-      conversation_id: msg.conversationId,
-      sender_id: uid,
-      content: msg.text,
-      attachments: cleanAttachments,
-      is_edited: msg.isEdited,
-      is_recalled: msg.isRecalled,
-      delivery_status: msg.deliveryStatus,
-    };
-    const retry = await supabase.from('chat_messages').upsert(minimalRow);
-    return !retry.error;
+    if (msg.isEdited || msg.isRecalled) {
+      const { error } = await supabase.from('chat_messages').update({
+        content: msg.text, attachments: cleanAttachments, shared_post_snapshot: msg.sharedPost ?? null,
+        is_edited: msg.isEdited, is_recalled: msg.isRecalled, updated_at: new Date().toISOString(),
+      }).eq('conversation_id', conv.id).eq('id', msg.id).eq('sender_id', uid);
+      return !error;
+    }
+    const { error } = await supabase.from('chat_messages').upsert(fullRow, { ignoreDuplicates: true });
+    return !error;
   } catch {
     return false;
   }
+}
+
+export async function listOpenLiveChats(): Promise<{ id: string; title: string }[]> {
+  const result = await supabase?.rpc('open_live_chat_rooms');
+  return result?.data ?? [];
+}
+
+export async function joinLiveChat(id: string): Promise<boolean> {
+  const result = await supabase?.rpc('join_live_chat_room', { p_id: id });
+  return result?.data === true;
+}
+
+export type ChatDelivery = {
+  conversation: MessagingConversation;
+  message: DirectOrGroupMessage;
+  inserted: boolean;
+};
+
+/** Postgres Changes checks message RLS for each subscriber. Re-read the roster before notifying. */
+export function subscribeChatDelivery(uid: string, onDelivery: (event: ChatDelivery) => void) {
+  const client = supabase;
+  if (!client || !isValidUuid(uid)) return () => {};
+  let active = true;
+  const selection = '*, chat_conversations!inner(*, chat_conversation_members(*))';
+  const channel = client.channel(`chat-delivery:${uid}`, { config: { postgres_changes_options: { wait: true } } });
+  function deliver(row: ChatRow, inserted: boolean) {
+    if (!active || !row.chat_conversations) return;
+    const message = mapChatMessage(row);
+    const conversation = mapConversation(row.chat_conversations as ChatRow, uid, message);
+    if (conversation) onDelivery({ conversation, message, inserted });
+  }
+  for (const event of ['INSERT', 'UPDATE'] as const) {
+    channel.on('postgres_changes', { event, schema: 'public', table: 'chat_messages' }, payload => {
+      const id = 'id' in payload.new ? payload.new.id : undefined;
+      if (!active || !isValidUuid(id)) return;
+      void client.from('chat_messages').select(selection).eq('id', id).maybeSingle()
+        .then(({ data }) => { if (data) deliver(data, event === 'INSERT'); }, () => undefined);
+    });
+  }
+  // Close the gap between hydration and subscription, including after a reconnect.
+  channel.subscribe(status => {
+    if (status !== 'SUBSCRIBED' || !active) return;
+    void client.from('chat_messages').select(selection).order('created_at', { ascending: false }).limit(50)
+      .then(({ data }) => { if (data) for (const row of data.reverse()) deliver(row, false); }, () => undefined);
+  });
+  return () => { active = false; void client.removeChannel(channel); };
 }
 
 let serverLifecycleRpcAvailable = process.env.EXPO_PUBLIC_ENABLE_SOCIAL_LIFECYCLE_RPC === '1';

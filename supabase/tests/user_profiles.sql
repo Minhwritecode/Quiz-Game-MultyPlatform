@@ -9,7 +9,7 @@ do $$ begin
 end $$;
 update auth.users set raw_user_meta_data='{"full_name":"Alice Updated","avatar_url":"javascript:bad"}' where id='bafe0000-0000-4000-8000-000000000001';
 do $$ begin
- if not exists(select 1 from public.profiles where id='bafe0000-0000-4000-8000-000000000001' and display_name='Alice Updated' and avatar_url is null) then raise exception 'Metadata sync failed'; end if;
+ if not exists(select 1 from public.profiles where id='bafe0000-0000-4000-8000-000000000001' and display_name='Alice Updated' and avatar_url = 'https://example.com/avatar.png') then raise exception 'Metadata sync failed'; end if;
 end $$;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','bafe0000-0000-4000-8000-000000000001',true);
@@ -22,15 +22,52 @@ do $$ declare changed integer; begin
  update public.user_preferences set theme='light' where user_id='bafe0000-0000-4000-8000-000000000002';
  get diagnostics changed = row_count;
  if changed <> 0 then raise exception 'Cross-user update allowed'; end if;
- begin
-   update public.profiles set display_name='forged';
-   raise exception 'Direct profile mutation allowed';
- exception when insufficient_privilege then null; end;
+ update public.profiles set display_name='Updated by owner' where id=auth.uid();
+ get diagnostics changed = row_count;
+ if changed <> 1 then raise exception 'Owner display name update blocked'; end if;
+ update public.profiles set display_name='Other' where id='bafe0000-0000-4000-8000-000000000002';
+ get diagnostics changed = row_count;
+ if changed <> 0 then raise exception 'Cross-user profile update allowed'; end if;
+ if has_column_privilege('authenticated','public.profiles','role','UPDATE')
+    or has_column_privilege('authenticated','public.profiles','role','INSERT') then
+   raise exception 'Role must be server-managed';
+ end if;
  begin
    update public.user_preferences set theme='invalid';
    raise exception 'Invalid preference allowed';
  exception when check_violation then null; end;
  if has_function_privilege('authenticated','private.sync_auth_profile()','execute') then raise exception 'Trigger exposed'; end if;
+end $$;
+reset role;
+update public.profiles set display_name='Directory fixture', is_private=false
+where id='bafe0000-0000-4000-8000-000000000002';
+set local role authenticated;
+do $$ begin
+ if not exists (select 1 from public.scholar_directory where id='bafe0000-0000-4000-8000-000000000002') then
+   raise exception 'Visible scholar missing from directory'; end if;
+ if exists (select 1 from public.profiles where id='bafe0000-0000-4000-8000-000000000002') then
+   raise exception 'Full profile should be owner-only'; end if;
+ if (select array_agg(column_name::text order by ordinal_position) from information_schema.columns
+     where table_schema='public' and table_name='scholar_directory') <>
+     array['id','display_name','avatar_url','elo_rating','total_score','games_played'] then
+   raise exception 'Unexpected directory columns'; end if;
+ if not exists(select 1 from public.refresh_scholar_presence() where id=auth.uid()) then
+   raise exception 'Visible presence missing'; end if;
+ update public.profiles set show_online_status=false where id=auth.uid();
+ if exists(select 1 from public.refresh_scholar_presence() where id=auth.uid()) then
+   raise exception 'Hidden presence visible'; end if;
+end $$;
+reset role;
+update public.profiles set is_private=true where id='bafe0000-0000-4000-8000-000000000002';
+set local role authenticated;
+do $$ begin
+ if exists (select 1 from public.scholar_directory where id='bafe0000-0000-4000-8000-000000000002')
+    or exists (select 1 from public.search_players_for_friend('Directory fixture', 15)
+               where user_id='bafe0000-0000-4000-8000-000000000002') then
+   raise exception 'Private scholar appears in directory'; end if;
+ if has_table_privilege('anon','public.scholar_directory','SELECT')
+    or has_function_privilege('anon','public.refresh_scholar_presence()','EXECUTE') then
+   raise exception 'Guest directory access'; end if;
 end $$;
 reset role;
 delete from auth.users where id='bafe0000-0000-4000-8000-000000000001';

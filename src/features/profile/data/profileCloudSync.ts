@@ -202,7 +202,7 @@ export async function syncUserProgressToCloud(input: {
     if (Object.keys(profilePatch).length > 0) {
       await supabase
         .from('profiles')
-        .upsert({ id: authUser.id, ...profilePatch }, { onConflict: 'id' })
+        .update(profilePatch).eq('id', authUser.id)
         .then(() => undefined, () => undefined);
     }
 

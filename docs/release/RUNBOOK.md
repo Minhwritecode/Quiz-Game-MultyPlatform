@@ -218,3 +218,19 @@ Record actual OS, model, build ID/hash, time and outcome for:
 - OTA install, no-network startup, rollback and required-upgrade link.
 
 Do not mark device tests complete from web export, prebuild or component tests.
+
+## 8. Retire public chat attachments
+
+Apply the private-chat migrations and deploy the updated clients first. Schedule the backfill during a quiet window and pause legacy uploads and public-content edits while it runs. The old app stored both post and conversation uploads under `papyrus-media/posts/`.
+
+Run these commands from the repository on a trusted server with `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` for the intended project in its environment. If the project previously used other Storage origins, include their comma-separated origins in `CHAT_MEDIA_ORIGIN_ALIASES`.
+
+```sh
+node scripts/migrate-legacy-chat-media.mjs
+node scripts/migrate-legacy-chat-media.mjs --apply
+node scripts/migrate-legacy-chat-media.mjs
+```
+
+The first run inventories original files and thumbnails referenced in chat attachments. Apply verifies each private copy by checksum, updates the referencing conversations, then deletes the original through Storage. Retired paths are reserved. An interrupted run can be repeated. The final inventory should report zero candidates. Resolve any reported uploader or shared-use conflicts before retrying. For a file still needed by a public post, give that post its own copy and update its references first.
+
+Confirm that a member can open the attachment and its thumbnail, that a nonmember cannot obtain a signed link, and that the original URL fails at the origin. CDN invalidation and browser cache expiry can delay the visible effect. Previously downloaded copies remain on recipients’ devices. Links hosted by third parties are controlled by their respective hosts.

@@ -182,7 +182,8 @@ async function compressWebImageFile(file: File, maxEdge = 1280, quality = 0.82):
  */
 export async function pickMultipleMediaImages(
   maxCount = 6,
-  onProgress?: (pct: number) => void
+  onProgress?: (pct: number) => void,
+  destination: 'post' | 'chat' = 'post'
 ): Promise<SocialMediaItem[]> {
   if (Platform.OS === 'web' && typeof document !== 'undefined') {
     return new Promise((resolve) => {
@@ -203,7 +204,7 @@ export async function pickMultipleMediaImages(
             completed += 1;
             onProgress?.(Math.min(95, Math.round((completed / files.length) * 90)));
             if (!compressed) return null;
-            const cloudImg = compressed.blob
+            const cloudImg = destination === 'chat' ? null : compressed.blob
               ? await uploadMediaBlobToSupabaseStorage(compressed.blob, 'posts', 'jpg', 'image/jpeg')
               : await uploadDataUrlToSupabaseStorage(compressed.uri, 'posts', 'jpg');
             const finalImg = cloudImg || compressed.uri;
@@ -354,7 +355,8 @@ export async function extractVideoCoverFilmstrip(
 }
 
 export async function pickVideoWithAutoCover(
-  aspect: '9:16' | '16:9' | '1:1' | '4:5' = '16:9'
+  aspect: '9:16' | '16:9' | '1:1' | '4:5' = '16:9',
+  destination: 'post' | 'chat' = 'post'
 ): Promise<SocialMediaItem | null> {
   if (Platform.OS === 'web' && typeof document !== 'undefined') {
     return new Promise((resolve) => {
@@ -372,7 +374,7 @@ export async function pickVideoWithAutoCover(
         const extGuess =
           file.name.split('.').pop()?.toLowerCase() ||
           (file.type.includes('webm') ? 'webm' : file.type.includes('quicktime') ? 'mov' : 'mp4');
-        const [cloudVideoUrl, cloudThumbUrl] = await Promise.all([
+        const [cloudVideoUrl, cloudThumbUrl] = destination === 'chat' ? [null, null] : await Promise.all([
           uploadMediaBlobToSupabaseStorage(file, 'posts', extGuess, file.type || 'video/mp4'),
           snap.thumbnailUri
             ? uploadDataUrlToSupabaseStorage(snap.thumbnailUri, 'posts', 'jpg')

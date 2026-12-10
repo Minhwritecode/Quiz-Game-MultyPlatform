@@ -388,7 +388,6 @@ export const useCommunityStore = create<CommunityState>()(
           createdAt: new Date().toISOString(),
         };
         set((state) => ({ messages: [...state.messages, msg].slice(-300) }));
-        broadcastCommunityEvent({ type: 'new-message', message: msg });
         return msg;
       },
 

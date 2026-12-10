@@ -3,6 +3,7 @@ import { Animated, Easing, Platform, Pressable, StyleSheet, Text, View, type Vie
 import { AppIcon } from '@/shared/AppIcon';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useAuthStore } from '@/core/state/useAuthStore';
 import { useRouteRefreshStore } from '@/core/state/useRouteRefreshStore';
 import { usePapyrusStore } from '@/core/state/usePapyrusStore';
 import { usePalette } from '@/shared/ui';
@@ -16,7 +17,8 @@ export const InAppNotificationBanner = memo(function InAppNotificationBanner() {
   const router = useRouter();
   const palette = usePalette();
   const insets = useSafeAreaInsets();
-  const banner = useRouteRefreshStore((s) => s.banner);
+  const uid = useAuthStore(s => s.user?.id);
+  const banner = useRouteRefreshStore(s => s.banner?.recipientId && s.banner.recipientId !== uid ? null : s.banner);
   const dismiss = useRouteRefreshStore((s) => s.dismissDropBanner);
   const reduceMotion = usePapyrusStore((s) => s.reduceMotion);
   const slideAnim = useRef(new Animated.Value(-96)).current;

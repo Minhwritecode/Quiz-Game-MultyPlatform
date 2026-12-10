@@ -3,6 +3,7 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import { preferenceStorage } from '@/composition/preferences';
 import {
   broadcastCommunityEvent,
+  type ChatDelivery,
   fetchRealProfilesDirectory,
   fetchSocialHydrationSnapshot,
   generateClientUuid,
@@ -117,7 +118,17 @@ export interface ComposerDraftPayload {
   updatedAt: string;
 }
 
+type AccountChat = Pick<SocialStoreState, 'conversations' | 'chatMessages'>;
+
+function chatForMember(chat: AccountChat, uid: string): AccountChat {
+  const conversations = chat.conversations.filter(c => uid !== 'guest' && c.memberIds?.includes(uid));
+  const ids = new Set(conversations.map(c => c.id));
+  return { conversations, chatMessages: chat.chatMessages.filter(m => ids.has(m.conversationId)) };
+}
+
 interface ScopedUserSlice {
+  chat?: AccountChat;
+  ownProfile?: SocialUserProfile;
   draft: ComposerDraftPayload | null;
   bookmarkedPostIds: string[];
   favouritePostIds: string[];
@@ -291,7 +302,8 @@ interface SocialStoreState {
     > & {
       privacy?: Partial<SocialUserProfile['privacy']>;
     }
-  ) => void;
+  ) => Promise<boolean>;
+  receiveChatDelivery: (uid: string, event: ChatDelivery) => boolean;
   syncCloudDirectory: () => Promise<void>;
   incrementProfileView: (targetUserId: string, viewerId: string) => void;
 
@@ -561,6 +573,7 @@ interface SocialStoreState {
 export const useSocialStore = create<SocialStoreState>()(
   persist(
     (set, get) => {
+      const alertedMessageIds = new Set<string>();
       const getSlice = (state: SocialStoreState, uid: string): ScopedUserSlice =>
         state.userSlices[uid] ?? emptyScopedSlice(uid);
 
@@ -582,13 +595,25 @@ export const useSocialStore = create<SocialStoreState>()(
 
         switchAccountScope: (userId) => {
           const scope = userId || 'guest';
-          set((state) => ({
-            activeScopeUserId: scope,
-            feedScrollOffset: 0,
-            userSlices: state.userSlices[scope]
-              ? state.userSlices
-              : { ...state.userSlices, [scope]: emptyScopedSlice(scope) },
-          }));
+          if (get().activeScopeUserId === scope) return;
+          alertedMessageIds.clear();
+          set((state) => {
+            const previous = state.activeScopeUserId;
+            const ownProfile = state.profilesById[previous];
+            const next = state.userSlices[scope] ?? emptyScopedSlice(scope);
+            return {
+              activeScopeUserId: scope,
+              feedScrollOffset: 0,
+              conversations: next.chat?.conversations ?? [],
+              chatMessages: next.chat?.chatMessages ?? [],
+              profilesById: next.ownProfile ? { [scope]: next.ownProfile } : {},
+              userSlices: {
+                ...state.userSlices,
+                [previous]: { ...getSlice(state, previous), ownProfile, chat: chatForMember(state, previous) },
+                [scope]: next,
+              },
+            };
+          });
         },
 
         /**
@@ -707,6 +732,9 @@ export const useSocialStore = create<SocialStoreState>()(
             }
             const ch = legacy.channels.find((c) => c.id === lm.channelId);
             const convId = lm.channelId;
+            // Old community broadcasts carried no trustworthy recipient list.
+            if (lm.senderId !== current.activeScopeUserId &&
+                !current.conversations.some(c => c.id === convId && c.memberIds.includes(current.activeScopeUserId))) continue;
             if (!existingConvIds.has(convId)) {
               existingConvIds.add(convId);
               migratedConvs.push({
@@ -849,8 +877,8 @@ export const useSocialStore = create<SocialStoreState>()(
           return next;
         },
 
-        propagateIdentityUpdate: (userId, patch) => {
-          if (!userId || userId === 'guest') return;
+        propagateIdentityUpdate: async (userId, patch) => {
+          if (!userId || userId === 'guest') return false;
           set((state) => {
             const current = state.profilesById[userId];
             const updatedName =
@@ -923,7 +951,7 @@ export const useSocialStore = create<SocialStoreState>()(
             };
           });
 
-          void syncUnifiedProfileToSupabase({
+          return syncUnifiedProfileToSupabase({
             id: userId,
             ...patch,
           } as Partial<SocialUserProfile> & { id: string });
@@ -933,19 +961,20 @@ export const useSocialStore = create<SocialStoreState>()(
           void triggerServerPostLifecycleSweep();
           get().migrateLegacyUserContent();
 
+          const scope = get().activeScopeUserId;
+          if (scope === 'guest') return;
+          const previousPrivacy = get().profilesById[scope]?.privacy;
           const snap = await fetchSocialHydrationSnapshot();
+          if (get().activeScopeUserId !== scope) return;
+          if (snap && snap.viewerId !== scope) return;
           if (!snap) {
             const remote = await fetchRealProfilesDirectory(50);
-            if (remote.length > 0) {
-              set((state) => {
-                const merged = { ...state.profilesById };
-                for (const prof of remote) {
-                  const local = merged[prof.id];
-                  merged[prof.id] = local ? { ...local, ...prof } : prof;
-                }
-                return { profilesById: merged };
-              });
-            }
+            if (get().activeScopeUserId !== scope) return;
+            set((state) => {
+              const merged = Object.fromEntries(remote.map(profile => [profile.id, profile]));
+              if (state.profilesById[scope]) merged[scope] = state.profilesById[scope];
+              return { profilesById: merged };
+            });
             return;
           }
 
@@ -954,23 +983,12 @@ export const useSocialStore = create<SocialStoreState>()(
           }
 
           set((state) => {
-            const mergedProfiles = { ...state.profilesById };
-            for (const prof of snap.profiles) {
-              const local = mergedProfiles[prof.id];
-              mergedProfiles[prof.id] = local
-                ? {
-                    ...local,
-                    displayName: prof.displayName || local.displayName,
-                    avatarUrl: prof.avatarUrl || local.avatarUrl,
-                    coverUrl: prof.coverUrl || local.coverUrl,
-                    bio: prof.bio || local.bio,
-                    university: prof.university || local.university,
-                    major: prof.major || local.major,
-                    followersCount: 0,
-                    followingCount: 0,
-                    friendsCount: 0,
-                  }
-                : prof;
+            const mergedProfiles = Object.fromEntries(snap.profiles.map(profile => [profile.id, profile]));
+            const own = state.profilesById[scope];
+            if (own) {
+              mergedProfiles[scope] = snap.ownSettings?.id === scope && own.privacy === previousPrivacy
+                ? { ...own, privacy: { ...own.privacy, ...snap.ownSettings.privacy } }
+                : own;
             }
 
             // Merge posts by id (remote wins metadata while keeping any unsynced local posts)
@@ -1031,7 +1049,7 @@ export const useSocialStore = create<SocialStoreState>()(
               if (!LEGACY_FAKE_MSG_IDS.has(lm.id)) msgMap.set(lm.id, lm);
             }
             for (const rm of snap.chatMessages) {
-              msgMap.set(rm.id, rm);
+              if (convMap.get(rm.conversationId)?.memberIds.includes(scope)) msgMap.set(rm.id, rm);
             }
 
             // Merge follows & friendRequests if remote returned rows
@@ -2240,7 +2258,7 @@ export const useSocialStore = create<SocialStoreState>()(
         },
 
         createCommunityEvent: (input) => {
-          if (!input.creatorId || input.creatorId === 'guest') return null;
+          if (!input.creatorId || input.creatorId === 'guest' || input.creatorId !== get().activeScopeUserId) return null;
           const ev: CommunityEventItem = {
             id: `evt-${Date.now()}`,
             communityId: input.communityId,
@@ -2285,14 +2303,48 @@ export const useSocialStore = create<SocialStoreState>()(
           }));
         },
 
+        receiveChatDelivery: (uid, { conversation, message, inserted }) => {
+          const state = get();
+          if (uid === 'guest' || state.activeScopeUserId !== uid ||
+              message.conversationId !== conversation.id || !conversation.memberIds.includes(uid)) return false;
+          const prior = state.chatMessages.find(m => m.id === message.id);
+          const previous = state.conversations.find(c => c.id === conversation.id);
+          const preferences = previous ?? conversation;
+          const notify = inserted && message.senderId !== uid && !preferences.isMuted &&
+            preferences.requestState !== 'archived' && !alertedMessageIds.has(message.id);
+          if (notify) {
+            alertedMessageIds.add(message.id);
+            if (alertedMessageIds.size > 500) alertedMessageIds.delete(alertedMessageIds.values().next().value!);
+          }
+          // Hydration can load a message before its INSERT arrives. Only live inserts consume an alert.
+          if (prior && Date.parse(prior.updatedAt ?? prior.createdAt) >= Date.parse(message.updatedAt ?? message.createdAt)) return notify;
+          const latest = previous && Date.parse(previous.lastMessageAt) > Date.parse(message.createdAt)
+            ? previous : conversation;
+          const next = {
+            ...previous, ...conversation,
+            title: conversation.kind === 'direct' && previous ? previous.title : conversation.title,
+            lastMessageAt: latest.lastMessageAt, lastMessagePreview: latest.lastMessagePreview,
+            isPinned: previous?.isPinned ?? conversation.isPinned,
+            isMuted: previous?.isMuted ?? conversation.isMuted,
+            requestState: previous?.requestState ?? conversation.requestState,
+            unreadByUserIds: previous?.unreadByUserIds ?? {},
+          };
+          const messages = state.chatMessages.filter(m => m.id !== message.id);
+          messages.push({ ...message, readByIds: prior?.readByIds ?? message.readByIds });
+          set({
+            conversations: [next, ...state.conversations.filter(c => c.id !== next.id)],
+            chatMessages: messages.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)).slice(-500),
+          });
+          return notify;
+        },
+
         openOrCreateDirectConversation: (me, peer) => {
-          if (!me.id || me.id === 'guest' || !peer.id || peer.id === 'guest') return null;
+          if (!me.id || me.id === 'guest' || me.id !== get().activeScopeUserId || !peer.id || peer.id === 'guest') return null;
           const state = get();
           const existing = state.conversations.find(
             (c) =>
               c.kind === 'direct' &&
-              (c.peerUserId === peer.id ||
-                (c.memberIds.includes(me.id) && c.memberIds.includes(peer.id)))
+              c.memberIds.includes(me.id) && c.memberIds.includes(peer.id)
           );
           if (existing) return existing;
 
@@ -2329,7 +2381,7 @@ export const useSocialStore = create<SocialStoreState>()(
         },
 
         createGroupConversation: (input) => {
-          if (!input.creatorId || input.creatorId === 'guest') return null;
+          if (!input.creatorId || input.creatorId === 'guest' || input.creatorId !== get().activeScopeUserId) return null;
           const memberList = Array.from(new Set([input.creatorId, ...input.memberIds]));
           const conv: MessagingConversation = {
             id: generateClientUuid(),
@@ -2388,7 +2440,9 @@ export const useSocialStore = create<SocialStoreState>()(
         },
 
         sendChatMessage: (input) => {
-          if (!input.senderId || input.senderId === 'guest') return null;
+          const state = get();
+          if (input.senderId !== state.activeScopeUserId || input.senderId === 'guest' ||
+              !state.conversations.some(c => c.id === input.conversationId && c.memberIds.includes(input.senderId))) return null;
           const nowIso = new Date().toISOString();
           const msg: DirectOrGroupMessage = {
             id: generateClientUuid(),
@@ -2406,7 +2460,7 @@ export const useSocialStore = create<SocialStoreState>()(
             reactions: {},
             isEdited: false,
             isRecalled: false,
-            deliveryStatus: 'delivered',
+            deliveryStatus: 'sent',
             readByIds: [input.senderId],
             createdAt: nowIso,
           };
@@ -2436,20 +2490,12 @@ export const useSocialStore = create<SocialStoreState>()(
             };
           });
 
-          void persistChatMessageToSupabase(activeConv, msg);
-
-          broadcastCommunityEvent({
-            type: 'new-message',
-            message: {
-              id: msg.id,
-              channelId: msg.conversationId,
-              senderId: msg.senderId,
-              senderName: msg.senderName,
-              senderAvatar: msg.senderAvatar,
-              text: preview,
-              reactions: {},
-              createdAt: msg.createdAt,
-            },
+          void persistChatMessageToSupabase(activeConv, msg).then(delivered => {
+            if (get().activeScopeUserId !== input.senderId) return;
+            set(s => ({
+              chatMessages: s.chatMessages.map(m => m.id === msg.id && m.deliveryStatus === 'sent'
+                ? { ...m, deliveryStatus: delivered ? 'delivered' : 'failed' } : m),
+            }));
           });
 
           return msg;
@@ -2836,22 +2882,31 @@ export const useSocialStore = create<SocialStoreState>()(
     },
     {
       name: 'papyrus.social.v3',
+      partialize: (state) => {
+        const id = state.activeScopeUserId;
+        const own = state.profilesById[id];
+        return {
+          ...state, profilesById: own ? { [id]: own } : {}, conversations: [], chatMessages: [],
+          userSlices: {
+            ...state.userSlices,
+            [id]: { ...(state.userSlices[id] ?? emptyScopedSlice(id)), chat: chatForMember(state, id) },
+          },
+        };
+      },
       storage: createJSONStorage(() => preferenceStorage),
       merge: (persistedState, currentState) => {
         const persisted = (persistedState as Partial<SocialStoreState> | undefined) ?? {};
 
         // Strip all legacy fake profiles, posts, conversations, messages & fake follower counts (e.g. 184/185)
-        const cleanProfiles: Record<string, SocialUserProfile> = {};
-        for (const [id, prof] of Object.entries(persisted.profilesById ?? {})) {
-          if (!LEGACY_FAKE_USER_IDS.has(id) && id !== 'guest' && prof) {
-            cleanProfiles[id] = {
-              ...prof,
-              followersCount: 0,
-              followingCount: 0,
-              friendsCount: 0,
-            };
-          }
+        const userSlices = { ...currentState.userSlices, ...persisted.userSlices };
+        const savedId = persisted.activeScopeUserId;
+        const savedOwn = savedId && persisted.profilesById?.[savedId];
+        if (savedOwn && savedId !== 'guest' && !LEGACY_FAKE_USER_IDS.has(savedId)) {
+          userSlices[savedId] = { ...(persisted.userSlices?.[savedId] ?? emptyScopedSlice(savedId)), ownProfile: savedOwn };
         }
+        const scope = currentState.activeScopeUserId;
+        const own = userSlices[scope]?.ownProfile;
+        const cleanProfiles = own ? { [scope]: own } : {};
 
         const cleanFollows = (persisted.follows ?? []).filter(
           (f) =>
@@ -2886,6 +2941,14 @@ export const useSocialStore = create<SocialStoreState>()(
             m.senderId !== 'guest'
         );
 
+        // Split history written by older clients by its recorded participants on first load.
+        for (const member of new Set(cleanConversations.flatMap(c => c.memberIds ?? []))) {
+          if (member === 'guest') continue;
+          const slice = userSlices[member] ?? emptyScopedSlice(member);
+          userSlices[member] = { ...slice, chat: chatForMember({ conversations: cleanConversations, chatMessages: cleanMessages }, member) };
+        }
+        const accountChat = userSlices[scope]?.chat;
+
         const cleanCommunities = (persisted.communities ?? STARTER_COMMUNITIES).map((c) => ({
           ...c,
           ownerId: LEGACY_FAKE_USER_IDS.has(c.ownerId) ? '' : c.ownerId,
@@ -2904,13 +2967,15 @@ export const useSocialStore = create<SocialStoreState>()(
         return {
           ...currentState,
           ...persisted,
+          activeScopeUserId: scope,
+          userSlices,
           profilesById: cleanProfiles,
           follows: cleanFollows,
           friendRequests: cleanFriendRequests,
           posts: cleanPosts,
           communities: cleanCommunities.length > 0 ? cleanCommunities : STARTER_COMMUNITIES,
-          conversations: cleanConversations,
-          chatMessages: cleanMessages,
+          conversations: accountChat?.conversations ?? [],
+          chatMessages: accountChat?.chatMessages ?? [],
           adminDocuments: cleanDocs,
         };
       },

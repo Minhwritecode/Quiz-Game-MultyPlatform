@@ -57,12 +57,14 @@ export const learning = {
   start() {
     let disposed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let generation = 0;
     const wake = () => {
       if (disposed) return;
+      const current = ++generation;
       clearTimeout(timer);
       void syncNow().catch(error => {
         if (!disposed) usePapyrusStore.getState().setSyncMessage(errorMessage(error, 'Chưa đồng bộ được. Dữ liệu vẫn được giữ trên thiết bị.'));
-      }).finally(() => { if (!disposed) timer = setTimeout(wake, 30000); });
+      }).finally(() => { if (!disposed && current === generation) timer = setTimeout(wake, 30000); });
     };
     notify = () => { void refresh().then(wake).catch(() => wake()); };
     const unsubscribe = useAuthStore.subscribe((state, previous) => {
