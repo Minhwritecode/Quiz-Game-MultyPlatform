@@ -67,6 +67,7 @@ export default function HomeScreen() {
   const gamesPlayed = usePapyrusStore((state) => state.gamesPlayed);
   const addBonusXp = usePapyrusStore((state) => state.addBonusXp);
   const user = useAuthStore((state) => state.user);
+  const guestEntered = useAuthStore((state) => state.guestEntered);
   const openAssistant = useAssistantUiStore((state) => state.openAssistant);
   const todayCompleted = useStreakStore((state) => state.todayCompleted);
   const checkInToday = useStreakStore((state) => state.checkInToday);
@@ -659,7 +660,7 @@ export default function HomeScreen() {
               </View>
             </View>
 
-            {(isWide || showMobile3D) && (
+            {(user || guestEntered) && (isWide || showMobile3D) && (
               <View style={isWide ? styles.sceneWrapWide : styles.sceneWrapMobile}>
                 <HomeHero3DShowcase compact={!isWide} reduceMotion={reduceMotion} />
               </View>
