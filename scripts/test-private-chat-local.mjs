@@ -1,3 +1,4 @@
+import { migrateLegacyChatMedia } from './migrate-legacy-chat-media.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -12,6 +13,7 @@ const admin = createClient(env.API_URL, env.SERVICE_ROLE_KEY, options);
 const fixtureUsers = [];
 const fixtureRooms = [];
 const fixtureObjects = [];
+const publicFixtures = [];
 const subscriptions = [];
 
 function checked({ data, error }) {
@@ -71,6 +73,52 @@ try {
   const [alice, bob, carol] = await Promise.all([user(), user(), user()]);
   const ab = await createRoom(alice, [alice, bob]);
   const ac = await createRoom(alice, [alice, carol], 'group');
+  const oldPath = `posts/${alice.id}/${Date.now()}-legacy.jpg`;
+  const original = new Uint8Array([71, 23, 154]);
+  const publicMedia = alice.client.storage.from('papyrus-media');
+  checked(await publicMedia.upload(oldPath, original, { contentType: 'image/jpeg' }));
+  publicFixtures.push(oldPath);
+  const oldUrl = publicMedia.getPublicUrl(oldPath).data.publicUrl;
+  assert.ok((await fetch(oldUrl)).ok);
+  const attachment = { id: 'photo', kind: 'image', uri: oldUrl, thumbnailUri: oldUrl + '?v=1', altText: 'Keep this caption' };
+  const oldMessages = [];
+  for (const [sender, room] of [[alice, ab], [carol, ac]]) {
+    const id = randomUUID();
+    checked(await sender.client.from('chat_messages').insert({
+      id, conversation_id: room.p_id, sender_id: sender.id, attachments: [attachment],
+    }));
+    oldMessages.push(id);
+  }
+  const migrate = apply => migrateLegacyChatMedia(admin, [env.API_URL], apply);
+  assert.equal((await migrate(false)).migrated, 0);
+  assert.ok((await fetch(oldUrl)).ok);
+  // A use outside the attachment payload must block deletion. A retry reuses private copies.
+  const conflict = await send(alice, ac.p_id);
+  checked(await alice.client.from('chat_messages').update({ content: oldUrl }).eq('id', conflict));
+  await assert.rejects(migrate(true), /still referenced/);
+  assert.ok((await fetch(oldUrl)).ok);
+  checked(await alice.client.from('chat_messages').update({ content: 'fixture' }).eq('id', conflict));
+  assert.equal((await migrate(true)).migrated, 1);
+  assert.ok(!(await fetch(oldUrl)).ok && !(await fetch(attachment.thumbnailUri)).ok);
+  assert.ok((await publicMedia.upload(oldPath, original, { contentType: 'image/jpeg' })).error);
+  for (const [index, reader, outsider] of [[0, bob, carol], [1, carol, bob]]) {
+    const row = checked(await reader.client.from('chat_messages').select('attachments').eq('id', oldMessages[index]).single());
+    const media = row.attachments[0];
+    assert.equal(media.altText, attachment.altText);
+    assert.equal(media.uri, media.thumbnailUri);
+    assert.ok(media.uri.startsWith('papyrus-chat://'));
+    const key = media.uri.slice('papyrus-chat://'.length);
+    fixtureObjects.push(key);
+    const signed = checked(await reader.client.storage.from('papyrus-chat').createSignedUrl(key, 120));
+    assert.deepEqual(new Uint8Array(await (await fetch(signed.signedUrl)).arrayBuffer()), original);
+    assert.ok((await outsider.client.storage.from('papyrus-chat').createSignedUrl(key, 120)).error);
+  }
+  // A stale client saving its old draft keeps the migrated reference in the same room.
+  const stale = checked(await alice.client.from('chat_messages').update({ attachments: [attachment] })
+    .eq('id', oldMessages[0]).select('attachments').single());
+  assert.ok(stale.attachments[0].uri.startsWith('papyrus-chat://'));
+  assert.equal((await migrate(true)).migrated, 0);
+  console.log('PASS: legacy URLs retired, private bytes verified in both rooms, stale write and rerun safe.');
   const [bobSeen, carolSeen] = await Promise.all([listen(bob), listen(carol)]);
   const objectPath = `${ab.p_id}/${alice.id}/${randomUUID()}/photo`;
   checked(await alice.client.storage.from('papyrus-chat').upload(objectPath, new Uint8Array([1, 2, 3]), { contentType: 'image/jpeg' }));
@@ -105,6 +153,7 @@ try {
   console.log('PASS: private messages, membership changes, private attachments and live rooms.');
 } finally {
   await Promise.all(subscriptions.map(([client, channel]) => client.removeChannel(channel)));
+  if (publicFixtures.length) await admin.storage.from('papyrus-media').remove(publicFixtures);
   if (fixtureObjects.length) await admin.storage.from('papyrus-chat').remove(fixtureObjects);
   for (const id of fixtureRooms) await admin.from('chat_conversations').delete().eq('id', id);
   for (const { id, client } of fixtureUsers) {

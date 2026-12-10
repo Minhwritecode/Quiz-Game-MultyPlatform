@@ -16,6 +16,24 @@ export async function resolveChatMedia(uri: string): Promise<string | null> {
   return result?.data?.signedUrl ?? null;
 }
 
+export function isLegacyChatMedia(uri: string): boolean {
+  return /^https?:\/\/[^/]+\/storage\/v1\/object\/public\/papyrus-media\/posts\//i.test(uri);
+}
+
+export async function resolveMessageAttachment(
+  uri: string, conversationId: string, messageId: string, attachmentId: string, preview: boolean,
+): Promise<string | null> {
+  if (!isLegacyChatMedia(uri)) return resolveChatMedia(uri);
+  // Persisted inboxes can contain the public URL long after its source is retired.
+  const result = await supabase?.from('chat_messages').select('attachments')
+    .eq('conversation_id', conversationId).eq('id', messageId).eq('is_recalled', false).maybeSingle();
+  const items = result?.data?.attachments;
+  if (!Array.isArray(items)) return null;
+  const item = items.find(entry => entry?.id === attachmentId);
+  const current = preview ? item?.thumbnailUri || item?.uri : item?.uri;
+  return typeof current === 'string' ? resolveChatMedia(current) : null;
+}
+
 /** Persist references in message rows. Resolve private preview URLs only while rendering. */
 export async function storeChatMedia(
   conversationId: string, senderId: string, messageId: string, attachments: SocialMediaItem[]

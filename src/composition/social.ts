@@ -1,4 +1,4 @@
-export { isChatMedia, resolveChatMedia } from '@/features/social/data/chatMedia';
+export { isChatMedia, isLegacyChatMedia, resolveChatMedia, resolveMessageAttachment } from '@/features/social/data/chatMedia';
 export {
   broadcastCommunityEvent,
 } from '@/features/community/data/communityRealtimeAndSearch';

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FlatList,
   Image,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -17,7 +18,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Badge, Button, Card, Screen, TopBar, usePalette } from '@/shared/ui';
 import { radii, spacing, typography } from '@/core/theme/tokens';
 import { useAuthStore } from '@/core/state/useAuthStore';
-import { isChatMedia, resolveChatMedia, joinLiveChat, listOpenLiveChats, pickMultipleMediaImages, pickVideoWithAutoCover } from '@/composition/social';
+import { isChatMedia, isLegacyChatMedia, resolveChatMedia, resolveMessageAttachment, joinLiveChat, listOpenLiveChats, pickMultipleMediaImages, pickVideoWithAutoCover } from '@/composition/social';
 import { useSocialStore } from '@/features/social/state/useSocialStore';
 import { matchesVietnameseSearch } from '@/features/social/domain/rankingAndPermissions';
 import type {
@@ -37,18 +38,63 @@ const emptyConversations: MessagingConversation[] = [];
 const emptyMessages: DirectOrGroupMessage[] = [];
 const messageKey = (message: DirectOrGroupMessage) => message.id;
 
-function ChatPreview({ uri, ...props }: { uri: string } & Omit<React.ComponentProps<typeof Image>, 'source'>) {
+type ChatPreviewProps = Omit<React.ComponentProps<typeof Image>, 'source'> & {
+  uri: string;
+  message?: DirectOrGroupMessage;
+  attachmentId?: string;
+};
+
+function ChatPreview({ uri, message, attachmentId, ...props }: ChatPreviewProps) {
+  const conversationId = message?.conversationId;
+  const messageId = message?.id;
+  const legacy = Boolean(messageId && isLegacyChatMedia(uri));
+  const needsLookup = legacy || isChatMedia(uri);
+  const ref = JSON.stringify([conversationId, messageId, attachmentId, uri]);
   const [resolved, setResolved] = useState<{ ref: string; url: string } | null>(null);
   useEffect(() => {
-    if (!isChatMedia(uri)) return;
+    if (!needsLookup) return;
     let active = true;
-    void resolveChatMedia(uri).then(url => {
-      if (active && url) setResolved({ ref: uri, url });
+    const lookup = legacy && conversationId && messageId && attachmentId
+      ? resolveMessageAttachment(uri, conversationId, messageId, attachmentId, true)
+      : resolveChatMedia(uri);
+    void lookup.then(url => {
+      if (active && url) setResolved({ ref, url });
     }).catch(() => undefined);
     return () => { active = false; };
-  }, [uri]);
-  const url = isChatMedia(uri) ? (resolved?.ref === uri ? resolved.url : null) : uri;
+  }, [uri, ref, needsLookup, legacy, conversationId, messageId, attachmentId]);
+  const url = needsLookup ? (resolved?.ref === ref ? resolved.url : null) : uri;
   return <Image {...props} source={url ? { uri: url } : undefined} />;
+}
+
+function MessageMedia({ message, item, children }: {
+  message: DirectOrGroupMessage;
+  item: SocialMediaItem;
+  children: React.ReactNode;
+}) {
+  const [failed, setFailed] = useState(false);
+  async function open() {
+    setFailed(false);
+    // Open the browser tab during the tap. Signing can outlast the browser's user gesture.
+    const tab = Platform.OS === 'web' ? window.open('about:blank', '_blank') : null;
+    if (tab) tab.opener = null;
+    try {
+      const url = await resolveMessageAttachment(item.uri, message.conversationId, message.id, item.id, false);
+      if (!url || !/^https?:\/\//i.test(url)) throw new Error('File unavailable');
+      if (tab) tab.location.replace(url);
+      else await Linking.openURL(url);
+    } catch {
+      tab?.close();
+      setFailed(true);
+    }
+  }
+  if (!isChatMedia(item.uri) && !/^https?:\/\//i.test(item.uri)) {
+    return <View style={styles.chatImgWrap}>{children}</View>;
+  }
+  return <View>
+    <Pressable accessibilityRole="button" accessibilityLabel={item.fileName || 'Mở tệp đính kèm'}
+      style={styles.chatImgWrap} onPress={open}>{children}</Pressable>
+    {failed && <Text accessibilityRole="alert">Chưa mở được tệp. Chạm để thử lại.</Text>}
+  </View>;
 }
 
 export default function DedicatedMessagesScreen() {
@@ -498,50 +544,53 @@ export default function DedicatedMessagesScreen() {
               {/* Media Attachments (Photos, Video with Cover, GIF/Sticker, Voice) */}
               {!msg.isRecalled && msg.mediaAttachments.length > 0 ? (
                 <View style={styles.mediaGrid}>
-                  {msg.mediaAttachments.map((att) =>
-                    att.kind === 'audio' ? (
-                      <View
-                        key={att.id}
-                        style={[
-                          styles.audioPill,
-                          { backgroundColor: palette.paperRaised },
-                        ]}
-                      >
-                        <AppIcon name="mic" size={16} color={palette.indigo} />
-                        <Text
-                          style={{
-                            fontSize: 12,
-                            fontWeight: '700',
-                            color: palette.ink,
-                          }}
+                  {msg.mediaAttachments.map((att) => (
+                    <MessageMedia key={att.id} message={msg} item={att}>
+                      {att.kind === 'audio' || att.kind === 'file' ? (
+                        <View
+                          style={[
+                            styles.audioPill,
+                            { backgroundColor: palette.paperRaised },
+                          ]}
                         >
-                          Tin nhắn thoại ({att.durationSec ?? 8}s)
-                        </Text>
-                      </View>
-                    ) : (
-                      <View key={att.id} style={styles.chatImgWrap}>
-                        <ChatPreview
-                          uri={att.thumbnailUri || att.uri}
-                          style={
-                            att.kind === 'sticker'
-                              ? styles.chatStickerImg
-                              : styles.chatPhotoImg
-                          }
-                          resizeMode={att.kind === 'sticker' ? 'contain' : 'cover'}
-                        />
-                        {att.kind === 'video' ? (
-                          <View style={styles.vidOverlayBadge}>
-                            <AppIcon name="play" size={13} color="#FFF" />
-                            <Text
-                              style={{ color: '#FFF', fontSize: 10.5, fontWeight: '800' }}
-                            >
-                              Video
-                            </Text>
-                          </View>
-                        ) : null}
-                      </View>
-                    )
-                  )}
+                          <AppIcon name={att.kind === 'audio' ? 'mic' : 'document'} size={16} color={palette.indigo} />
+                          <Text
+                            style={{
+                              fontSize: 12,
+                              fontWeight: '700',
+                              color: palette.ink,
+                            }}
+                          >
+                            {att.kind === 'audio' ? `Tin nhắn thoại (${att.durationSec ?? 8}s)` : att.fileName || 'Mở tệp'}
+                          </Text>
+                        </View>
+                      ) : (
+                        <>
+                          <ChatPreview
+                            message={msg}
+                            attachmentId={att.id}
+                            uri={att.thumbnailUri || att.uri}
+                            style={
+                              att.kind === 'sticker'
+                                ? styles.chatStickerImg
+                                : styles.chatPhotoImg
+                            }
+                            resizeMode={att.kind === 'sticker' ? 'contain' : 'cover'}
+                          />
+                          {att.kind === 'video' ? (
+                            <View style={styles.vidOverlayBadge}>
+                              <AppIcon name="play" size={13} color="#FFF" />
+                              <Text
+                                style={{ color: '#FFF', fontSize: 10.5, fontWeight: '800' }}
+                              >
+                                Video
+                              </Text>
+                            </View>
+                          ) : null}
+                        </>
+                      )}
+                    </MessageMedia>
+                  ))}
                 </View>
               ) : null}
 
