@@ -97,14 +97,11 @@ export interface AdminUserSummary {
   membershipTier: string;
 }
 
-/**
- * Unified Enterprise User Discovery for `/admin`:
- * 1) `get_superadmin_overview` SECURITY DEFINER RPC (returns ALL `public.profiles` rows in Supabase Cloud!)
- * 2) `get_leaderboard_players` RPC
- * 3) Live Online Scholars via Supabase Realtime Presence (`liveScholarDirectory`)
- * 4) Known Registered Accounts Registry (`readKnownUserAccounts`) + active auth session
- */
+/** Verify administrator access before reading account details cached on this device. */
 export async function listAllUsersForAdmin(): Promise<AdminUserSummary[]> {
+  if (!supabase) return [];
+  const { data: overview, error: overviewError } = await supabase.rpc('get_superadmin_overview');
+  if (overviewError || !Array.isArray(overview?.users)) return [];
   const byId = new Map<string, AdminUserSummary>();
   const onlineList = getOnlineScholarCandidates();
   const onlineIds = new Set(onlineList.map((o) => o.id));
@@ -145,8 +142,6 @@ export async function listAllUsersForAdmin(): Promise<AdminUserSummary[]> {
     });
   }
 
-  if (!supabase) return Array.from(byId.values());
-
   // 3. Include currently signed-in Supabase user on this browser if any
   try {
     const { data: sess } = await supabase.auth.getSession();
@@ -175,34 +170,23 @@ export async function listAllUsersForAdmin(): Promise<AdminUserSummary[]> {
     // Non-fatal
   }
 
-  // 4. Call SECURITY DEFINER `get_superadmin_overview` RPC — fetches ALL rows in `public.profiles`!
-  try {
-    const { data: overview, error: ovErr } = await supabase.rpc('get_superadmin_overview');
-    if (!ovErr && overview && typeof overview === 'object') {
-      const cloudUsers = (overview as { users?: Array<Record<string, unknown>> }).users;
-      if (Array.isArray(cloudUsers)) {
-        for (const cu of cloudUsers) {
-          const id = String(cu.id ?? '');
-          if (!id) continue;
-          const prev = byId.get(id);
-          byId.set(id, {
-            id,
-            email: prev?.email,
-            displayName: String(cu.displayName || prev?.displayName || 'Học giả Papyrus'),
-            avatarUrl: prev?.avatarUrl ?? null,
-            eloRating: Math.max(Number(cu.eloRating ?? 1200), prev?.eloRating ?? 1200),
-            totalScore: prev?.totalScore ?? Number(cu.gamesPlayed ?? 0) * 120,
-            gamesPlayed: Math.max(Number(cu.gamesPlayed ?? 0), prev?.gamesPlayed ?? 0),
-            currentStreak: prev?.currentStreak ?? 0,
-            isOnline: onlineIds.has(id) || Boolean(prev?.isOnline),
-            role: String(cu.role || prev?.role || 'user'),
-            membershipTier: String(cu.membershipTier || prev?.membershipTier || 'apprentice'),
-          });
-        }
-      }
-    }
-  } catch {
-    // Non-fatal
+  for (const cu of overview.users as Array<Record<string, unknown>>) {
+    const id = String(cu.id ?? '');
+    if (!id) continue;
+    const prev = byId.get(id);
+    byId.set(id, {
+      id,
+      email: prev?.email,
+      displayName: String(cu.displayName || prev?.displayName || 'Học giả Papyrus'),
+      avatarUrl: prev?.avatarUrl ?? null,
+      eloRating: Math.max(Number(cu.eloRating ?? 1200), prev?.eloRating ?? 1200),
+      totalScore: prev?.totalScore ?? Number(cu.gamesPlayed ?? 0) * 120,
+      gamesPlayed: Math.max(Number(cu.gamesPlayed ?? 0), prev?.gamesPlayed ?? 0),
+      currentStreak: prev?.currentStreak ?? 0,
+      isOnline: onlineIds.has(id) || Boolean(prev?.isOnline),
+      role: String(cu.role || prev?.role || 'user'),
+      membershipTier: String(cu.membershipTier || prev?.membershipTier || 'apprentice'),
+    });
   }
 
   // 5. Merge `get_leaderboard_players` for totalScore & avatars

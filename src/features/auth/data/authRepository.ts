@@ -267,7 +267,7 @@ export async function updateDisplayName(name: string): Promise<AppUser> {
   if (data.user?.id) {
     await supabase
       .from('profiles')
-      .upsert({ id: data.user.id, display_name: trimmed }, { onConflict: 'id' })
+      .update({ display_name: trimmed }).eq('id', data.user.id)
       .then(() => undefined, () => undefined);
   }
   const user = await hydrateProfileFields(data.user);
@@ -293,7 +293,7 @@ export async function updateUserAvatar(avatarUrl: string): Promise<AppUser> {
   if (data.user?.id) {
     await supabase
       .from('profiles')
-      .upsert({ id: data.user.id, avatar_url: trimmed }, { onConflict: 'id' })
+      .update({ avatar_url: trimmed }).eq('id', data.user.id)
       .then(() => undefined, () => undefined);
   }
   const user = await hydrateProfileFields(data.user);

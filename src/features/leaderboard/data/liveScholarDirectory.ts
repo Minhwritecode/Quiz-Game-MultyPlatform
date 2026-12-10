@@ -1,11 +1,10 @@
 import { supabase } from '@/core/network/supabase';
-import type { AppUser } from '@/core/domain/models';
+import { AppState } from 'react-native';
 import type { FriendSearchCandidate } from '../domain/repository';
 
 export interface LiveScholarPresence {
   id: string;
   displayName: string;
-  emailPrefix: string;
   scholarCode: string;
   avatarUrl: string | null;
   eloRating: number;
@@ -14,8 +13,6 @@ export interface LiveScholarPresence {
 
 const onlineScholars = new Map<string, LiveScholarPresence>();
 const listeners = new Set<() => void>();
-let activeChannel: any = null;
-let currentPresenceId: string | null = null;
 
 function notify() {
   listeners.forEach((fn) => {
@@ -31,64 +28,44 @@ export function formatScholarCode(userId: string): string {
   return `PAPY-${userId.replace(/-/g, '').slice(0, 6).toUpperCase()}`;
 }
 
-export function registerScholarPresence(
-  user: AppUser | null,
-  eloRating = 1200,
-  totalScore = 0
-) {
-  if (!supabase || !user?.id) {
-    if (activeChannel && supabase) {
-      void supabase.removeChannel(activeChannel);
-      activeChannel = null;
-      currentPresenceId = null;
-    }
-    return;
-  }
-
-  const emailPrefix = user.email ? user.email.split('@')[0] || '' : '';
-  const payload: LiveScholarPresence = {
-    id: user.id,
-    displayName: user.displayName || emailPrefix || 'Học giả Papyrus',
-    emailPrefix,
-    scholarCode: formatScholarCode(user.id),
-    avatarUrl: user.avatarUrl ?? null,
-    eloRating,
-    totalScore,
-  };
-
-  if (activeChannel && currentPresenceId === user.id) {
-    void activeChannel.track(payload);
-    return;
-  }
-
-  if (activeChannel) {
-    void supabase.removeChannel(activeChannel);
-  }
-
-  currentPresenceId = user.id;
-  const ch = supabase.channel('papyrus:global-scholars', {
-    config: { presence: { key: user.id } },
-  });
-
-  ch.on('presence', { event: 'sync' }, () => {
-    const state = ch.presenceState() as Record<string, LiveScholarPresence[]>;
-    onlineScholars.clear();
-    Object.values(state).forEach((arr) => {
-      const first = arr?.[0];
-      if (first?.id) {
-        onlineScholars.set(first.id, first);
+export function registerScholarPresence(userId?: string) {
+  const client = supabase;
+  let active = true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let refreshing = false;
+  async function refresh() {
+    if (!client || !userId || !active || refreshing || AppState.currentState === 'background') return;
+    clearTimeout(timer);
+    refreshing = true;
+    try {
+      const { data, error } = await client.rpc('refresh_scholar_presence');
+      if (!active) return;
+      onlineScholars.clear();
+      if (!error && Array.isArray(data)) {
+        for (const row of data) {
+          onlineScholars.set(row.id, {
+            id: row.id, displayName: row.display_name, scholarCode: formatScholarCode(row.id),
+            avatarUrl: row.avatar_url, eloRating: row.elo_rating, totalScore: Number(row.total_score),
+          });
+        }
       }
-    });
-    notify();
-  });
-
-  ch.subscribe((status: string) => {
-    if (status === 'SUBSCRIBED') {
-      void ch.track(payload);
+      notify();
+    } catch {
+      if (active) { onlineScholars.clear(); notify(); }
+    } finally {
+      refreshing = false;
+      if (active) timer = setTimeout(refresh, 60000);
     }
-  });
-
-  activeChannel = ch;
+  }
+  void refresh();
+  const listener = AppState.addEventListener('change', state => { if (state === 'active') void refresh(); });
+  return () => {
+    active = false;
+    clearTimeout(timer);
+    listener.remove();
+    onlineScholars.clear();
+    notify();
+  };
 }
 
 export function getOnlineScholarCandidates(excludeUserId?: string): FriendSearchCandidate[] {
@@ -112,7 +89,7 @@ export function searchOnlineScholars(query: string, excludeUserId?: string): Fri
   const out: FriendSearchCandidate[] = [];
   onlineScholars.forEach((s) => {
     if (s.id === excludeUserId) return;
-    const hay = `${s.displayName} ${s.emailPrefix}`.toLowerCase();
+    const hay = `${s.displayName} ${s.scholarCode}`.toLowerCase();
     if (hay.includes(q)) {
       out.push({
         id: s.id,

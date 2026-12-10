@@ -162,8 +162,6 @@ function RootLayout() {
   useEffect(() => dependencies.learning.start(), []);
   const bootstrapAuth = useAuthStore((state) => state.bootstrap);
   const bgmMuted = usePapyrusStore((state) => state.bgmMuted);
-  const eloRating = usePapyrusStore((state) => state.eloRating);
-  const totalScore = usePapyrusStore((state) => state.totalScore);
   const questionSets = usePapyrusStore((state) => state.questionSets);
 
   // Per-account isolation + Cloud hydration + Active Device Session check
@@ -247,8 +245,8 @@ function RootLayout() {
 
   useEffect(() => {
     if (process.env.NODE_ENV === 'test') return;
-    registerScholarPresence(authUser, eloRating, totalScore);
-  }, [authUser, eloRating, totalScore]);
+    return registerScholarPresence(authUser?.id);
+  }, [authUser?.id]);
 
   useEffect(() => {
     if (process.env.NODE_ENV === 'test') return;

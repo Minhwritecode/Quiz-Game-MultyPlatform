@@ -118,6 +118,7 @@ export interface ComposerDraftPayload {
 }
 
 interface ScopedUserSlice {
+  ownProfile?: SocialUserProfile;
   draft: ComposerDraftPayload | null;
   bookmarkedPostIds: string[];
   favouritePostIds: string[];
@@ -291,7 +292,7 @@ interface SocialStoreState {
     > & {
       privacy?: Partial<SocialUserProfile['privacy']>;
     }
-  ) => void;
+  ) => Promise<boolean>;
   syncCloudDirectory: () => Promise<void>;
   incrementProfileView: (targetUserId: string, viewerId: string) => void;
 
@@ -582,13 +583,22 @@ export const useSocialStore = create<SocialStoreState>()(
 
         switchAccountScope: (userId) => {
           const scope = userId || 'guest';
-          set((state) => ({
-            activeScopeUserId: scope,
-            feedScrollOffset: 0,
-            userSlices: state.userSlices[scope]
-              ? state.userSlices
-              : { ...state.userSlices, [scope]: emptyScopedSlice(scope) },
-          }));
+          if (get().activeScopeUserId === scope) return;
+          set((state) => {
+            const previous = state.activeScopeUserId;
+            const ownProfile = state.profilesById[previous];
+            const next = state.userSlices[scope] ?? emptyScopedSlice(scope);
+            return {
+              activeScopeUserId: scope,
+              feedScrollOffset: 0,
+              profilesById: next.ownProfile ? { [scope]: next.ownProfile } : {},
+              userSlices: {
+                ...state.userSlices,
+                ...(ownProfile ? { [previous]: { ...getSlice(state, previous), ownProfile } } : {}),
+                [scope]: next,
+              },
+            };
+          });
         },
 
         /**
@@ -849,8 +859,8 @@ export const useSocialStore = create<SocialStoreState>()(
           return next;
         },
 
-        propagateIdentityUpdate: (userId, patch) => {
-          if (!userId || userId === 'guest') return;
+        propagateIdentityUpdate: async (userId, patch) => {
+          if (!userId || userId === 'guest') return false;
           set((state) => {
             const current = state.profilesById[userId];
             const updatedName =
@@ -923,7 +933,7 @@ export const useSocialStore = create<SocialStoreState>()(
             };
           });
 
-          void syncUnifiedProfileToSupabase({
+          return syncUnifiedProfileToSupabase({
             id: userId,
             ...patch,
           } as Partial<SocialUserProfile> & { id: string });
@@ -933,19 +943,19 @@ export const useSocialStore = create<SocialStoreState>()(
           void triggerServerPostLifecycleSweep();
           get().migrateLegacyUserContent();
 
+          const scope = get().activeScopeUserId;
+          if (scope === 'guest') return;
+          const previousPrivacy = get().profilesById[scope]?.privacy;
           const snap = await fetchSocialHydrationSnapshot();
+          if (get().activeScopeUserId !== scope) return;
           if (!snap) {
             const remote = await fetchRealProfilesDirectory(50);
-            if (remote.length > 0) {
-              set((state) => {
-                const merged = { ...state.profilesById };
-                for (const prof of remote) {
-                  const local = merged[prof.id];
-                  merged[prof.id] = local ? { ...local, ...prof } : prof;
-                }
-                return { profilesById: merged };
-              });
-            }
+            if (get().activeScopeUserId !== scope) return;
+            set((state) => {
+              const merged = Object.fromEntries(remote.map(profile => [profile.id, profile]));
+              if (state.profilesById[scope]) merged[scope] = state.profilesById[scope];
+              return { profilesById: merged };
+            });
             return;
           }
 
@@ -954,23 +964,12 @@ export const useSocialStore = create<SocialStoreState>()(
           }
 
           set((state) => {
-            const mergedProfiles = { ...state.profilesById };
-            for (const prof of snap.profiles) {
-              const local = mergedProfiles[prof.id];
-              mergedProfiles[prof.id] = local
-                ? {
-                    ...local,
-                    displayName: prof.displayName || local.displayName,
-                    avatarUrl: prof.avatarUrl || local.avatarUrl,
-                    coverUrl: prof.coverUrl || local.coverUrl,
-                    bio: prof.bio || local.bio,
-                    university: prof.university || local.university,
-                    major: prof.major || local.major,
-                    followersCount: 0,
-                    followingCount: 0,
-                    friendsCount: 0,
-                  }
-                : prof;
+            const mergedProfiles = Object.fromEntries(snap.profiles.map(profile => [profile.id, profile]));
+            const own = state.profilesById[scope];
+            if (own) {
+              mergedProfiles[scope] = snap.ownSettings?.id === scope && own.privacy === previousPrivacy
+                ? { ...own, privacy: { ...own.privacy, ...snap.ownSettings.privacy } }
+                : own;
             }
 
             // Merge posts by id (remote wins metadata while keeping any unsynced local posts)
@@ -2836,22 +2835,25 @@ export const useSocialStore = create<SocialStoreState>()(
     },
     {
       name: 'papyrus.social.v3',
+      partialize: (state) => {
+        const id = state.activeScopeUserId;
+        const own = state.profilesById[id];
+        return { ...state, profilesById: own ? { [id]: own } : {} };
+      },
       storage: createJSONStorage(() => preferenceStorage),
       merge: (persistedState, currentState) => {
         const persisted = (persistedState as Partial<SocialStoreState> | undefined) ?? {};
 
         // Strip all legacy fake profiles, posts, conversations, messages & fake follower counts (e.g. 184/185)
-        const cleanProfiles: Record<string, SocialUserProfile> = {};
-        for (const [id, prof] of Object.entries(persisted.profilesById ?? {})) {
-          if (!LEGACY_FAKE_USER_IDS.has(id) && id !== 'guest' && prof) {
-            cleanProfiles[id] = {
-              ...prof,
-              followersCount: 0,
-              followingCount: 0,
-              friendsCount: 0,
-            };
-          }
+        const userSlices = { ...currentState.userSlices, ...persisted.userSlices };
+        const savedId = persisted.activeScopeUserId;
+        const savedOwn = savedId && persisted.profilesById?.[savedId];
+        if (savedOwn && savedId !== 'guest' && !LEGACY_FAKE_USER_IDS.has(savedId)) {
+          userSlices[savedId] = { ...(persisted.userSlices?.[savedId] ?? emptyScopedSlice(savedId)), ownProfile: savedOwn };
         }
+        const scope = currentState.activeScopeUserId;
+        const own = userSlices[scope]?.ownProfile;
+        const cleanProfiles = own ? { [scope]: own } : {};
 
         const cleanFollows = (persisted.follows ?? []).filter(
           (f) =>
@@ -2904,6 +2906,8 @@ export const useSocialStore = create<SocialStoreState>()(
         return {
           ...currentState,
           ...persisted,
+          activeScopeUserId: scope,
+          userSlices,
           profilesById: cleanProfiles,
           follows: cleanFollows,
           friendRequests: cleanFriendRequests,

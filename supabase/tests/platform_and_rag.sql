@@ -135,10 +135,20 @@ select pg_temp.assert_true(
   'auto_moderate_question_report produces AI verdict and confidence score'
 );
 
+do $$ begin
+  perform public.get_superadmin_overview();
+  raise exception 'Ordinary member could list administrative profiles';
+exception when insufficient_privilege then null; end $$;
+reset role;
+update public.profiles set role='superadmin' where id=auth.uid();
+set local role authenticated;
 select pg_temp.assert_true(
   ((public.get_superadmin_overview()->'metrics'->>'totalSets')::integer) >= 1,
   'get_superadmin_overview returns platform metrics'
 );
+reset role;
+update public.profiles set role='user' where id=auth.uid();
+set local role authenticated;
 
 select (public.create_billing_checkout_session('archmage_monthly', 'stripe')->>'subscriptionId')::uuid as sub_id \gset
 select pg_temp.assert_true(

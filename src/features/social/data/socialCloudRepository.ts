@@ -57,7 +57,10 @@ function papybotApiUrl(): string {
   return 'https://papyrus-lyart-five.vercel.app/api/papybot';
 }
 
+type OwnDirectorySettings = Pick<SocialUserProfile['privacy'], 'isPrivateAccount' | 'showOnlineStatus'>;
+
 export interface CloudSocialSnapshot {
+  ownSettings?: { id: string; privacy: OwnDirectorySettings };
   profiles: SocialUserProfile[];
   posts: SocialPostItem[];
   stories: ScholarStory[];
@@ -128,6 +131,9 @@ export async function syncUnifiedProfileToSupabase(
     if (profile.privacy?.isPrivateAccount !== undefined) {
       patch.is_private = profile.privacy.isPrivateAccount;
     }
+    if (profile.privacy?.showOnlineStatus !== undefined) {
+      patch.show_online_status = profile.privacy.showOnlineStatus;
+    }
 
     if (profile.coverUrl !== undefined || profile.avatarUrl !== undefined) {
       await supabase
@@ -142,7 +148,7 @@ export async function syncUnifiedProfileToSupabase(
     if (Object.keys(patch).length === 0) return true;
     const { error } = await supabase
       .from('profiles')
-      .upsert({ id: uid, ...patch }, { onConflict: 'id' });
+      .update(patch).eq('id', uid);
     return !error;
   } catch {
     return false;
@@ -159,8 +165,8 @@ export async function fetchRealProfilesDirectory(limit = 60): Promise<SocialUser
     const uid = await getAuthenticatedUserId();
     if (!uid) return [];
     const { data, error } = await supabase
-      .from('profiles')
-      .select('*')
+      .from('scholar_directory')
+      .select('id, display_name, avatar_url, total_score')
       .order('total_score', { ascending: false })
       .limit(limit);
     if (error || !Array.isArray(data)) return [];
@@ -181,6 +187,7 @@ export async function fetchSocialHydrationSnapshot(): Promise<CloudSocialSnapsho
     if (!uid) return null;
 
     const [
+      ownSettingsRes,
       profilesRes,
       postsRes,
       storiesRes,
@@ -193,7 +200,8 @@ export async function fetchSocialHydrationSnapshot(): Promise<CloudSocialSnapsho
       followsRes,
       freqsRes,
     ] = await Promise.allSettled([
-      supabase.from('profiles').select('*').order('total_score', { ascending: false }).limit(80),
+      supabase.from('profiles').select('id, is_private, show_online_status').eq('id', uid).maybeSingle(),
+      supabase.from('scholar_directory').select('id, display_name, avatar_url, total_score').order('total_score', { ascending: false }).limit(80),
       supabase.from('social_posts').select('*').order('created_at', { ascending: false }).limit(100),
       supabase.from('social_stories').select('*').order('created_at', { ascending: false }).limit(80),
       supabase.from('social_communities').select('*').order('created_at', { ascending: true }).limit(40),
@@ -521,7 +529,12 @@ export async function fetchSocialHydrationSnapshot(): Promise<CloudSocialSnapsho
           }))
         : [];
 
+    const own = ownSettingsRes.status === 'fulfilled' ? ownSettingsRes.value.data : null;
     return {
+      ownSettings: own ? {
+        id: own.id,
+        privacy: { isPrivateAccount: own.is_private, showOnlineStatus: own.show_online_status },
+      } : undefined,
       profiles,
       posts,
       stories,

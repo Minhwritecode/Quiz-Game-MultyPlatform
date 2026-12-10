@@ -114,6 +114,7 @@ export const FriendsDiscoveryHub = memo(function FriendsDiscoveryHub({
     setNotice('');
     try {
       const remote = await dependencies.leaderboard.searchPlayers(clean);
+      if (useSocialStore.getState().activeScopeUserId !== viewerId) return;
       remote.forEach((cand) => {
         ensureUserProfile({
           id: cand.id,
