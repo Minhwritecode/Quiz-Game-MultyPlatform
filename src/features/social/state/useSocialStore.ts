@@ -573,6 +573,7 @@ interface SocialStoreState {
 export const useSocialStore = create<SocialStoreState>()(
   persist(
     (set, get) => {
+      const alertedMessageIds = new Set<string>();
       const getSlice = (state: SocialStoreState, uid: string): ScopedUserSlice =>
         state.userSlices[uid] ?? emptyScopedSlice(uid);
 
@@ -595,6 +596,7 @@ export const useSocialStore = create<SocialStoreState>()(
         switchAccountScope: (userId) => {
           const scope = userId || 'guest';
           if (get().activeScopeUserId === scope) return;
+          alertedMessageIds.clear();
           set((state) => {
             const previous = state.activeScopeUserId;
             const ownProfile = state.profilesById[previous];
@@ -2306,8 +2308,16 @@ export const useSocialStore = create<SocialStoreState>()(
           if (uid === 'guest' || state.activeScopeUserId !== uid ||
               message.conversationId !== conversation.id || !conversation.memberIds.includes(uid)) return false;
           const prior = state.chatMessages.find(m => m.id === message.id);
-          if (prior && Date.parse(prior.updatedAt ?? prior.createdAt) >= Date.parse(message.updatedAt ?? message.createdAt)) return false;
           const previous = state.conversations.find(c => c.id === conversation.id);
+          const preferences = previous ?? conversation;
+          const notify = inserted && message.senderId !== uid && !preferences.isMuted &&
+            preferences.requestState !== 'archived' && !alertedMessageIds.has(message.id);
+          if (notify) {
+            alertedMessageIds.add(message.id);
+            if (alertedMessageIds.size > 500) alertedMessageIds.delete(alertedMessageIds.values().next().value!);
+          }
+          // Hydration can load a message before its INSERT arrives. Only live inserts consume an alert.
+          if (prior && Date.parse(prior.updatedAt ?? prior.createdAt) >= Date.parse(message.updatedAt ?? message.createdAt)) return notify;
           const latest = previous && Date.parse(previous.lastMessageAt) > Date.parse(message.createdAt)
             ? previous : conversation;
           const next = {
@@ -2325,7 +2335,7 @@ export const useSocialStore = create<SocialStoreState>()(
             conversations: [next, ...state.conversations.filter(c => c.id !== next.id)],
             chatMessages: messages.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)).slice(-500),
           });
-          return inserted && !prior && message.senderId !== uid && !next.isMuted && next.requestState !== 'archived';
+          return notify;
         },
 
         openOrCreateDirectConversation: (me, peer) => {
