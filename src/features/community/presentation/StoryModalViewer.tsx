@@ -14,8 +14,9 @@ import {
 } from 'react-native';
 import { AppIcon } from '@/shared/AppIcon';
 import { useRouter } from 'expo-router';
-import { STORY_GRADIENTS, type ScholarStory } from '../domain/models';
+import { formatStoryElapsedVi, STORY_GRADIENTS, type ScholarStory } from '../domain/models';
 import { useCommunityStore } from '../state/useCommunityStore';
+import { useAuthStore } from '@/core/state/useAuthStore';
 import { useSocialStore } from '@/features/social/state/useSocialStore';
 import { Button, Card, usePalette } from '@/shared/ui';
 import { radii, spacing, typography } from '@/core/theme/tokens';
@@ -106,8 +107,11 @@ function StoryViewerModalInner({
   const [activeIndex, setActiveIndex] = useState(initialIndex);
   const [paused, setPaused] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(Platform.OS === 'web');
+  const [videoPlaybackBlocked, setVideoPlaybackBlocked] = useState(false);
   const [replyText, setReplyText] = useState('');
+  const [replyFocused, setReplyFocused] = useState(false);
+  const [replySentBanner, setReplySentBanner] = useState<string | null>(null);
   const [burstEmoji, setBurstEmoji] = useState<string | null>(null);
   const [videoState, setVideoState] = useState<{
     forStoryId: string;
@@ -210,7 +214,8 @@ function StoryViewerModalInner({
       : null;
   const isVideo = Boolean((story.mediaType === 'video' || story.videoUri) && !videoFailedForSlide);
   const isWebVideo = Boolean(isVideo && activePlayableVideo && Platform.OS === 'web');
-  const effectivePaused = paused || inspectorOpen;
+  const effectivePaused = paused || inspectorOpen || replyFocused || replyText.trim().length > 0;
+  const elapsedLabel = formatStoryElapsedVi(story.createdAt);
 
   const goNext = useCallback(() => {
     if (activeIndex < slides.length - 1) {
@@ -279,23 +284,73 @@ function StoryViewerModalInner({
       if (finished) goNext();
     });
     return () => anim.stop();
-  }, [activeIndex, effectivePaused, goNext, isVideo, progressAnim, story.durationSec, story.id, videoFailedForSlide]);
+  }, [
+    activeIndex,
+    activePlayableVideo,
+    effectivePaused,
+    goNext,
+    isVideo,
+    progressAnim,
+    story.durationSec,
+    story.id,
+    videoFailedForSlide,
+  ]);
 
   useEffect(() => {
     if (!isWebVideo || typeof document === 'undefined') return;
     const videoEl = document.getElementById('papyrus-story-video-el') as HTMLVideoElement | null;
     if (!videoEl) return;
     videoEl.muted = muted;
+    videoEl.playsInline = true;
     if (effectivePaused || reduceMotion) {
       videoEl.pause();
     } else {
-      void videoEl.play().catch(() => {
-        videoEl.muted = true;
-        setMuted(true);
-        void videoEl.play().catch(() => undefined);
+      void videoEl
+        .play()
+        .then(() => {
+          setVideoPlaybackBlocked(false);
+        })
+        .catch(() => {
+          videoEl.muted = true;
+          setMuted(true);
+          void videoEl
+            .play()
+            .then(() => setVideoPlaybackBlocked(false))
+            .catch(() => setVideoPlaybackBlocked(true));
+        });
+    }
+  }, [activePlayableVideo, effectivePaused, isWebVideo, muted, reduceMotion, story.id]);
+
+  const handleSendStoryReply = () => {
+    const clean = replyText.trim();
+    if (!clean || !viewerId || viewerId === 'guest') return;
+    const authUser = useAuthStore.getState().user;
+    const socialState = useSocialStore.getState();
+    const senderName = authUser?.displayName || 'Thành viên Papyrus';
+    const senderAvatar = authUser?.avatarUrl ?? null;
+    const conv = socialState.openOrCreateDirectConversation(
+      { id: viewerId, name: senderName, avatar: senderAvatar },
+      { id: story.authorId, name: safeAuthorName, avatar: story.authorAvatar }
+    );
+    const storyHint = story.text
+      ? `"${story.text.slice(0, 60)}${story.text.length > 60 ? '…' : ''}"`
+      : story.mediaType === 'video'
+        ? 'Tin video'
+        : 'Tin ảnh';
+    if (conv) {
+      socialState.sendChatMessage({
+        conversationId: conv.id,
+        senderId: viewerId,
+        senderName,
+        senderAvatar,
+        text: `[Phản hồi Tin 24h · ${storyHint}]\n${clean}`,
       });
     }
-  }, [effectivePaused, isWebVideo, muted, reduceMotion, story.id]);
+    setReplyText('');
+    setReplyFocused(false);
+    setReplySentBanner(`Đã gửi phản hồi cho ${safeAuthorName}`);
+    setTimeout(() => setReplySentBanner(null), 3200);
+  };
 
   const triggerEmojiBurst = (emo: string) => {
     if (!viewerId || viewerId === 'guest') return;
@@ -330,27 +385,42 @@ function StoryViewerModalInner({
           {/* Full-bleed Photo OR Full-Length Video Player (ZERO duration cap!) */}
           {isWebVideo && activePlayableVideo ? (
             createElement('video', {
-              key: story.id,
+              key: `${story.id}::${activePlayableVideo.slice(0, 48)}`,
               id: 'papyrus-story-video-el',
               src: activePlayableVideo,
               poster: story.thumbnailUri || undefined,
               width: 390,
               height: 690,
               playsInline: true,
+              'webkit-playsinline': 'true',
               preload: 'auto',
               autoPlay: !reduceMotion && !effectivePaused,
               muted,
               onLoadedMetadata: (e: { currentTarget: HTMLVideoElement }) => {
                 progressAnim.setValue(0);
                 const el = e.currentTarget;
+                el.muted = muted;
                 if (el && !reduceMotion && !effectivePaused && el.paused) {
-                  void el.play().catch(() => {
-                    el.muted = true;
-                    setMuted(true);
-                    void el.play().catch(() => undefined);
-                  });
+                  void el
+                    .play()
+                    .then(() => setVideoPlaybackBlocked(false))
+                    .catch(() => {
+                      el.muted = true;
+                      setMuted(true);
+                      void el
+                        .play()
+                        .then(() => setVideoPlaybackBlocked(false))
+                        .catch(() => setVideoPlaybackBlocked(true));
+                    });
                 }
               },
+              onCanPlay: (e: { currentTarget: HTMLVideoElement }) => {
+                const el = e.currentTarget;
+                if (el && !reduceMotion && !effectivePaused && el.paused) {
+                  void el.play().then(() => setVideoPlaybackBlocked(false)).catch(() => undefined);
+                }
+              },
+              onPlaying: () => setVideoPlaybackBlocked(false),
               onTimeUpdate: (e: { currentTarget: HTMLVideoElement }) => {
                 const el = e.currentTarget;
                 if (el && Number.isFinite(el.duration) && el.duration > 0) {
@@ -443,8 +513,9 @@ function StoryViewerModalInner({
                     {safeAuthorName}
                   </Text>
                   <Text style={{ color: 'rgba(255,255,255,0.82)', fontSize: 11 }} numberOfLines={1}>
-                    {slides.length > 1 ? `Tin ${activeIndex + 1}/${slides.length} · ` : ''}
-                    {otherViewerIds.length} lượt xem
+                    {elapsedLabel}
+                    {slides.length > 1 ? ` · Tin ${activeIndex + 1}/${slides.length}` : ''}
+                    {otherViewerIds.length > 0 ? ` · ${otherViewerIds.length} lượt xem` : ''}
                     {totalReactionsCount > 0 ? ` · ${totalReactionsCount} tương tác` : ''}
                   </Text>
                 </View>
@@ -505,6 +576,34 @@ function StoryViewerModalInner({
                 style={styles.rightFlipZone}
               />
             </View>
+
+            {isWebVideo && videoPlaybackBlocked ? (
+              <Pressable
+                onPress={() => {
+                  const el = document.getElementById('papyrus-story-video-el') as HTMLVideoElement | null;
+                  if (el) {
+                    void el.play().then(() => setVideoPlaybackBlocked(false)).catch(() => undefined);
+                  }
+                }}
+                style={{
+                  zIndex: 8,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 6,
+                  backgroundColor: 'rgba(2, 6, 23, 0.78)',
+                  paddingHorizontal: 14,
+                  paddingVertical: 10,
+                  borderRadius: radii.pill,
+                  borderWidth: 1,
+                  borderColor: 'rgba(255,255,255,0.35)',
+                }}
+              >
+                <AppIcon name="play" size={18} color="#FFFFFF" />
+                <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800' }}>
+                  Chạm để phát video
+                </Text>
+              </Pressable>
+            ) : null}
 
             {story.text ? (
               <View
@@ -573,35 +672,63 @@ function StoryViewerModalInner({
                     <AppIcon name="chevron-up" size={15} color="#93C5FD" />
                   </View>
                 </Pressable>
-              ) : onDirectMessage ? (
-                <View style={styles.replyRow}>
-                  <TextInput
-                    value={replyText}
-                    onFocus={() => setPaused(true)}
-                    onBlur={() => setPaused(false)}
-                    onChangeText={setReplyText}
-                    placeholder={`Gửi tin nhắn cho ${story.authorName}...`}
-                    placeholderTextColor="rgba(255,255,255,0.72)"
-                    style={styles.replyInput}
-                  />
-                  {replyText.trim().length > 0 ? (
-                    <Pressable
-                      onPress={() => {
-                        const msg = replyText.trim();
-                        onClose();
-                        onDirectMessage({
-                          id: story.authorId,
-                          name: story.authorName,
-                          replyText: msg,
-                        });
+              ) : (
+                <View style={{ gap: 6 }}>
+                  {replySentBanner ? (
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        backgroundColor: 'rgba(22, 163, 74, 0.9)',
+                        paddingHorizontal: 12,
+                        paddingVertical: 7,
+                        borderRadius: radii.pill,
                       }}
-                      style={styles.sendStoryReplyBtn}
                     >
-                      <AppIcon name="send" size={16} color="#FFFFFF" />
-                    </Pressable>
+                      <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '800' }}>
+                        ✓ {replySentBanner}
+                      </Text>
+                      {onDirectMessage ? (
+                        <Pressable
+                          onPress={() => {
+                            onClose();
+                            onDirectMessage({ id: story.authorId, name: safeAuthorName });
+                          }}
+                        >
+                          <Text style={{ color: '#FEF08A', fontSize: 12, fontWeight: '900' }}>
+                            Mở chat →
+                          </Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
                   ) : null}
+                  <View style={styles.replyRow}>
+                    <TextInput
+                      value={replyText}
+                      onFocus={() => setReplyFocused(true)}
+                      onBlur={() => setReplyFocused(false)}
+                      onChangeText={setReplyText}
+                      onSubmitEditing={() => handleSendStoryReply()}
+                      returnKeyType="send"
+                      placeholder={`Trả lời tin của ${safeAuthorName}...`}
+                      placeholderTextColor="rgba(255,255,255,0.72)"
+                      style={styles.replyInput}
+                    />
+                    {replyText.trim().length > 0 ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Gửi phản hồi tin"
+                        onPress={() => handleSendStoryReply()}
+                        style={styles.sendStoryReplyBtn}
+                      >
+                        <AppIcon name="send" size={16} color="#FFFFFF" />
+                      </Pressable>
+                    ) : null}
+                  </View>
                 </View>
-              ) : null}
+              )}
 
               <View style={styles.emojiBar}>
                 {(['❤️', '🔥', '😂', '😮', '👏'] as const).map((emo) => {
@@ -1051,7 +1178,7 @@ function StoryComposerModalInner({
               <View style={styles.previewVidTag}>
                 <AppIcon name="play-circle" size={15} color="#FFFFFF" />
                 <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }}>
-                  Ảnh bìa video{durationSec ? ` · Thời lượng gốc ${durationSec}s` : ''}
+                  Tin video đã sẵn sàng
                 </Text>
               </View>
             ) : null}

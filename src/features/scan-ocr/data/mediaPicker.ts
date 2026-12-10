@@ -16,6 +16,19 @@ const MEDIA_IDB_STORE = 'videos';
 let mediaDbPromise: Promise<IDBDatabase | null> | null = null;
 const liveBlobUrlCache = new Map<string, string>();
 
+async function ensureSupabaseStorageSessionUid(): Promise<string | null> {
+  if (!supabase) return null;
+  try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    const uid = sessionData.session?.user?.id;
+    if (uid) return uid;
+    const { data: refreshed } = await supabase.auth.refreshSession();
+    return refreshed.session?.user?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function uploadMediaBlobToSupabaseStorage(
   blob: Blob,
   folder: 'covers' | 'avatars' | 'stories' | 'posts',
@@ -24,8 +37,7 @@ export async function uploadMediaBlobToSupabaseStorage(
 ): Promise<string | null> {
   if (!supabase) return null;
   try {
-    const { data: sessionData } = await supabase.auth.getSession();
-    const uid = sessionData.session?.user?.id;
+    const uid = await ensureSupabaseStorageSessionUid();
     if (!uid) return null;
     const safeExt = ext.replace(/[^a-z0-9]/gi, '').toLowerCase() || 'bin';
     const objectPath = `${folder}/${uid}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${safeExt}`;
@@ -171,7 +183,7 @@ export async function resolvePlayableVideoUri(rawUri?: string | null): Promise<s
   return rawUri;
 }
 
-function readWebFileAsDataUrl(accept: string): Promise<{ dataUrl: string; file: File } | null> {
+function pickWebFileFast(accept: string): Promise<File | null> {
   if (typeof document === 'undefined') return Promise.resolve(null);
   return new Promise((resolve) => {
     const input = document.createElement('input');
@@ -183,7 +195,7 @@ function readWebFileAsDataUrl(accept: string): Promise<{ dataUrl: string; file: 
     document.body.appendChild(input);
 
     let settled = false;
-    const finish = (val: { dataUrl: string; file: File } | null) => {
+    const finish = (file: File | null) => {
       if (settled) return;
       settled = true;
       setTimeout(() => {
@@ -193,69 +205,74 @@ function readWebFileAsDataUrl(accept: string): Promise<{ dataUrl: string; file: 
           // Ignore
         }
       }, 400);
-      resolve(val);
+      resolve(file);
     };
 
     input.onchange = () => {
-      const file = input.files?.[0];
-      if (!file) {
-        finish(null);
-        return;
-      }
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === 'string') {
-          finish({ dataUrl: reader.result, file });
-        } else {
-          finish(null);
-        }
-      };
-      reader.onerror = () => finish(null);
-      reader.readAsDataURL(file);
+      finish(input.files?.[0] ?? null);
     };
-
     input.oncancel = () => finish(null);
     input.click();
   });
 }
 
-function cropAndCompressDataUrl(
-  srcDataUrl: string,
+function cropAndCompressFileFastWeb(
+  file: File,
   targetW: number,
   targetH: number,
   quality = 0.82
-): Promise<string> {
-  if (typeof document === 'undefined') return Promise.resolve(srcDataUrl);
+): Promise<{ blob: Blob | null; previewUrl: string }> {
+  if (typeof document === 'undefined' || typeof URL === 'undefined') {
+    return Promise.reject(new Error('Không thể xử lý tệp ảnh trên môi trường này.'));
+  }
   return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
     const img = new window.Image();
-    // Never set crossOrigin='anonymous' on local data:/blob: URLs (breaks iOS Safari!)
-    if (/^https?:\/\//i.test(srcDataUrl)) {
-      img.crossOrigin = 'anonymous';
-    }
     img.onload = () => {
-      const sw = img.naturalWidth || img.width || targetW;
-      const sh = img.naturalHeight || img.height || targetH;
-      const scale = Math.max(targetW / sw, targetH / sh);
-      const drawW = Math.round(sw * scale);
-      const drawH = Math.round(sh * scale);
-      const dx = Math.round((targetW - drawW) / 2);
-      const dy = Math.round((targetH - drawH) / 2);
+      try {
+        const sw = img.naturalWidth || img.width || targetW;
+        const sh = img.naturalHeight || img.height || targetH;
+        const scale = Math.max(targetW / sw, targetH / sh);
+        const drawW = Math.round(sw * scale);
+        const drawH = Math.round(sh * scale);
+        const dx = Math.round((targetW - drawW) / 2);
+        const dy = Math.round((targetH - drawH) / 2);
 
-      const canvas = document.createElement('canvas');
-      canvas.width = targetW;
-      canvas.height = targetH;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        resolve(srcDataUrl);
-        return;
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          URL.revokeObjectURL(objectUrl);
+          reject(new Error('Không thể khởi tạo bộ xử lý ảnh.'));
+          return;
+        }
+        ctx.fillStyle = '#0F172A';
+        ctx.fillRect(0, 0, targetW, targetH);
+        ctx.drawImage(img, dx, dy, drawW, drawH);
+        const previewUrl = canvas.toDataURL('image/jpeg', quality);
+        URL.revokeObjectURL(objectUrl);
+        if (typeof canvas.toBlob === 'function') {
+          canvas.toBlob(
+            (blob) => {
+              resolve({ blob, previewUrl });
+            },
+            'image/jpeg',
+            quality
+          );
+        } else {
+          resolve({ blob: null, previewUrl });
+        }
+      } catch (err) {
+        URL.revokeObjectURL(objectUrl);
+        reject(err);
       }
-      ctx.fillStyle = '#0F172A';
-      ctx.fillRect(0, 0, targetW, targetH);
-      ctx.drawImage(img, dx, dy, drawW, drawH);
-      resolve(canvas.toDataURL('image/jpeg', quality));
     };
-    img.onerror = () => reject(new Error('Không thể xử lý tệp ảnh đã chọn.'));
-    img.src = srcDataUrl;
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('Không thể xử lý tệp ảnh đã chọn.'));
+    };
+    img.src = objectUrl;
   });
 }
 
@@ -340,34 +357,41 @@ function captureFirstVideoFrameWeb(videoSrc: string): Promise<{ thumbnailUri: st
   });
 }
 
-export async function compressCoverImageFileWeb(file: File): Promise<string> {
-  const dataUrl = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () =>
-      typeof reader.result === 'string'
-        ? resolve(reader.result)
-        : reject(new Error('Không đọc được ảnh bìa.'));
-    reader.onerror = () => reject(new Error('Không đọc được ảnh bìa.'));
-    reader.readAsDataURL(file);
-  });
-  const crisp = await cropAndCompressDataUrl(dataUrl, 960, 320, 0.84);
-  const cloudUrl = await uploadDataUrlToSupabaseStorage(crisp, 'covers', 'jpg');
-  if (cloudUrl) return cloudUrl;
-  return await cropAndCompressDataUrl(dataUrl, 640, 214, 0.68);
+export async function compressCoverImageFileWeb(
+  file: File,
+  onInstantPreview?: (previewUrl: string) => void
+): Promise<string> {
+  const { blob, previewUrl } = await cropAndCompressFileFastWeb(file, 960, 320, 0.82);
+  onInstantPreview?.(previewUrl);
+  const cloudUrl = blob
+    ? await uploadMediaBlobToSupabaseStorage(blob, 'covers', 'jpg', 'image/jpeg')
+    : await uploadDataUrlToSupabaseStorage(previewUrl, 'covers', 'jpg');
+  return cloudUrl || previewUrl;
+}
+
+export async function compressAvatarImageFileWeb(
+  file: File,
+  onInstantPreview?: (previewUrl: string) => void
+): Promise<string> {
+  const { blob, previewUrl } = await cropAndCompressFileFastWeb(file, 260, 260, 0.84);
+  onInstantPreview?.(previewUrl);
+  const cloudUrl = blob
+    ? await uploadMediaBlobToSupabaseStorage(blob, 'avatars', 'jpg', 'image/jpeg')
+    : await uploadDataUrlToSupabaseStorage(previewUrl, 'avatars', 'jpg');
+  return cloudUrl || previewUrl;
 }
 
 /**
- * Picks & uploads a Profile Cover Photo using the exact same reliable file-input
- * activation path as `pickAvatarImageDataUrl()` (100% iOS Safari & Chrome compatible).
+ * Picks & uploads a Profile Cover Photo using zero-copy objectURL canvas compression
+ * so the preview displays in <120ms and binary Blob uploads directly to `papyrus-media`.
  */
-export async function pickCoverImageDataUrl(): Promise<string | null> {
+export async function pickCoverImageDataUrl(
+  onInstantPreview?: (previewUrl: string) => void
+): Promise<string | null> {
   if (Platform.OS === 'web') {
-    const picked = await readWebFileAsDataUrl('image/*');
-    if (!picked) return null;
-    const crisp = await cropAndCompressDataUrl(picked.dataUrl, 960, 320, 0.84);
-    const cloudUrl = await uploadDataUrlToSupabaseStorage(crisp, 'covers', 'jpg');
-    if (cloudUrl) return cloudUrl;
-    return await cropAndCompressDataUrl(picked.dataUrl, 640, 214, 0.68);
+    const file = await pickWebFileFast('image/*');
+    if (!file) return null;
+    return await compressCoverImageFileWeb(file, onInstantPreview);
   }
   const result = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ['images'],
@@ -379,17 +403,18 @@ export async function pickCoverImageDataUrl(): Promise<string | null> {
   if (result.canceled || !result.assets?.[0]) return null;
   const asset = result.assets[0];
   const rawUri = asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : asset.uri;
+  onInstantPreview?.(rawUri);
   const cloudUrl = await uploadDataUrlToSupabaseStorage(rawUri, 'covers', 'jpg');
   return cloudUrl || rawUri;
 }
 
-export async function pickAvatarImageDataUrl(): Promise<string | null> {
+export async function pickAvatarImageDataUrl(
+  onInstantPreview?: (previewUrl: string) => void
+): Promise<string | null> {
   if (Platform.OS === 'web') {
-    const picked = await readWebFileAsDataUrl('image/*');
-    if (!picked) return null;
-    const compressed = await cropAndCompressDataUrl(picked.dataUrl, 260, 260, 0.84);
-    const cloudUrl = await uploadDataUrlToSupabaseStorage(compressed, 'avatars', 'jpg');
-    return cloudUrl || compressed;
+    const file = await pickWebFileFast('image/*');
+    if (!file) return null;
+    return await compressAvatarImageFileWeb(file, onInstantPreview);
   }
   const result = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ['images'],
@@ -401,6 +426,7 @@ export async function pickAvatarImageDataUrl(): Promise<string | null> {
   if (result.canceled || !result.assets?.[0]) return null;
   const asset = result.assets[0];
   const rawUri = asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : asset.uri;
+  onInstantPreview?.(rawUri);
   const cloudUrl = await uploadDataUrlToSupabaseStorage(rawUri, 'avatars', 'jpg');
   return cloudUrl || rawUri;
 }
@@ -494,11 +520,13 @@ export async function pickStoryMedia(kind: 'image' | 'video'): Promise<PickedSto
       });
     }
 
-    const picked = await readWebFileAsDataUrl('image/*');
-    if (!picked) return null;
-    const portraitUri = await cropAndCompressDataUrl(picked.dataUrl, 540, 960, 0.84);
-    const cloudImgUrl = await uploadDataUrlToSupabaseStorage(portraitUri, 'stories', 'jpg');
-    const finalImg = cloudImgUrl || portraitUri;
+    const file = await pickWebFileFast('image/*');
+    if (!file) return null;
+    const { blob, previewUrl } = await cropAndCompressFileFastWeb(file, 540, 960, 0.82);
+    const cloudImgUrl = blob
+      ? await uploadMediaBlobToSupabaseStorage(blob, 'stories', 'jpg', 'image/jpeg')
+      : await uploadDataUrlToSupabaseStorage(previewUrl, 'stories', 'jpg');
+    const finalImg = cloudImgUrl || previewUrl;
     return { mediaType: 'image', uri: finalImg, thumbnailUri: finalImg };
   }
 

@@ -401,46 +401,146 @@ function finalizeThumbnailsInstant(items, queryText = '') {
   });
 }
 
+const SEARCH_STOPWORDS = new Set([
+  'cua',
+  'va',
+  'la',
+  'cho',
+  've',
+  'trong',
+  'voi',
+  'nhung',
+  'cac',
+  'mot',
+  'den',
+  'tu',
+  'khi',
+  'the',
+  'and',
+  'for',
+  'of',
+  'in',
+  'to',
+  'on',
+  'a',
+  'an',
+  'is',
+]);
+
+function escapeRegexLiteral(text = '') {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function tokenMatchesText(hay = '', token = '', allowSubstringForShort = false) {
+  if (!token || !hay) return false;
+  if (!allowSubstringForShort && token.length <= 3) {
+    return token.length <= 2
+      ? new RegExp(`(?:^|[^a-z0-9])${escapeRegexLiteral(token)}(?:$|[^a-z0-9])`, 'i').test(hay)
+      : new RegExp(`(?:^|[^a-z0-9])${escapeRegexLiteral(token)}`, 'i').test(hay);
+  }
+  return hay.includes(token);
+}
+
+function tokenMatchesTitlePrefixOrWord(titleText = '', token = '') {
+  if (!token || !titleText) return false;
+  if (token.length <= 2) {
+    const exactWord = new RegExp(`(?:^|[^a-z0-9])${escapeRegexLiteral(token)}(?:$|[^a-z0-9])`, 'i');
+    const wordPrefix = new RegExp(`(?:^|[^a-z0-9])${escapeRegexLiteral(token)}`, 'i');
+    return exactWord.test(titleText) || wordPrefix.test(titleText);
+  }
+  if (token.length === 3) {
+    return new RegExp(`(?:^|[^a-z0-9])${escapeRegexLiteral(token)}`, 'i').test(titleText);
+  }
+  return titleText.includes(token);
+}
+
 function scoreItemRelevance(item, exactPhraseLower, exactPhraseFolded, tokensLower, tokensFolded) {
   const titleLower = (item.title || '').toLowerCase();
   const sumLower = (item.summary || '').toLowerCase();
-  const catLower = `${item.source || ''} ${item.category || ''}`.toLowerCase();
+  const srcLower = (item.source || '').toLowerCase();
+  const catLower = `${srcLower} ${(item.category || '').toLowerCase()}`;
   const titleFolded = stripVietnameseAccents(item.title || '');
   const sumFolded = stripVietnameseAccents(item.summary || '');
+  const srcFolded = stripVietnameseAccents(srcLower);
   const catFolded = stripVietnameseAccents(catLower);
+
+  const isSourceLookup =
+    srcFolded.includes(exactPhraseFolded) ||
+    exactPhraseFolded.includes(srcFolded) ||
+    (exactPhraseFolded.includes('stackoverflow') && srcFolded.includes('stack overflow'));
 
   let score = 0;
 
-  if (titleLower.startsWith(exactPhraseLower)) score += 160;
-  else if (titleFolded.startsWith(exactPhraseFolded)) score += 135;
-  else if (titleLower.includes(exactPhraseLower)) score += 120;
-  else if (titleFolded.includes(exactPhraseFolded)) score += 95;
-
-  if (catLower.includes(exactPhraseLower) || catFolded.includes(exactPhraseFolded)) {
-    score += 80;
+  if (titleLower.startsWith(exactPhraseLower)) score += 220;
+  else if (titleFolded.startsWith(exactPhraseFolded)) score += 190;
+  else if (
+    exactPhraseFolded.length >= 3 ? titleLower.includes(exactPhraseLower) : tokenMatchesTitlePrefixOrWord(titleLower, exactPhraseLower)
+  ) {
+    score += 155;
+  } else if (
+    exactPhraseFolded.length >= 3 ? titleFolded.includes(exactPhraseFolded) : tokenMatchesTitlePrefixOrWord(titleFolded, exactPhraseFolded)
+  ) {
+    score += 130;
   }
 
-  if (sumLower.includes(exactPhraseLower)) score += 55;
-  else if (sumFolded.includes(exactPhraseFolded)) score += 40;
+  if (isSourceLookup) {
+    score += 110;
+  } else if (
+    exactPhraseFolded.length >= 3 &&
+    (catLower.includes(exactPhraseLower) || catFolded.includes(exactPhraseFolded))
+  ) {
+    score += 65;
+  }
+
+  if (
+    exactPhraseFolded.length >= 3 &&
+    (sumLower.includes(exactPhraseLower) || sumFolded.includes(exactPhraseFolded))
+  ) {
+    score += 32;
+  }
+
+  const pairedTokens = tokensLower.map((tl, idx) => ({ tl, tf: tokensFolded[idx] || tl }));
+  const contentPairs = pairedTokens.filter((p) => !SEARCH_STOPWORDS.has(p.tf));
+  const activePairs = contentPairs.length > 0 ? contentPairs : pairedTokens;
 
   let matchedTokens = 0;
-  for (let i = 0; i < tokensLower.length; i++) {
-    const tl = tokensLower[i];
-    const tf = tokensFolded[i];
-    if (titleLower.includes(tl) || sumLower.includes(tl) || catLower.includes(tl)) {
+  let titleMatchedTokens = 0;
+
+  for (const { tl, tf } of activePairs) {
+    const inTitleExact = tokenMatchesTitlePrefixOrWord(titleLower, tl);
+    const inTitleFolded = !inTitleExact && tokenMatchesTitlePrefixOrWord(titleFolded, tf);
+    const inCat = tokenMatchesTitlePrefixOrWord(catLower, tl) || tokenMatchesTitlePrefixOrWord(catFolded, tf);
+    const inSum =
+      tf.length >= 3
+        ? tokenMatchesText(sumLower, tl, tf.length >= 4) || tokenMatchesText(sumFolded, tf, tf.length >= 4)
+        : new RegExp(`(?:^|[^a-z0-9])${escapeRegexLiteral(tf)}(?:$|[^a-z0-9])`, 'i').test(sumFolded);
+
+    if (inTitleExact || inTitleFolded) {
       matchedTokens += 1;
-      score += titleLower.includes(tl) ? 24 : 10;
-    } else if (titleFolded.includes(tf) || sumFolded.includes(tf) || catFolded.includes(tf)) {
+      titleMatchedTokens += 1;
+      score += inTitleExact ? 42 : 28;
+    } else if (inCat) {
       matchedTokens += 1;
-      score += titleFolded.includes(tf) ? 16 : 7;
+      score += 18;
+    } else if (inSum) {
+      matchedTokens += 1;
+      score += 8;
     }
   }
 
-  if (tokensLower.length > 0 && matchedTokens === 0) {
-    return -1;
-  }
-  if (tokensLower.length >= 2 && matchedTokens < Math.ceil(tokensLower.length * 0.5)) {
-    return -1;
+  if (!isSourceLookup) {
+    if (activePairs.length === 1) {
+      if (matchedTokens === 0) return -1;
+      if (activePairs[0].tf.length === 1 && titleMatchedTokens === 0 && !catFolded.startsWith(activePairs[0].tf)) {
+        return -1;
+      }
+    } else if (activePairs.length >= 2) {
+      const minRequired =
+        activePairs.length <= 3 ? activePairs.length : Math.ceil(activePairs.length * 0.75);
+      if (matchedTokens < minRequired) {
+        return -1;
+      }
+    }
   }
 
   if (
@@ -454,15 +554,15 @@ function scoreItemRelevance(item, exactPhraseLower, exactPhraseFolded, tokensLow
     item.source === 'ScienceDaily' ||
     item.source === 'freeCodeCamp'
   ) {
-    score += 18;
+    score += 14;
   }
   if (item.thumbnailUrl && !isGenericPlaceholderImage(item.thumbnailUrl)) {
-    score += 12;
+    score += 8;
   }
 
   const ageMs = Math.max(0, Date.now() - (item.publishedAtMs || 0));
-  if (ageMs < 24 * 3600 * 1000) score += 20;
-  else if (ageMs < 7 * 24 * 3600 * 1000) score += 10;
+  if (ageMs < 24 * 3600 * 1000) score += 16;
+  else if (ageMs < 7 * 24 * 3600 * 1000) score += 8;
 
   return score;
 }
@@ -753,7 +853,11 @@ export default async function handler(req, res) {
           source: 'Hacker News',
           category: `Tin Công nghệ (${h.points || 0} pts)`,
           title: h.title,
-          summary: `Thảo luận kỹ thuật liên quan tới "${rawQ}" trên Hacker News bởi @${h.author || 'developer'}.`,
+          summary: ensureCompleteSummary(
+            h.story_text || '',
+            h.title,
+            `Hacker News (@${h.author || 'developer'})`
+          ),
           url: h.url || `https://news.ycombinator.com/item?id=${h.objectID}`,
           thumbnailUrl: null,
           publishedLabel: formatRelativeVi(h.created_at),
@@ -772,7 +876,7 @@ export default async function handler(req, res) {
           source: 'OpenAlex Khoa Học',
           category: `${venue}${year}`,
           title: w.title,
-          summary: `Công trình nghiên cứu học thuật xuất bản${year} về "${rawQ}" (${w.cited_by_count || 0} trích dẫn).`,
+          summary: `Công trình nghiên cứu học thuật xuất bản${year} tại ${venue} (${w.cited_by_count || 0} trích dẫn).`,
           url: w.doi || w.primary_location?.landing_page_url || w.id || 'https://openalex.org',
           thumbnailUrl: null,
           publishedLabel: w.publication_date || `Năm ${w.publication_year || 2026}`,
@@ -793,7 +897,7 @@ export default async function handler(req, res) {
         tokensLower,
         tokensFolded
       );
-      if (rel < 0 && !exactPhraseFolded.includes('stackoverflow')) continue;
+      if (rel <= 0) continue;
       seenTitles.add(key);
       scored.push({ item, rel });
     }

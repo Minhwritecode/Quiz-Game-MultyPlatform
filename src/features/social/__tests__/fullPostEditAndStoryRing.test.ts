@@ -3,6 +3,8 @@ jest.mock('@/composition/platform', () => ({
 }));
 
 import { useSocialStore } from '../state/useSocialStore';
+import { matchesVietnameseSearch } from '../domain/rankingAndPermissions';
+import { formatStoryElapsedVi } from '@/features/community/domain/models';
 import { useCommunityStore } from '@/features/community/state/useCommunityStore';
 
 describe('Full Post Editing & Story Video Cloud Persistence', () => {
@@ -134,5 +136,20 @@ describe('Full Post Editing & Story Video Cloud Persistence', () => {
       'https://rqfolapnysclnmolrsva.supabase.co/storage/v1/object/public/papyrus-media/stories/clip.mp4'
     );
     expect(merged?.durationSec).toBe(28);
+  });
+
+  it('formats elapsed story upload time concisely instead of seconds', () => {
+    const now = Date.parse('2026-12-10T12:00:00Z');
+    expect(formatStoryElapsedVi(now - 20_000, now)).toBe('Vừa xong');
+    expect(formatStoryElapsedVi(now - 5 * 60_000, now)).toBe('5 phút trước');
+    expect(formatStoryElapsedVi(now - 3 * 3600_000, now)).toBe('3 giờ trước');
+    expect(formatStoryElapsedVi(now - 48 * 3600_000, now)).toBe('2 ngày trước');
+  });
+
+  it('prevents short search keywords from matching unrelated substrings mid-word', () => {
+    expect(matchesVietnameseSearch('Trợ lý AI cho sinh viên', 'ai')).toBe(true);
+    expect(matchesVietnameseSearch('Tài liệu bài học lịch sử', 'ai')).toBe(false);
+    expect(matchesVietnameseSearch('Xe bay eVTOL thế hệ mới', 'xe bay')).toBe(true);
+    expect(matchesVietnameseSearch('Kỹ thuật Phần mềm & Hệ Điều Hành', 'he dieu hanh')).toBe(true);
   });
 });

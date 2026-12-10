@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import { Image, Platform, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { AppIcon } from '@/shared/AppIcon';
-import type { ScholarStory } from '../domain/models';
+import { formatStoryElapsedVi, type ScholarStory } from '../domain/models';
 import { usePalette } from '@/shared/ui';
 import { StoryAvatarRing } from './StoryAvatarRing';
 
@@ -91,6 +91,7 @@ export const StoryCard916 = memo(function StoryCard916({
   const thumb = story.thumbnailUri || story.imageUri || null;
   const isVideo = story.mediaType === 'video' || Boolean(story.videoUri);
   const label = customLabel || story.authorName || 'Thành viên Papyrus';
+  const elapsedLabel = formatStoryElapsedVi(story.createdAt);
   const initial = (label.trim()[0] || 'S').toUpperCase();
   const segmentBars = Math.min(Math.max(1, totalCount), 6);
   const safeGrad: [string, string] =
@@ -113,8 +114,8 @@ export const StoryCard916 = memo(function StoryCard916({
         },
         !thumb && Platform.OS === 'web'
           ? ({
-              backgroundImage: `linear-gradient(160deg, ${safeGrad[0]} 0%, ${safeGrad[1]} 100%)`,
-            } as unknown as ViewStyle)
+            backgroundImage: `linear-gradient(160deg, ${safeGrad[0]} 0%, ${safeGrad[1]} 100%)`,
+          } as unknown as ViewStyle)
           : undefined,
       ]}
     >
@@ -134,9 +135,9 @@ export const StoryCard916 = memo(function StoryCard916({
           styles.scrimOverlay,
           Platform.OS === 'web'
             ? ({
-                backgroundImage:
-                  'linear-gradient(180deg, rgba(2,6,23,0.44) 0%, rgba(2,6,23,0.04) 40%, rgba(2,6,23,0.82) 100%)',
-              } as unknown as ViewStyle)
+              backgroundImage:
+                'linear-gradient(180deg, rgba(2,6,23,0.44) 0%, rgba(2,6,23,0.04) 40%, rgba(2,6,23,0.82) 100%)',
+            } as unknown as ViewStyle)
             : { backgroundColor: 'rgba(2, 6, 23, 0.24)' },
         ]}
       />
@@ -181,17 +182,17 @@ export const StoryCard916 = memo(function StoryCard916({
             <View style={styles.videoBadge}>
               <AppIcon name="albums-outline" size={10} color="#FFFFFF" />
               <Text style={{ color: '#FFFFFF', fontSize: 9.5, fontWeight: '800' }}>
-                {totalCount} tin
+                {totalCount} tin · {elapsedLabel}
               </Text>
             </View>
-          ) : isVideo ? (
+          ) : (
             <View style={styles.videoBadge}>
-              <AppIcon name="play" size={10} color="#FFFFFF" />
+              {isVideo ? <AppIcon name="play" size={10} color="#FFFFFF" /> : null}
               <Text style={{ color: '#FFFFFF', fontSize: 9.5, fontWeight: '800' }}>
-                {story.durationSec ? `${story.durationSec}s` : 'Video'}
+                {elapsedLabel}
               </Text>
             </View>
-          ) : null}
+          )}
         </View>
       </View>
 

@@ -30,15 +30,32 @@ export function removeVietnameseTones(input: string): string {
 export function matchesVietnameseSearch(haystack: string, query: string): boolean {
   const cleanQ = query.trim().toLowerCase();
   if (!cleanQ) return true;
-  if (haystack.toLowerCase().includes(cleanQ)) return true;
 
   const normHay = removeVietnameseTones(haystack);
   const normQ = removeVietnameseTones(cleanQ);
+  if (!normQ) return true;
+
+  const tokens = normQ.split(/\s+/).filter((t) => t.length >= 1);
+  if (tokens.length === 1 && normQ.length <= 3) {
+    const words = normHay.split(/[^a-z0-9]+/).filter(Boolean);
+    if (normQ.length <= 2) {
+      return words.some((w) => w === normQ || (normQ.length === 2 && w.startsWith(normQ)));
+    }
+    return words.some((w) => w.startsWith(normQ));
+  }
+
+  if (haystack.toLowerCase().includes(cleanQ)) return true;
   if (normHay.includes(normQ)) return true;
 
-  const tokens = normQ.split(/\s+/).filter((t) => t.length >= 2);
-  if (tokens.length === 0) return false;
-  return tokens.every((tok) => normHay.includes(tok));
+  const sigTokens = tokens.filter((t) => t.length >= 2);
+  if (sigTokens.length === 0) return false;
+  return sigTokens.every((tok) => {
+    if (tok.length <= 2) {
+      const words = normHay.split(/[^a-z0-9]+/).filter(Boolean);
+      return words.some((w) => w === tok || w.startsWith(tok));
+    }
+    return normHay.includes(tok);
+  });
 }
 
 export function areUsersBlocked(u1: string, u2: string, graph: SocialGraphSnapshot): boolean {

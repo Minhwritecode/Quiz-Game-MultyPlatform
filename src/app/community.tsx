@@ -417,12 +417,9 @@ export default function CommunityScreen() {
 
   useEffect(() => {
     const clean = docSearchQuery.trim();
-    if (clean.length < 1) {
-      return;
-    }
     const t = setTimeout(() => {
       void executeLiveSearch(clean);
-    }, 90);
+    }, clean.length < 1 ? 0 : 70);
     return () => clearTimeout(t);
   }, [docSearchQuery, executeLiveSearch]);
 
@@ -491,20 +488,6 @@ export default function CommunityScreen() {
       .slice(0, 8);
   }, [socialPosts]);
 
-  const matchedSocialPosts = useMemo(() => {
-    const q = docSearchQuery.trim();
-    if (q.length < 1) return [];
-    return socialPosts
-      .filter((p) => canViewerAccessPost(p, viewerId, graph))
-      .filter((p) =>
-        matchesVietnameseSearch(
-          `${p.threadParts.join(' ')} ${p.longFormBody ?? ''} ${p.hashtags.join(' ')} ${p.topics.join(' ')} ${p.authorName}`,
-          q
-        )
-      )
-      .slice(0, 8);
-  }, [docSearchQuery, graph, socialPosts, viewerId]);
-
   const matchedQuestionSets = useMemo(() => {
     const q = docSearchQuery.trim();
     if (q.length < 1) return [];
@@ -553,33 +536,29 @@ export default function CommunityScreen() {
       const base = dailyFeed.filter(matchesGroup);
       return base.length > 0 ? base : dailyFeed;
     }
-    const localMatches = [...knownArticlesPool, ...dailyFeed].filter(
-      (art) =>
-        matchesGroup(art) &&
-        matchesVietnameseSearch(`${art.title} ${art.source} ${art.category} ${art.summary}`, q)
-    );
-    const mergedMap = new Map<string, DailyKnowledgeArticle>();
-    for (const item of liveWikiResults) {
-      if (
-        matchesGroup(item) &&
-        (matchesVietnameseSearch(
-          `${item.title} ${item.source} ${item.category} ${item.summary}`,
-          q
-        ) ||
-          liveWikiResults.length <= 8)
-      ) {
-        mergedMap.set(item.id, item);
+    const scoreArticle = (art: DailyKnowledgeArticle) => {
+      const titleHit = matchesVietnameseSearch(art.title, q);
+      const sourceCatHit = matchesVietnameseSearch(`${art.source} ${art.category}`, q);
+      const summaryHit = matchesVietnameseSearch(art.summary, q);
+      if (!titleHit && !sourceCatHit && !summaryHit) return -1;
+      return (titleHit ? 100 : 0) + (sourceCatHit ? 40 : 0) + (summaryHit ? 10 : 0);
+    };
+
+    const candidates = [...liveWikiResults, ...knownArticlesPool, ...dailyFeed];
+    const mergedMap = new Map<string, { item: DailyKnowledgeArticle; score: number }>();
+    for (const item of candidates) {
+      if (!matchesGroup(item)) continue;
+      const sc = scoreArticle(item);
+      if (sc < 0) continue;
+      const prev = mergedMap.get(item.id);
+      if (!prev || sc > prev.score) {
+        mergedMap.set(item.id, { item, score: sc });
       }
     }
-    for (const item of localMatches) {
-      if (!mergedMap.has(item.id)) {
-        mergedMap.set(item.id, item);
-      }
-    }
-    if (mergedMap.size === 0 && liveWikiResults.length > 0) {
-      return liveWikiResults.filter(matchesGroup);
-    }
-    return Array.from(mergedMap.values()).slice(0, 24);
+    return Array.from(mergedMap.values())
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 24)
+      .map((entry) => entry.item);
   }, [dailyFeed, docSearchQuery, knownArticlesPool, liveWikiResults, sourceGroupFilter]);
 
   const selectedCommunity = useMemo(
@@ -2086,16 +2065,6 @@ export default function CommunityScreen() {
                       </View>
                     ) : null}
                   </Card>
-
-                  {/* Matched Threads Posts */}
-                  {matchedSocialPosts.length > 0 ? (
-                    <View style={{ gap: 8 }}>
-                      <Text style={[typography.title, { color: palette.ink }]}>
-                        Bài viết trong cộng đồng ({matchedSocialPosts.length})
-                      </Text>
-                      {matchedSocialPosts.map((p) => renderPostCard(p))}
-                    </View>
-                  ) : null}
 
                   {/* Matched Question Sets */}
                   {matchedQuestionSets.length > 0 ? (

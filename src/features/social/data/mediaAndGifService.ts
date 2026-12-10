@@ -41,10 +41,10 @@ export const EMOJI_PICKER_CATEGORIES: Array<{
   label: string;
   emojis: string[];
 }> = [
-  { id: 'popular', label: 'Phổ biến', emojis: ['❤️', '🔥', '😂', '👏', '💡', '🎉', '👍', '🙌', '✨', '🥰', '😮', '😢'] },
-  { id: 'study', label: 'Học thuật & Code', emojis: ['📚', '💻', '🧠', '🔬', '📐', '🧬', '🏛️', '🚀', '⚡', '🎯', '📝', '🏆'] },
-  { id: 'faces', label: 'Biểu cảm', emojis: ['😊', '😎', '🤓', '🤔', '🥳', '🤩', '😅', '😭', '😤', '🫡', '🤝', '🙏'] },
-];
+    { id: 'popular', label: 'Phổ biến', emojis: ['❤️', '🔥', '😂', '👏', '💡', '🎉', '👍', '🙌', '✨', '🥰', '😮', '😢'] },
+    { id: 'study', label: 'Học thuật & Code', emojis: ['📚', '💻', '🧠', '🔬', '📐', '🧬', '🏛️', '🚀', '⚡', '🎯', '📝', '🏆'] },
+    { id: 'faces', label: 'Biểu cảm', emojis: ['😊', '😎', '🤓', '🤔', '🥳', '🤩', '😅', '😭', '😤', '🫡', '🤝', '🙏'] },
+  ];
 
 const DEFAULT_GIPHY_WEB_SDK_KEY = 'Mh4EFv3xXfqWSMPOp1Jb8C9N9RCCM3yE';
 
@@ -93,9 +93,9 @@ export async function searchGifsAndStickers(params: {
             shortcode: `:${item.slug || item.id}:`,
             uri: String(
               item.images?.fixed_height?.url ||
-                item.images?.fixed_width?.url ||
-                item.images?.original?.url ||
-                ''
+              item.images?.fixed_width?.url ||
+              item.images?.original?.url ||
+              ''
             ),
             attribution: 'Powered by GIPHY',
           }))
@@ -129,8 +129,9 @@ export async function searchGifsAndStickers(params: {
 /**
  * Compress & normalize image to crisp WebP/JPEG data URL on Web so multi-image carousels stay fast.
  */
-async function compressWebImageFile(file: File, maxEdge = 1280, quality = 0.84): Promise<{
+async function compressWebImageFile(file: File, maxEdge = 1280, quality = 0.82): Promise<{
   uri: string;
+  blob: Blob | null;
   width: number;
   height: number;
 }> {
@@ -148,13 +149,21 @@ async function compressWebImageFile(file: File, maxEdge = 1280, quality = 0.84):
         const ctx = canvas.getContext('2d');
         if (!ctx) {
           URL.revokeObjectURL(objUrl);
-          resolve({ uri: objUrl, width: w, height: h });
+          resolve({ uri: objUrl, blob: null, width: w, height: h });
           return;
         }
         ctx.drawImage(img, 0, 0, w, h);
         const dataUrl = canvas.toDataURL('image/jpeg', quality);
         URL.revokeObjectURL(objUrl);
-        resolve({ uri: dataUrl, width: w, height: h });
+        if (typeof canvas.toBlob === 'function') {
+          canvas.toBlob(
+            (blob) => resolve({ uri: dataUrl, blob, width: w, height: h }),
+            'image/jpeg',
+            quality
+          );
+        } else {
+          resolve({ uri: dataUrl, blob: null, width: w, height: h });
+        }
       } catch (err) {
         URL.revokeObjectURL(objUrl);
         reject(err);
@@ -169,7 +178,7 @@ async function compressWebImageFile(file: File, maxEdge = 1280, quality = 0.84):
 }
 
 /**
- * Pick multiple images for swipeable Threads/Facebook Carousel with live progress callback.
+ * Pick multiple images for swipeable Threads/Facebook Carousel with parallel compression + upload.
  */
 export async function pickMultipleMediaImages(
   maxCount = 6,
@@ -187,15 +196,18 @@ export async function pickMultipleMediaImages(
           resolve([]);
           return;
         }
-        const items: SocialMediaItem[] = [];
-        for (let i = 0; i < files.length; i++) {
-          const f = files[i]!;
-          onProgress?.(Math.round(((i + 0.5) / files.length) * 100));
-          const compressed = await compressWebImageFile(f).catch(() => null);
-          if (compressed) {
-            const cloudImg = await uploadDataUrlToSupabaseStorage(compressed.uri, 'posts', 'jpg');
+        let completed = 0;
+        const items = await Promise.all(
+          files.map(async (f, i): Promise<SocialMediaItem | null> => {
+            const compressed = await compressWebImageFile(f).catch(() => null);
+            completed += 1;
+            onProgress?.(Math.min(95, Math.round((completed / files.length) * 90)));
+            if (!compressed) return null;
+            const cloudImg = compressed.blob
+              ? await uploadMediaBlobToSupabaseStorage(compressed.blob, 'posts', 'jpg', 'image/jpeg')
+              : await uploadDataUrlToSupabaseStorage(compressed.uri, 'posts', 'jpg');
             const finalImg = cloudImg || compressed.uri;
-            items.push({
+            return {
               id: `img-${Date.now()}-${i}`,
               kind: 'image',
               uri: finalImg,
@@ -203,11 +215,11 @@ export async function pickMultipleMediaImages(
               width: compressed.width,
               height: compressed.height,
               altText: f.name.replace(/\.[^.]+$/, ''),
-            });
-          }
-        }
+            };
+          })
+        );
         onProgress?.(100);
-        resolve(items);
+        resolve(items.filter((x): x is SocialMediaItem => x !== null));
       };
       input.click();
     });
@@ -279,10 +291,10 @@ export async function captureVideoFrameAtTime(
           cropAspect === '9:16'
             ? 9 / 16
             : cropAspect === '1:1'
-            ? 1
-            : cropAspect === '4:5'
-            ? 4 / 5
-            : 16 / 9;
+              ? 1
+              : cropAspect === '4:5'
+                ? 4 / 5
+                : 16 / 9;
         const srcRatio = vw / vh;
         let sx = 0;
         let sy = 0;

@@ -812,6 +812,16 @@ export default function UserProfileScreen() {
         onClose={() => setViewingStoryGroup(null)}
         onMarkViewed={(sid) => markStoryViewed(sid, viewerId)}
         onReact={(sid, emo) => reactToStory(sid, emo, viewerId)}
+        onDirectMessage={(author) => {
+          router.push({
+            pathname: '/messages',
+            params: {
+              peerId: author.id,
+              peerName: author.name,
+              ...(author.replyText ? { initialText: author.replyText } : {}),
+            },
+          });
+        }}
       />
 
       <AdvancedThreadComposerModal

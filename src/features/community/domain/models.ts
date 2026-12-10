@@ -26,6 +26,22 @@ export interface ScholarStory {
 export const STORY_TTL_MS = 24 * 60 * 60 * 1000;
 
 /**
+ * Formats how much time has elapsed since a story was uploaded (`Vừa xong`, `5 phút trước`, ...).
+ */
+export function formatStoryElapsedVi(createdAt: string | number, nowMs = Date.now()): string {
+  const ts = typeof createdAt === 'number' ? createdAt : Date.parse(createdAt);
+  if (!Number.isFinite(ts)) return 'Vừa xong';
+  const diffSec = Math.max(0, Math.floor((nowMs - ts) / 1000));
+  if (diffSec < 60) return 'Vừa xong';
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `${mins} phút trước`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours} giờ trước`;
+  const days = Math.floor(hours / 24);
+  return `${days} ngày trước`;
+}
+
+/**
  * Strict 24-hour story status check: returns true ONLY if story is < 24h old.
  */
 export function isStoryActive24h(story: ScholarStory, nowMs = Date.now()): boolean {
@@ -170,23 +186,23 @@ export interface GroupChatMessage {
 export interface DailyKnowledgeArticle {
   id: string;
   source:
-    | 'VNExpress'
-    | 'VTV News'
-    | 'VietNamNet'
-    | 'Tuổi Trẻ'
-    | 'Dân Trí'
-    | 'Thanh Niên'
-    | 'Google News'
-    | 'Stack Overflow'
-    | 'freeCodeCamp'
-    | 'ScienceDaily'
-    | 'arXiv Research'
-    | 'Wikipedia VI'
-    | 'Wikipedia EN'
-    | 'Dev.to Tech'
-    | 'Hacker News'
-    | 'OpenAlex Khoa Học'
-    | 'Papyrus Học Thuật';
+  | 'VNExpress'
+  | 'VTV News'
+  | 'VietNamNet'
+  | 'Tuổi Trẻ'
+  | 'Dân Trí'
+  | 'Thanh Niên'
+  | 'Google News'
+  | 'Stack Overflow'
+  | 'freeCodeCamp'
+  | 'ScienceDaily'
+  | 'arXiv Research'
+  | 'Wikipedia VI'
+  | 'Wikipedia EN'
+  | 'Dev.to Tech'
+  | 'Hacker News'
+  | 'OpenAlex Khoa Học'
+  | 'Papyrus Học Thuật';
   category: string;
   title: string;
   summary: string;

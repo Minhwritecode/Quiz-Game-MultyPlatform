@@ -1,6 +1,6 @@
 import { errorMessage } from '@/core/domain/failure';
 import { AppIcon } from '@/shared/AppIcon';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { createElement, useEffect, useMemo, useState } from 'react';
 import {
   Image,
   Modal,
@@ -42,7 +42,11 @@ import {
 } from '@/features/community/presentation/StoryModalViewer';
 import { StoryAvatarRing } from '@/features/community/presentation/StoryAvatarRing';
 import { FriendsDiscoveryHub } from '@/features/community/presentation/FriendsDiscoveryHub';
-import { isStoryActive24h, type ScholarStory } from '@/features/community/domain/models';
+import {
+  formatStoryElapsedVi,
+  isStoryActive24h,
+  type ScholarStory,
+} from '@/features/community/domain/models';
 import { useSocialStore } from '@/features/social/state/useSocialStore';
 import type { AdminManagedDocument, SocialPostItem } from '@/features/social/domain/models';
 import { projectSafePostForViewer } from '@/features/social/domain/rankingAndPermissions';
@@ -58,6 +62,8 @@ import {
   syncUserProgressToCloud,
 } from '@/composition/preferences';
 import {
+  compressAvatarImageFileWeb,
+  compressCoverImageFileWeb,
   pickAvatarImageDataUrl,
   pickCoverImageDataUrl,
 } from '@/composition/platform';
@@ -228,7 +234,7 @@ export default function ProfileScreen() {
   const [showOnlineStatus, setShowOnlineStatus] = useState(true);
 
   const [coverPresetId, setCoverPresetId] = useState('royal');
-  const [customCoverUrl, setCustomCoverUrl] = useState<string | null>(null);
+  const [customCoverUrl, setCustomCoverUrl] = useState<string | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [coverBusy, setCoverBusy] = useState(false);
@@ -247,7 +253,6 @@ export default function ProfileScreen() {
   const [message, setMessage] = useState('');
   const [storyNowMs, setStoryNowMs] = useState(() => Date.now());
 
-  const userEditedCoverRef = useRef(false);
   const currentUserId = user?.id ?? null;
 
   useEffect(() => {
@@ -256,7 +261,6 @@ export default function ProfileScreen() {
   }, []);
 
   useEffect(() => {
-    userEditedCoverRef.current = false;
     let active = true;
 
     if (user?.id) {
@@ -292,8 +296,10 @@ export default function ProfileScreen() {
           setIsPrivateAccount(Boolean(parsed.isPrivateAccount));
           setShowOnlineStatus(parsed.showOnlineStatus !== false);
           if (parsed.coverPresetId) setCoverPresetId(parsed.coverPresetId);
-          if (!userEditedCoverRef.current && parsed.customCoverUrl !== undefined) {
-            setCustomCoverUrl(parsed.customCoverUrl ?? null);
+          if (parsed.customCoverUrl !== undefined) {
+            setCustomCoverUrl((prev) =>
+              prev === undefined ? (parsed.customCoverUrl ?? null) : prev
+            );
           }
         } catch {
           // Ignore malformed JSON
@@ -306,8 +312,9 @@ export default function ProfileScreen() {
       void syncCloudGifts(currentUserId);
       void fetchCloudProfileSnapshot().then((snap) => {
         if (!active || !snap) return;
-        if (snap.coverUrl && !userEditedCoverRef.current) {
-          setCustomCoverUrl(snap.coverUrl);
+        if (snap.coverUrl) {
+          const nextSnapCover = snap.coverUrl;
+          setCustomCoverUrl((prev) => (prev === undefined ? nextSnapCover : prev));
         }
         if (snap.bio) setBio((prev) => prev || snap.bio || '');
         if (snap.university) setUniversity((prev) => prev || snap.university || '');
@@ -490,7 +497,6 @@ export default function ProfileScreen() {
     nextPresetId = coverPresetId
   ) => {
     if (isGuest) return;
-    userEditedCoverRef.current = true;
     setCustomCoverUrl(nextCoverUrl);
     setCoverPresetId(nextPresetId);
     propagateIdentityUpdate(viewerId, { coverUrl: nextCoverUrl });
@@ -515,6 +521,33 @@ export default function ProfileScreen() {
     }
   };
 
+  const applyInstantCoverPreview = (previewUrl: string) => {
+    setCustomCoverUrl(previewUrl);
+    propagateIdentityUpdate(viewerId, { coverUrl: previewUrl });
+    setCoverModalOpen(false);
+    setMessage('Đang lưu ảnh bìa lên máy chủ…');
+  };
+
+  async function processCoverFileWeb(file: File | undefined | null) {
+    if (!file) return;
+    if (isGuest) {
+      router.push('/auth');
+      return;
+    }
+    if (coverBusy) return;
+    setCoverBusy(true);
+    try {
+      const finalUrl = await compressCoverImageFileWeb(file, applyInstantCoverPreview);
+      await persistCoverSelection(finalUrl);
+      setCoverModalOpen(false);
+      setMessage('Đã cập nhật ảnh bìa trang cá nhân.');
+    } catch (error) {
+      setMessage(errorMessage(error, 'Không thể đổi ảnh bìa lúc này.'));
+    } finally {
+      setCoverBusy(false);
+    }
+  }
+
   async function handlePickCoverPhoto() {
     if (isGuest) {
       router.push('/auth');
@@ -523,7 +556,7 @@ export default function ProfileScreen() {
     if (coverBusy) return;
     setCoverBusy(true);
     try {
-      const dataUrl = await pickCoverImageDataUrl();
+      const dataUrl = await pickCoverImageDataUrl(applyInstantCoverPreview);
       if (!dataUrl) return;
       await persistCoverSelection(dataUrl);
       setCoverModalOpen(false);
@@ -535,11 +568,46 @@ export default function ProfileScreen() {
     }
   }
 
+  async function processAvatarFileWeb(file: File | undefined | null) {
+    if (!file || !user || avatarBusy) return;
+    setAvatarBusy(true);
+    try {
+      const finalUrl = await compressAvatarImageFileWeb(file, (previewUrl) => {
+        useAuthStore.getState().setUser({ ...user, avatarUrl: previewUrl });
+        propagateIdentityUpdate(user.id, {
+          displayName: user.displayName,
+          avatarUrl: previewUrl,
+        });
+        setAvatarModalOpen(false);
+        setMessage('Đang lưu ảnh đại diện…');
+      });
+      const updated = await dependencies.updateUserAvatar(finalUrl);
+      useAuthStore.getState().setUser(updated);
+      propagateIdentityUpdate(user.id, {
+        displayName: updated.displayName,
+        avatarUrl: updated.avatarUrl ?? finalUrl,
+      });
+      setAvatarModalOpen(false);
+      setMessage('Đã cập nhật ảnh đại diện trên toàn hệ thống.');
+    } catch (error) {
+      setMessage(errorMessage(error, 'Không thể tải ảnh đại diện.'));
+    } finally {
+      setAvatarBusy(false);
+    }
+  }
+
   async function handlePickPhotoAvatar() {
     if (!user || avatarBusy) return;
     setAvatarBusy(true);
     try {
-      const dataUrl = await pickAvatarImageDataUrl();
+      const dataUrl = await pickAvatarImageDataUrl((previewUrl) => {
+        useAuthStore.getState().setUser({ ...user, avatarUrl: previewUrl });
+        propagateIdentityUpdate(user.id, {
+          displayName: user.displayName,
+          avatarUrl: previewUrl,
+        });
+        setAvatarModalOpen(false);
+      });
       if (!dataUrl) return;
       const updated = await dependencies.updateUserAvatar(dataUrl);
       useAuthStore.getState().setUser(updated);
@@ -599,7 +667,7 @@ export default function ProfileScreen() {
           isPrivateAccount,
           showOnlineStatus,
           coverPresetId,
-          customCoverUrl,
+          customCoverUrl: customCoverUrl ?? mySocialProfile?.coverUrl ?? null,
         })
       );
       let finalDisplayName = viewerName;
@@ -613,7 +681,7 @@ export default function ProfileScreen() {
           bio: bio.trim(),
           university: university.trim(),
           major: major.trim(),
-          coverUrl: customCoverUrl,
+          coverUrl: customCoverUrl ?? mySocialProfile?.coverUrl ?? null,
         });
       }
       propagateIdentityUpdate(viewerId, {
@@ -626,7 +694,7 @@ export default function ProfileScreen() {
           .split(',')
           .map((t) => t.trim())
           .filter(Boolean),
-        coverUrl: customCoverUrl,
+        coverUrl: customCoverUrl ?? mySocialProfile?.coverUrl ?? null,
         privacy: {
           ...(mySocialProfile?.privacy ?? {
             isPrivateAccount: false,
@@ -700,7 +768,8 @@ export default function ProfileScreen() {
 
   const activeCoverPreset =
     COVER_PRESETS.find((c) => c.id === coverPresetId) ?? COVER_PRESETS[0]!;
-  const effectiveCoverUrl = customCoverUrl ?? mySocialProfile?.coverUrl ?? null;
+  const effectiveCoverUrl =
+    customCoverUrl === undefined ? (mySocialProfile?.coverUrl ?? null) : customCoverUrl;
   const winRate = gamesPlayed > 0 ? `${Math.round((wins / gamesPlayed) * 100)}%` : '—';
   const allSets = questionSets.length > 0 ? questionSets : seedQuestionSets;
 
@@ -739,11 +808,13 @@ export default function ProfileScreen() {
                 ]}
               >
                 {effectiveCoverUrl ? (
-                  <Image
-                    source={{ uri: effectiveCoverUrl }}
-                    style={StyleSheet.absoluteFill}
-                    resizeMode="cover"
-                  />
+                  <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+                    <Image
+                      source={{ uri: effectiveCoverUrl }}
+                      style={StyleSheet.absoluteFill}
+                      resizeMode="cover"
+                    />
+                  </View>
                 ) : null}
 
                 {!isGuest ? (
@@ -766,19 +837,43 @@ export default function ProfileScreen() {
                         ]}
                       />
                     ))}
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Đổi ảnh bìa"
-                      disabled={coverBusy}
-                      hitSlop={8}
-                      onPress={() => setCoverModalOpen(true)}
-                      style={styles.changeCoverBtn}
-                    >
-                      <AppIcon name="camera" size={14} color="#FFFFFF" />
-                      <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '800' }}>
-                        {coverBusy ? 'Đang tải…' : 'Đổi ảnh bìa'}
-                      </Text>
-                    </Pressable>
+                    <View style={{ position: 'relative', overflow: 'hidden' }}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Đổi ảnh bìa"
+                        disabled={coverBusy}
+                        hitSlop={8}
+                        onPress={Platform.OS === 'web' ? undefined : () => void handlePickCoverPhoto()}
+                        style={styles.changeCoverBtn}
+                      >
+                        <AppIcon name="camera" size={14} color="#FFFFFF" />
+                        <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '800' }}>
+                          {coverBusy ? 'Đang tải…' : 'Đổi ảnh bìa'}
+                        </Text>
+                      </Pressable>
+                      {Platform.OS === 'web' && !coverBusy
+                        ? createElement('input', {
+                            type: 'file',
+                            accept: 'image/*',
+                            'aria-label': 'Đổi ảnh bìa',
+                            onChange: (e: { target: HTMLInputElement }) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = '';
+                              void processCoverFileWeb(file);
+                            },
+                            style: {
+                              position: 'absolute',
+                              top: 0,
+                              left: 0,
+                              width: '100%',
+                              height: '100%',
+                              opacity: 0,
+                              cursor: 'pointer',
+                              zIndex: 25,
+                            },
+                          })
+                        : null}
+                    </View>
                   </View>
                 ) : null}
               </View>
@@ -1800,7 +1895,7 @@ export default function ProfileScreen() {
                               (st.mediaType === 'video' ? 'Tin video' : 'Tin hình ảnh')}
                           </Text>
                           <Text style={{ fontSize: 11, color: palette.inkMuted }}>
-                            {new Date(st.createdAt).toLocaleString('vi-VN')} ·{' '}
+                            {formatStoryElapsedVi(st.createdAt, storyNowMs)} ·{' '}
                             {
                               (Array.isArray(st.viewedByIds) ? st.viewedByIds : []).filter(
                                 (uid) => uid && uid !== st.authorId && uid !== 'guest'
@@ -1916,15 +2011,39 @@ export default function ProfileScreen() {
 
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
               {!isGuest ? (
-                <Button
-                  variant="secondary"
-                  icon="image-outline"
-                  disabled={coverBusy}
-                  onPress={() => void handlePickCoverPhoto()}
-                  fullWidth
-                >
-                  {coverBusy ? 'Đang tải ảnh bìa…' : 'Chọn ảnh bìa mới từ thiết bị'}
-                </Button>
+                <View style={{ position: 'relative', overflow: 'hidden' }}>
+                  <Button
+                    variant="secondary"
+                    icon="image-outline"
+                    disabled={coverBusy}
+                    onPress={Platform.OS === 'web' ? undefined : () => void handlePickCoverPhoto()}
+                    fullWidth
+                  >
+                    {coverBusy ? 'Đang tải ảnh bìa…' : 'Chọn ảnh bìa mới từ thiết bị'}
+                  </Button>
+                  {Platform.OS === 'web' && !coverBusy
+                    ? createElement('input', {
+                        type: 'file',
+                        accept: 'image/*',
+                        'aria-label': 'Chọn ảnh bìa mới từ thiết bị',
+                        onChange: (e: { target: HTMLInputElement }) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          void processCoverFileWeb(file);
+                        },
+                        style: {
+                          position: 'absolute',
+                          top: 0,
+                          left: 0,
+                          width: '100%',
+                          height: '100%',
+                          opacity: 0,
+                          cursor: 'pointer',
+                          zIndex: 20,
+                        },
+                      })
+                    : null}
+                </View>
               ) : null}
               {user ? (
                 <TextInput
@@ -2096,14 +2215,38 @@ export default function ProfileScreen() {
                   </Button>
                 </View>
               ) : null}
-              <Button
-                icon="image-outline"
-                disabled={avatarBusy}
-                onPress={() => void handlePickPhotoAvatar()}
-                fullWidth
-              >
-                {avatarBusy ? 'Đang tải ảnh…' : 'Chọn ảnh từ thiết bị'}
-              </Button>
+              <View style={{ position: 'relative', overflow: 'hidden' }}>
+                <Button
+                  icon="image-outline"
+                  disabled={avatarBusy}
+                  onPress={Platform.OS === 'web' ? undefined : () => void handlePickPhotoAvatar()}
+                  fullWidth
+                >
+                  {avatarBusy ? 'Đang tải ảnh…' : 'Chọn ảnh từ thiết bị'}
+                </Button>
+                {Platform.OS === 'web' && !avatarBusy
+                  ? createElement('input', {
+                      type: 'file',
+                      accept: 'image/*',
+                      'aria-label': 'Chọn ảnh đại diện từ thiết bị',
+                      onChange: (e: { target: HTMLInputElement }) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        void processAvatarFileWeb(file);
+                      },
+                      style: {
+                        position: 'absolute',
+                        top: 0,
+                        left: 0,
+                        width: '100%',
+                        height: '100%',
+                        opacity: 0,
+                        cursor: 'pointer',
+                        zIndex: 20,
+                      },
+                    })
+                  : null}
+              </View>
               <View style={styles.presetGrid}>
                 {AVATAR_PRESETS.map((preset) => (
                   <Pressable
@@ -2168,14 +2311,38 @@ export default function ProfileScreen() {
                 </Pressable>
               </View>
 
-              <Button
-                icon="image-outline"
-                disabled={coverBusy}
-                onPress={() => void handlePickCoverPhoto()}
-                fullWidth
-              >
-                {coverBusy ? 'Đang tải ảnh bìa…' : 'Chọn ảnh bìa từ thiết bị'}
-              </Button>
+              <View style={{ position: 'relative', overflow: 'hidden' }}>
+                <Button
+                  icon="image-outline"
+                  disabled={coverBusy}
+                  onPress={Platform.OS === 'web' ? undefined : () => void handlePickCoverPhoto()}
+                  fullWidth
+                >
+                  {coverBusy ? 'Đang tải ảnh bìa…' : 'Chọn ảnh bìa từ thiết bị'}
+                </Button>
+                {Platform.OS === 'web' && !coverBusy
+                  ? createElement('input', {
+                      type: 'file',
+                      accept: 'image/*',
+                      'aria-label': 'Chọn ảnh bìa từ thiết bị',
+                      onChange: (e: { target: HTMLInputElement }) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        void processCoverFileWeb(file);
+                      },
+                      style: {
+                        position: 'absolute',
+                        top: 0,
+                        left: 0,
+                        width: '100%',
+                        height: '100%',
+                        opacity: 0,
+                        cursor: 'pointer',
+                        zIndex: 20,
+                      },
+                    })
+                  : null}
+              </View>
 
               <Text style={{ fontSize: 12, fontWeight: '700', color: palette.inkMuted, marginTop: 4 }}>
                 Hoặc chọn màu nền chuyển sắc:
@@ -2381,6 +2548,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: radii.pill,
+    zIndex: 12,
   },
   coverColorDot: {
     width: 18,
