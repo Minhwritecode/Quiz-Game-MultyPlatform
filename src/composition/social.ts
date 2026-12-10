@@ -1,3 +1,4 @@
+export { isChatMedia, resolveChatMedia } from '@/features/social/data/chatMedia';
 export {
   broadcastCommunityEvent,
 } from '@/features/community/data/communityRealtimeAndSearch';
@@ -20,6 +21,10 @@ export {
   generateClientUuid,
   generatePapyAiPostSummary,
   persistChatMessageToSupabase,
+  subscribeChatDelivery,
+  listOpenLiveChats,
+  joinLiveChat,
+  type ChatDelivery,
   persistCommunityMembershipToSupabase,
   persistCommunityToSupabase,
   persistConversationToSupabase,

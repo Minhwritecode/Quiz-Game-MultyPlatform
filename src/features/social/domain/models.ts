@@ -418,7 +418,7 @@ export interface DirectOrGroupMessage {
   reactions: Record<string, string[]>;
   isEdited: boolean;
   isRecalled: boolean;
-  deliveryStatus: 'sent' | 'delivered' | 'read';
+  deliveryStatus: 'sent' | 'delivered' | 'read' | 'failed';
   readByIds: string[];
   createdAt: string;
   updatedAt?: string;

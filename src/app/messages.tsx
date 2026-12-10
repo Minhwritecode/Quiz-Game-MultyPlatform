@@ -17,11 +17,12 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Badge, Button, Card, Screen, TopBar, usePalette } from '@/shared/ui';
 import { radii, spacing, typography } from '@/core/theme/tokens';
 import { useAuthStore } from '@/core/state/useAuthStore';
-import { pickMultipleMediaImages, pickVideoWithAutoCover } from '@/composition/social';
+import { isChatMedia, resolveChatMedia, joinLiveChat, listOpenLiveChats, pickMultipleMediaImages, pickVideoWithAutoCover } from '@/composition/social';
 import { useSocialStore } from '@/features/social/state/useSocialStore';
 import { matchesVietnameseSearch } from '@/features/social/domain/rankingAndPermissions';
 import type {
   DirectOrGroupMessage,
+  MessagingConversation,
   SocialMediaItem,
   UnifiedPoll,
 } from '@/features/social/domain/models';
@@ -32,7 +33,23 @@ import { VideoCoverEditorModal } from '@/features/social/presentation/VideoCover
 
 type InboxTab = 'inbox' | 'requests' | 'live' | 'archived';
 
+const emptyConversations: MessagingConversation[] = [];
+const emptyMessages: DirectOrGroupMessage[] = [];
 const messageKey = (message: DirectOrGroupMessage) => message.id;
+
+function ChatPreview({ uri, ...props }: { uri: string } & Omit<React.ComponentProps<typeof Image>, 'source'>) {
+  const [resolved, setResolved] = useState<{ ref: string; url: string } | null>(null);
+  useEffect(() => {
+    if (!isChatMedia(uri)) return;
+    let active = true;
+    void resolveChatMedia(uri).then(url => {
+      if (active && url) setResolved({ ref: uri, url });
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [uri]);
+  const url = isChatMedia(uri) ? (resolved?.ref === uri ? resolved.url : null) : uri;
+  return <Image {...props} source={url ? { uri: url } : undefined} />;
+}
 
 export default function DedicatedMessagesScreen() {
   const router = useRouter();
@@ -54,8 +71,8 @@ export default function DedicatedMessagesScreen() {
   const viewerAvatar = user?.avatarUrl ?? null;
 
   const profilesById = useSocialStore((s) => s.profilesById);
-  const conversations = useSocialStore((s) => s.conversations);
-  const chatMessages = useSocialStore((s) => s.chatMessages);
+  const conversations = useSocialStore(s => !isGuest && s.activeScopeUserId === viewerId ? s.conversations : emptyConversations);
+  const chatMessages = useSocialStore(s => !isGuest && s.activeScopeUserId === viewerId ? s.chatMessages : emptyMessages);
 
   const openOrCreateDirectConversation = useSocialStore((s) => s.openOrCreateDirectConversation);
   const createGroupConversation = useSocialStore((s) => s.createGroupConversation);
@@ -72,6 +89,13 @@ export default function DedicatedMessagesScreen() {
   const submitModerationReport = useSocialStore((s) => s.submitModerationReport);
 
   const [inboxTab, setInboxTab] = useState<InboxTab>('inbox');
+  const [openLiveRooms, setOpenLiveRooms] = useState<{ id: string; title: string }[]>([]);
+  useEffect(() => {
+    if (isGuest || inboxTab !== 'live') return;
+    let active = true;
+    void listOpenLiveChats().then(rooms => { if (active) setOpenLiveRooms(rooms); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [inboxTab, isGuest, viewerId]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedConvId, setSelectedConvId] = useState<string>(
     params.convId || conversations[0]?.id || ''
@@ -216,14 +240,14 @@ export default function DedicatedMessagesScreen() {
     : undefined;
 
   const handlePickPhotos = async () => {
-    const imgs = await pickMultipleMediaImages(4);
+    const imgs = await pickMultipleMediaImages(4, undefined, 'chat');
     if (imgs.length > 0) {
       setPendingAttachments((prev) => [...prev, ...imgs].slice(0, 6));
     }
   };
 
   const handlePickVideo = async () => {
-    const vid = await pickVideoWithAutoCover('16:9');
+    const vid = await pickVideoWithAutoCover('16:9', 'chat');
     if (vid) {
       setPendingAttachments((prev) => [...prev, vid].slice(0, 6));
       setEditingVideoCover(vid);
@@ -496,8 +520,8 @@ export default function DedicatedMessagesScreen() {
                       </View>
                     ) : (
                       <View key={att.id} style={styles.chatImgWrap}>
-                        <Image
-                          source={{ uri: att.thumbnailUri || att.uri }}
+                        <ChatPreview
+                          uri={att.thumbnailUri || att.uri}
                           style={
                             att.kind === 'sticker'
                               ? styles.chatStickerImg
@@ -598,7 +622,8 @@ export default function DedicatedMessagesScreen() {
                 {isMine
                   ? msg.readByIds.length > 1 || msg.deliveryStatus === 'read'
                     ? ' · ✓✓ Đã xem'
-                    : ' · ✓ Đã gửi'
+                    : msg.deliveryStatus === 'failed' ? ' · Không gửi được'
+                    : msg.deliveryStatus === 'sent' ? ' · Đang gửi' : ' · ✓ Đã gửi'
                   : ''}
               </Text>
             </View>
@@ -742,7 +767,20 @@ export default function DedicatedMessagesScreen() {
                 style={{ flex: 1 }}
                 contentContainerStyle={{ padding: spacing.sm, gap: 6 }}
               >
-                {filteredConversations.length === 0 ? (
+                {!isGuest && inboxTab === 'live' && openLiveRooms.map(room => (
+                  <Button key={room.id} onPress={async () => {
+                    const joined = await joinLiveChat(room.id).catch(() => false);
+                    if (useAuthStore.getState().user?.id !== viewerId) return;
+                    if (!joined) { showToast('Chưa thể tham gia phòng.'); return; }
+                    setOpenLiveRooms(rooms => rooms.filter(item => item.id !== room.id));
+                    await useSocialStore.getState().syncCloudDirectory();
+                    if (useAuthStore.getState().user?.id === viewerId) {
+                      setSelectedConvId(room.id);
+                      setMobileRoomOpen(true);
+                    }
+                  }}>Tham gia {room.title || 'phòng trực tiếp'}</Button>
+                ))}
+                {filteredConversations.length === 0 && !(inboxTab === 'live' && openLiveRooms.length) ? (
                   <Card style={{ alignItems: 'center', gap: 8, paddingVertical: spacing.lg }}>
                     <AppIcon name="chatbubbles-outline" size={28} color={palette.inkMuted} />
                     <Text style={[typography.body, { color: palette.ink, fontWeight: '800' }]}>
@@ -1053,8 +1091,8 @@ export default function DedicatedMessagesScreen() {
                   >
                     {pendingAttachments.map((att) => (
                       <View key={att.id} style={styles.pendingThumbWrap}>
-                        <Image
-                          source={{ uri: att.thumbnailUri || att.uri }}
+                        <ChatPreview
+                          uri={att.thumbnailUri || att.uri}
                           style={styles.pendingThumb}
                         />
                         {att.kind === 'video' ? (

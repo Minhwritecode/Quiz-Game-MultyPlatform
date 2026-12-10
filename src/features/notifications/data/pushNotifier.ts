@@ -43,7 +43,9 @@ export async function requestExternalNotificationPermission(): Promise<ExternalP
  * Fires a real OS/Browser notification that appears even when the user is outside the app
  * or on another browser tab (PWA / Web Notifications API / Expo Local Notification).
  */
-export async function dispatchExternalNotification(title: string, body: string): Promise<boolean> {
+export async function dispatchExternalNotification(
+  title: string, body: string, isCurrentRecipient: () => boolean = () => true
+): Promise<boolean> {
   if (Platform.OS === 'web') {
     if (typeof window === 'undefined' || typeof Notification === 'undefined') return false;
     // Never fire user OS toast if current screen is the /admin console itself!
@@ -54,6 +56,7 @@ export async function dispatchExternalNotification(title: string, body: string):
         'serviceWorker' in navigator
           ? await navigator.serviceWorker.getRegistration().catch(() => null)
           : null;
+      if (!isCurrentRecipient()) return false;
       if (reg && typeof reg.showNotification === 'function') {
         await reg.showNotification(title, {
           body,
@@ -72,7 +75,7 @@ export async function dispatchExternalNotification(title: string, body: string):
 
   try {
     const perm = await Notifications.getPermissionsAsync();
-    if (!perm.granted) return false;
+    if (!perm.granted || !isCurrentRecipient()) return false;
     await Notifications.scheduleNotificationAsync({
       content: { title, body, sound: true },
       trigger: null,

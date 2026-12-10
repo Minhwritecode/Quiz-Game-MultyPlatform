@@ -3,16 +3,13 @@ import { supabase } from '@/core/network/supabase';
 import { extractCompleteSentences } from '@/features/scan-ocr/domain/ocrCleaner';
 import type {
   DailyKnowledgeArticle,
-  GroupChatMessage,
   ScholarStory,
   ThreadPost,
 } from '../domain/models';
 
 export type CommunityRealtimeEvent =
   | { type: 'new-post'; post: ThreadPost }
-  | { type: 'new-story'; story: ScholarStory }
-  | { type: 'new-message'; message: GroupChatMessage }
-  | { type: 'typing'; channelId: string; senderId: string; senderName: string };
+  | { type: 'new-story'; story: ScholarStory };
 
 let communityChannel: any = null;
 const eventListeners = new Set<(ev: CommunityRealtimeEvent) => void>();
@@ -20,7 +17,7 @@ const eventListeners = new Set<(ev: CommunityRealtimeEvent) => void>();
 function ensureCommunityChannel() {
   if (!supabase) return null;
   if (communityChannel) return communityChannel;
-  const ch = supabase.channel('papyrus:community-live', {
+  const ch = supabase.channel('papyrus:community-feed-v2', {
     config: { broadcast: { self: false } },
   });
   (ch as unknown as { on: (t: string, f: object, cb: (m: { payload?: CommunityRealtimeEvent }) => void) => void }).on(
@@ -28,7 +25,7 @@ function ensureCommunityChannel() {
     { event: 'community-ev' },
     (msg: { payload?: CommunityRealtimeEvent }) => {
       const payload = msg?.payload;
-      if (!payload) return;
+      if (payload?.type !== 'new-story' && payload?.type !== 'new-post') return;
       eventListeners.forEach((fn) => {
         try {
           fn(payload);

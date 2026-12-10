@@ -56,6 +56,8 @@ jobs:
             echo "=== Running $file ==="
             docker exec -i supabase_db_papyrus-local psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 < "$file"
           done
+      - name: Verify private chat delivery over Realtime
+        run: node scripts/test-private-chat-local.mjs
       - name: Start local functions and validate auth boundaries
         run: |
           supabase functions serve > "$RUNNER_TEMP/functions.log" 2>&1 &
