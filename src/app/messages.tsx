@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  FlatList,
   Image,
   Modal,
   Platform,
@@ -30,6 +31,8 @@ import { GifStickerEmojiPickerModal } from '@/features/social/presentation/GifSt
 import { VideoCoverEditorModal } from '@/features/social/presentation/VideoCoverEditorModal';
 
 type InboxTab = 'inbox' | 'requests' | 'live' | 'archived';
+
+const messageKey = (message: DirectOrGroupMessage) => message.id;
 
 export default function DedicatedMessagesScreen() {
   const router = useRouter();
@@ -328,6 +331,285 @@ export default function DedicatedMessagesScreen() {
 
   const showConversationList = isSplitDesktop || !mobileRoomOpen;
   const showActiveChatPane = isSplitDesktop || mobileRoomOpen;
+
+  const renderMessage = useCallback(({ item: msg }: { item: DirectOrGroupMessage }) => {
+    const isMine = msg.senderId === viewerId;
+    return (
+      <View
+        key={msg.id}
+        style={[
+          styles.msgRow,
+          { justifyContent: isMine ? 'flex-end' : 'flex-start' },
+        ]}
+      >
+        {!isMine ? (
+          <Pressable
+            onPress={() =>
+              router.push({
+                pathname: '/user/[userId]',
+                params: { userId: msg.senderId },
+              })
+            }
+            style={[styles.msgAvatar, { backgroundColor: palette.indigo }]}
+          >
+            {msg.senderAvatar ? (
+              <Image source={{ uri: msg.senderAvatar }} style={styles.msgAvatarImg} />
+            ) : (
+              <Text style={{ color: '#FFF', fontSize: 12, fontWeight: '900' }}>
+                {(msg.senderName[0] || 'P').toUpperCase()}
+              </Text>
+            )}
+          </Pressable>
+        ) : null}
+
+        <View
+          style={[
+            styles.msgBubble,
+            {
+              backgroundColor: isMine ? palette.indigoTint : palette.paper,
+              borderColor: isMine ? palette.indigoBorder : palette.paperMuted,
+            },
+          ]}
+        >
+          {/* Sender Name */}
+          <View style={styles.msgMetaTop}>
+            <Pressable
+              onPress={() =>
+                router.push({
+                  pathname: '/user/[userId]',
+                  params: { userId: msg.senderId },
+                })
+              }
+            >
+              <Text style={{ fontSize: 12, fontWeight: '800', color: palette.indigo }}>
+                {msg.senderName}
+              </Text>
+            </Pressable>
+            {msg.forwardedFromName ? (
+              <Badge tone="neutral">↪ Chuyển tiếp</Badge>
+            ) : null}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Tùy chọn tin nhắn"
+              hitSlop={8}
+              onPress={() => setActiveMessageMenu(msg)}
+              style={{ marginLeft: 'auto' }}
+            >
+              <AppIcon name="ellipsis-horizontal" size={16} color={palette.inkMuted} />
+            </Pressable>
+          </View>
+
+          {/* Reply Quote Context */}
+          {msg.replyTo ? (
+            <View
+              style={[
+                styles.replyQuoteBox,
+                { borderLeftColor: palette.indigo, backgroundColor: palette.paperRaised },
+              ]}
+            >
+              <Text style={{ fontSize: 11, fontWeight: '800', color: palette.indigo }}>
+                Trả lời {msg.replyTo.senderName}
+              </Text>
+              <Text style={{ fontSize: 11.5, color: palette.inkMuted }} numberOfLines={1}>
+                {msg.replyTo.preview}
+              </Text>
+            </View>
+          ) : null}
+
+          {/* Inline Edit Mode vs Message Content */}
+          {editingMessageId === msg.id ? (
+            <View style={{ gap: 6, marginTop: 4 }}>
+              <TextInput
+                value={editingText}
+                onChangeText={setEditingText}
+                multiline
+                style={[
+                  styles.editInput,
+                  {
+                    color: palette.ink,
+                    borderColor: palette.indigo,
+                    backgroundColor: palette.paperRaised,
+                  },
+                ]}
+              />
+              <View style={{ flexDirection: 'row', gap: 6, justifyContent: 'flex-end' }}>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onPress={() => setEditingMessageId(null)}
+                >
+                  Hủy
+                </Button>
+                <Button
+                  size="sm"
+                  onPress={() => {
+                    if (editingText.trim()) {
+                      editOrRecallChatMessage(msg.id, viewerId, 'edit', editingText);
+                      setEditingMessageId(null);
+                    }
+                  }}
+                >
+                  Lưu
+                </Button>
+              </View>
+            </View>
+          ) : (
+            <>
+              {msg.text ? (
+                <Text
+                  style={[
+                    typography.body,
+                    {
+                      color: msg.isRecalled ? palette.inkMuted : palette.ink,
+                      fontStyle: msg.isRecalled ? 'italic' : 'normal',
+                      fontSize: 13.5,
+                      lineHeight: 20,
+                    },
+                  ]}
+                >
+                  {msg.text}
+                </Text>
+              ) : null}
+
+              {/* Media Attachments (Photos, Video with Cover, GIF/Sticker, Voice) */}
+              {!msg.isRecalled && msg.mediaAttachments.length > 0 ? (
+                <View style={styles.mediaGrid}>
+                  {msg.mediaAttachments.map((att) =>
+                    att.kind === 'audio' ? (
+                      <View
+                        key={att.id}
+                        style={[
+                          styles.audioPill,
+                          { backgroundColor: palette.paperRaised },
+                        ]}
+                      >
+                        <AppIcon name="mic" size={16} color={palette.indigo} />
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontWeight: '700',
+                            color: palette.ink,
+                          }}
+                        >
+                          Tin nhắn thoại ({att.durationSec ?? 8}s)
+                        </Text>
+                      </View>
+                    ) : (
+                      <View key={att.id} style={styles.chatImgWrap}>
+                        <Image
+                          source={{ uri: att.thumbnailUri || att.uri }}
+                          style={
+                            att.kind === 'sticker'
+                              ? styles.chatStickerImg
+                              : styles.chatPhotoImg
+                          }
+                          resizeMode={att.kind === 'sticker' ? 'contain' : 'cover'}
+                        />
+                        {att.kind === 'video' ? (
+                          <View style={styles.vidOverlayBadge}>
+                            <AppIcon name="play" size={13} color="#FFF" />
+                            <Text
+                              style={{ color: '#FFF', fontSize: 10.5, fontWeight: '800' }}
+                            >
+                              Video
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
+                    )
+                  )}
+                </View>
+              ) : null}
+
+              {/* Permission-Aware Embedded SharedPostCard (Section 8.5 & 9.2) */}
+              {!msg.isRecalled && msg.sharedPost ? (
+                <SharedPostCard reference={msg.sharedPost} viewerId={viewerId} />
+              ) : null}
+
+              {/* Unified Zalo-Style Poll (Section 9.4) */}
+              {!msg.isRecalled && msg.poll ? (
+                <UnifiedZaloPollCard
+                  poll={msg.poll}
+                  viewerId={viewerId}
+                  viewerName={viewerName}
+                  profilesById={profilesById}
+                  onVote={(optionId) =>
+                    voteUnifiedPoll('message', msg.id, optionId, viewerId)
+                  }
+                  onAddOption={(text) =>
+                    addUnifiedPollOption('message', msg.id, text, {
+                      id: viewerId,
+                      name: viewerName,
+                    })
+                  }
+                  onToggleClose={() =>
+                    toggleCloseUnifiedPoll('message', msg.id, viewerId)
+                  }
+                />
+              ) : null}
+            </>
+          )}
+
+          {/* Quick Emoji Reactions & Read Receipt Footer */}
+          {!msg.isRecalled ? (
+            <View style={styles.msgBottomBar}>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
+                {(['❤️', '🔥', '👍', '😂'] as const).map((emo) => {
+                  const reactors = msg.reactions[emo] ?? [];
+                  const active = reactors.includes(viewerId);
+                  return (
+                    <Pressable
+                      key={emo}
+                      onPress={() =>
+                        toggleChatMessageReaction(msg.id, emo, viewerId)
+                      }
+                      style={[
+                        styles.reactChip,
+                        {
+                          backgroundColor: active
+                            ? palette.indigo
+                            : palette.paperRaised,
+                        },
+                      ]}
+                    >
+                      <Text style={{ fontSize: 11.5 }}>{emo}</Text>
+                      {reactors.length > 0 ? (
+                        <Text
+                          style={{
+                            fontSize: 10.5,
+                            fontWeight: '800',
+                            color: active ? '#FFF' : palette.inkMuted,
+                          }}
+                        >
+                          {reactors.length}
+                        </Text>
+                      ) : null}
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <Text style={{ fontSize: 10.5, color: palette.inkMuted }}>
+                {msg.isEdited ? 'Đã sửa · ' : ''}
+                {new Date(msg.createdAt).toLocaleTimeString('vi-VN', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+                {isMine
+                  ? msg.readByIds.length > 1 || msg.deliveryStatus === 'read'
+                    ? ' · ✓✓ Đã xem'
+                    : ' · ✓ Đã gửi'
+                  : ''}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+      </View>
+    );
+
+  }, [viewerId, palette, router, editingMessageId, editingText, editOrRecallChatMessage,
+    viewerName, profilesById, voteUnifiedPoll, addUnifiedPollOption, toggleCloseUnifiedPoll,
+    toggleChatMessageReaction]);
 
   return (
     <Screen scroll={false}>
@@ -726,286 +1008,14 @@ export default function DedicatedMessagesScreen() {
               ) : null}
 
               {/* Messages Stream */}
-              <ScrollView
-                style={{ flex: 1 }}
-                contentContainerStyle={{ padding: spacing.md, gap: 12 }}
-              >
-                {activeMessages.map((msg) => {
-                  const isMine = msg.senderId === viewerId;
-                  return (
-                    <View
-                      key={msg.id}
-                      style={[
-                        styles.msgRow,
-                        { justifyContent: isMine ? 'flex-end' : 'flex-start' },
-                      ]}
-                    >
-                      {!isMine ? (
-                        <Pressable
-                          onPress={() =>
-                            router.push({
-                              pathname: '/user/[userId]',
-                              params: { userId: msg.senderId },
-                            })
-                          }
-                          style={[styles.msgAvatar, { backgroundColor: palette.indigo }]}
-                        >
-                          {msg.senderAvatar ? (
-                            <Image source={{ uri: msg.senderAvatar }} style={styles.msgAvatarImg} />
-                          ) : (
-                            <Text style={{ color: '#FFF', fontSize: 12, fontWeight: '900' }}>
-                              {(msg.senderName[0] || 'P').toUpperCase()}
-                            </Text>
-                          )}
-                        </Pressable>
-                      ) : null}
-
-                      <View
-                        style={[
-                          styles.msgBubble,
-                          {
-                            backgroundColor: isMine ? palette.indigoTint : palette.paper,
-                            borderColor: isMine ? palette.indigoBorder : palette.paperMuted,
-                          },
-                        ]}
-                      >
-                        {/* Sender Name */}
-                        <View style={styles.msgMetaTop}>
-                          <Pressable
-                            onPress={() =>
-                              router.push({
-                                pathname: '/user/[userId]',
-                                params: { userId: msg.senderId },
-                              })
-                            }
-                          >
-                            <Text style={{ fontSize: 12, fontWeight: '800', color: palette.indigo }}>
-                              {msg.senderName}
-                            </Text>
-                          </Pressable>
-                          {msg.forwardedFromName ? (
-                            <Badge tone="neutral">↪ Chuyển tiếp</Badge>
-                          ) : null}
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel="Tùy chọn tin nhắn"
-                            hitSlop={8}
-                            onPress={() => setActiveMessageMenu(msg)}
-                            style={{ marginLeft: 'auto' }}
-                          >
-                            <AppIcon name="ellipsis-horizontal" size={16} color={palette.inkMuted} />
-                          </Pressable>
-                        </View>
-
-                        {/* Reply Quote Context */}
-                        {msg.replyTo ? (
-                          <View
-                            style={[
-                              styles.replyQuoteBox,
-                              { borderLeftColor: palette.indigo, backgroundColor: palette.paperRaised },
-                            ]}
-                          >
-                            <Text style={{ fontSize: 11, fontWeight: '800', color: palette.indigo }}>
-                              Trả lời {msg.replyTo.senderName}
-                            </Text>
-                            <Text style={{ fontSize: 11.5, color: palette.inkMuted }} numberOfLines={1}>
-                              {msg.replyTo.preview}
-                            </Text>
-                          </View>
-                        ) : null}
-
-                        {/* Inline Edit Mode vs Message Content */}
-                        {editingMessageId === msg.id ? (
-                          <View style={{ gap: 6, marginTop: 4 }}>
-                            <TextInput
-                              value={editingText}
-                              onChangeText={setEditingText}
-                              multiline
-                              style={[
-                                styles.editInput,
-                                {
-                                  color: palette.ink,
-                                  borderColor: palette.indigo,
-                                  backgroundColor: palette.paperRaised,
-                                },
-                              ]}
-                            />
-                            <View style={{ flexDirection: 'row', gap: 6, justifyContent: 'flex-end' }}>
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                onPress={() => setEditingMessageId(null)}
-                              >
-                                Hủy
-                              </Button>
-                              <Button
-                                size="sm"
-                                onPress={() => {
-                                  if (editingText.trim()) {
-                                    editOrRecallChatMessage(msg.id, viewerId, 'edit', editingText);
-                                    setEditingMessageId(null);
-                                  }
-                                }}
-                              >
-                                Lưu
-                              </Button>
-                            </View>
-                          </View>
-                        ) : (
-                          <>
-                            {msg.text ? (
-                              <Text
-                                style={[
-                                  typography.body,
-                                  {
-                                    color: msg.isRecalled ? palette.inkMuted : palette.ink,
-                                    fontStyle: msg.isRecalled ? 'italic' : 'normal',
-                                    fontSize: 13.5,
-                                    lineHeight: 20,
-                                  },
-                                ]}
-                              >
-                                {msg.text}
-                              </Text>
-                            ) : null}
-
-                            {/* Media Attachments (Photos, Video with Cover, GIF/Sticker, Voice) */}
-                            {!msg.isRecalled && msg.mediaAttachments.length > 0 ? (
-                              <View style={styles.mediaGrid}>
-                                {msg.mediaAttachments.map((att) =>
-                                  att.kind === 'audio' ? (
-                                    <View
-                                      key={att.id}
-                                      style={[
-                                        styles.audioPill,
-                                        { backgroundColor: palette.paperRaised },
-                                      ]}
-                                    >
-                                      <AppIcon name="mic" size={16} color={palette.indigo} />
-                                      <Text
-                                        style={{
-                                          fontSize: 12,
-                                          fontWeight: '700',
-                                          color: palette.ink,
-                                        }}
-                                      >
-                                        Tin nhắn thoại ({att.durationSec ?? 8}s)
-                                      </Text>
-                                    </View>
-                                  ) : (
-                                    <View key={att.id} style={styles.chatImgWrap}>
-                                      <Image
-                                        source={{ uri: att.thumbnailUri || att.uri }}
-                                        style={
-                                          att.kind === 'sticker'
-                                            ? styles.chatStickerImg
-                                            : styles.chatPhotoImg
-                                        }
-                                        resizeMode={att.kind === 'sticker' ? 'contain' : 'cover'}
-                                      />
-                                      {att.kind === 'video' ? (
-                                        <View style={styles.vidOverlayBadge}>
-                                          <AppIcon name="play" size={13} color="#FFF" />
-                                          <Text
-                                            style={{ color: '#FFF', fontSize: 10.5, fontWeight: '800' }}
-                                          >
-                                            Video
-                                          </Text>
-                                        </View>
-                                      ) : null}
-                                    </View>
-                                  )
-                                )}
-                              </View>
-                            ) : null}
-
-                            {/* Permission-Aware Embedded SharedPostCard (Section 8.5 & 9.2) */}
-                            {!msg.isRecalled && msg.sharedPost ? (
-                              <SharedPostCard reference={msg.sharedPost} viewerId={viewerId} />
-                            ) : null}
-
-                            {/* Unified Zalo-Style Poll (Section 9.4) */}
-                            {!msg.isRecalled && msg.poll ? (
-                              <UnifiedZaloPollCard
-                                poll={msg.poll}
-                                viewerId={viewerId}
-                                viewerName={viewerName}
-                                profilesById={profilesById}
-                                onVote={(optionId) =>
-                                  voteUnifiedPoll('message', msg.id, optionId, viewerId)
-                                }
-                                onAddOption={(text) =>
-                                  addUnifiedPollOption('message', msg.id, text, {
-                                    id: viewerId,
-                                    name: viewerName,
-                                  })
-                                }
-                                onToggleClose={() =>
-                                  toggleCloseUnifiedPoll('message', msg.id, viewerId)
-                                }
-                              />
-                            ) : null}
-                          </>
-                        )}
-
-                        {/* Quick Emoji Reactions & Read Receipt Footer */}
-                        {!msg.isRecalled ? (
-                          <View style={styles.msgBottomBar}>
-                            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
-                              {(['❤️', '🔥', '👍', '😂'] as const).map((emo) => {
-                                const reactors = msg.reactions[emo] ?? [];
-                                const active = reactors.includes(viewerId);
-                                return (
-                                  <Pressable
-                                    key={emo}
-                                    onPress={() =>
-                                      toggleChatMessageReaction(msg.id, emo, viewerId)
-                                    }
-                                    style={[
-                                      styles.reactChip,
-                                      {
-                                        backgroundColor: active
-                                          ? palette.indigo
-                                          : palette.paperRaised,
-                                      },
-                                    ]}
-                                  >
-                                    <Text style={{ fontSize: 11.5 }}>{emo}</Text>
-                                    {reactors.length > 0 ? (
-                                      <Text
-                                        style={{
-                                          fontSize: 10.5,
-                                          fontWeight: '800',
-                                          color: active ? '#FFF' : palette.inkMuted,
-                                        }}
-                                      >
-                                        {reactors.length}
-                                      </Text>
-                                    ) : null}
-                                  </Pressable>
-                                );
-                              })}
-                            </View>
-
-                            <Text style={{ fontSize: 10.5, color: palette.inkMuted }}>
-                              {msg.isEdited ? 'Đã sửa · ' : ''}
-                              {new Date(msg.createdAt).toLocaleTimeString('vi-VN', {
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })}
-                              {isMine
-                                ? msg.readByIds.length > 1 || msg.deliveryStatus === 'read'
-                                  ? ' · ✓✓ Đã xem'
-                                  : ' · ✓ Đã gửi'
-                                : ''}
-                            </Text>
-                          </View>
-                        ) : null}
-                      </View>
-                    </View>
-                  );
-                })}
-              </ScrollView>
+              <FlatList
+                key={activeConversation.id}
+                style={styles.messageList}
+                contentContainerStyle={styles.messageListContent}
+                data={activeMessages}
+                keyExtractor={messageKey}
+                renderItem={renderMessage}
+              />
 
               {/* Composer Area */}
               <View
@@ -1649,6 +1659,8 @@ export default function DedicatedMessagesScreen() {
 }
 
 const styles = StyleSheet.create({
+  messageList: { flex: 1 },
+  messageListContent: { padding: spacing.md, gap: 12 },
   rootWrap: { flex: 1, width: '100%', maxWidth: 1120, alignSelf: 'center' },
   newGroupBtn: {
     flexDirection: 'row',

@@ -217,3 +217,19 @@ it('does not recreate a retry timer when an in-flight sync finishes after dispos
   await jest.advanceTimersByTimeAsync(60000);
   expect(f.cloudSets.sync).toHaveBeenCalledTimes(1);
 });
+
+it('keeps one retry timer when foreground and network events overlap a sync', async () => {
+  const f = setup();
+  const pending = deferred<void>();
+  f.cloudSets.sync.mockImplementationOnce(() => pending.promise);
+  dispose = f.learning.start();
+  await settle();
+  f.signal();
+  f.signal();
+  pending.resolve(undefined);
+  await settle();
+  expect(jest.getTimerCount()).toBe(1);
+  dispose();
+  dispose = undefined;
+  expect(jest.getTimerCount()).toBe(0);
+});

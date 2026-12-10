@@ -6,7 +6,7 @@ import { AppIcon, type IconName } from '@/shared/AppIcon';
 import * as THREE from 'three';
 // @ts-expect-error -- three examples loader is untyped JS
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { loadModelDataUri } from '@/shared/modelLoader';
+import { loadModelBuffer } from '@/composition/modelAssets';
 import { Model3DErrorBoundary } from '@/shared/Model3DErrorBoundary';
 import { radii } from '@/core/theme/tokens';
 
@@ -34,15 +34,6 @@ const SPELLS: Array<{ id: RpgSpellElement; label: string; color: string; glow: s
   { id: 'lightning_spear', label: 'Thương Sét', color: '#22D3EE', glow: '#818CF8', icon: 'flash' },
   { id: 'frost_meteor', label: 'Băng Tinh', color: '#38BDF8', glow: '#A78BFA', icon: 'snow' },
 ];
-
-function decodeDataUri(uri: string): ArrayBuffer {
-  const idx = uri.indexOf(',');
-  const b64 = idx >= 0 ? uri.slice(idx + 1) : uri;
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out.buffer;
-}
 
 function disposeObj(root: any) {
   root?.traverse?.((child: any) => {
@@ -99,10 +90,10 @@ function ArenaBattleScene({
     let bRoot: any = null;
     const loader = new GLTFLoader();
 
-    Promise.all([loadModelDataUri('character'), loadModelDataUri('bossGolem')])
-      .then(([heroUri, bossUri]) => {
+    Promise.all([loadModelBuffer('character'), loadModelBuffer('bossGolem')])
+      .then(([heroBuffer, bossBuffer]) => {
         if (!mounted) return;
-        loader.parse(decodeDataUri(heroUri), '', (gltf: any) => {
+        loader.parse(heroBuffer, '', (gltf: any) => {
           if (!mounted) {
             disposeObj(gltf.scene);
             return;
@@ -128,7 +119,7 @@ function ArenaBattleScene({
           setHeroScene(root);
         });
 
-        loader.parse(decodeDataUri(bossUri), '', (gltf: any) => {
+        loader.parse(bossBuffer, '', (gltf: any) => {
           if (!mounted) {
             disposeObj(gltf.scene);
             return;

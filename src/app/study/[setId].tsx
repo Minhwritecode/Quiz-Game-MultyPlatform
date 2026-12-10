@@ -8,6 +8,7 @@ import { useAssistantUiStore } from '@/core/state/useAssistantUiStore';
 import { usePapyrusStore } from '@/core/state/usePapyrusStore';
 import type { AttemptAnswer, StudyProgress } from '@/core/domain/models';
 import { completeAttempt } from '@/features/study/domain/completeAttempt';
+import { restoreSeedOptionOrder } from '@/composition/preferences';
 import { dependencies } from '@/composition/dependencies';
 import { radii, spacing, typography } from '@/core/theme/tokens';
 import { useI18n } from '@/core/i18n';
@@ -74,14 +75,14 @@ export default function StudyScreen() {
           setMissedCount(built.missedCount);
         }
         if (rawProgress && questionSet && studyMode === 'sequential') {
-          const safe = sanitizeStudyProgress(rawProgress, questionSet);
+          const safe = sanitizeStudyProgress(restoreSeedOptionOrder(rawProgress, questionSet), questionSet);
           setIndex(safe.currentIndex);
           setSelected(safe.selectedIndex);
           setRevealed(safe.revealed);
           setAnswers(safe.answers);
           setSessionStartedAt(safe.startedAt);
           const restoredId = rawProgress.attemptId ?? attemptId;
-          if (!rawProgress.attemptId) {
+          if (!rawProgress.attemptId || rawProgress.optionOrderVersion !== safe.optionOrderVersion) {
             await dependencies.study.saveProgress({ ...safe, attemptId: restoredId }).catch(() => undefined);
           }
           if (!active) return;
@@ -95,7 +96,7 @@ export default function StudyScreen() {
           setSessionStartedAt(now);
           setTimeLeft(TIMED_SECONDS);
           if (studyMode === 'sequential') {
-            const initial: StudyProgress = { attemptId, questionSetId: setId, currentIndex: 0, selectedIndex: null, revealed: false, answers: [], startedAt: now, updatedAt: now };
+            const initial: StudyProgress = { optionOrderVersion: 2, attemptId, questionSetId: setId, currentIndex: 0, selectedIndex: null, revealed: false, answers: [], startedAt: now, updatedAt: now };
             await dependencies.study.saveProgress(initial).catch(() => undefined);
           }
         }
@@ -129,7 +130,7 @@ export default function StudyScreen() {
   }, [studyMode, progressLoaded, revealed, timeLeft, question]);
 
   const persistProgress = (progress: Omit<StudyProgress, 'updatedAt'>) => {
-    void dependencies.study.saveProgress({ ...progress, attemptId, updatedAt: new Date().toISOString() })
+    void dependencies.study.saveProgress({ ...progress, optionOrderVersion: 2, attemptId, updatedAt: new Date().toISOString() })
       .then(() => setSaveError(''))
       .catch(() => setSaveError(t.study.progressSaveError));
   };

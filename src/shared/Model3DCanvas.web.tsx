@@ -7,7 +7,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 // @ts-expect-error -- three examples loader is untyped JS
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import type { Character3DAnimation, Model3DActionEffect, Model3DType } from './Model3DView';
-import { loadModelDataUri } from './modelLoader';
+import { loadModelBuffer } from '@/composition/modelAssets';
 
 interface Model3DCanvasWebProps {
   model: Model3DType;
@@ -19,17 +19,6 @@ interface Model3DCanvasWebProps {
   autoplay: boolean;
   showcase: boolean;
   onError: () => void;
-}
-
-function dataUriToArrayBuffer(dataUri: string): ArrayBuffer {
-  const commaIdx = dataUri.indexOf(',');
-  const base64 = commaIdx >= 0 ? dataUri.slice(commaIdx + 1) : dataUri;
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes.buffer;
 }
 
 function disposeThreeScene(root: any) {
@@ -89,10 +78,9 @@ function LoadedGlbStage({
     let loadedRoot: any = null;
     let dracoLoader: any = null;
 
-    loadModelDataUri(model)
-      .then((dataUri) => {
-        if (!active || !dataUri) return;
-        const buffer = dataUriToArrayBuffer(dataUri);
+    loadModelBuffer(model)
+      .then((buffer) => {
+        if (!active) return;
         const loader = new GLTFLoader();
         if (model === 'questEmblem' || model === 'splashMorph') {
           dracoLoader = new DRACOLoader();

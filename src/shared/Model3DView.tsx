@@ -68,14 +68,12 @@ export function Model3DView({
     };
   }, [model]);
 
-  // Zero-latency animation switching via WebView message post
-  useEffect(() => {
-    if (webviewRef.current && animationName) {
-      webviewRef.current.postMessage(
-        JSON.stringify({ type: 'SET_ANIMATION', animationName })
-      );
-    }
-  }, [animationName]);
+  // Replay the current clip once the new model has loaded inside the WebView.
+  const sendAnimation = React.useCallback(() => {
+    webviewRef.current?.postMessage(JSON.stringify({ type: 'SET_ANIMATION', animationName, autoplay }));
+  }, [animationName, autoplay]);
+
+  useEffect(sendAnimation, [sendAnimation]);
 
   const html = useMemo(() => {
     const showcaseOrbit = model === 'archerBow' ? '-22deg 38deg 115%' : '-14deg 84deg 115%';
@@ -119,7 +117,6 @@ export function Model3DView({
     src="${modelDataUri}"
     ${autoRotate ? 'auto-rotate' : ''}
     ${interactive ? 'camera-controls' : ''}
-    ${animationName ? `animation-name="${animationName}"` : ''}
     ${autoplay ? 'autoplay' : ''}
     camera-orbit="${effectiveOrbit}"
     shadow-intensity="${showcase ? 0.65 : 1.5}"
@@ -134,37 +131,26 @@ export function Model3DView({
   </model-viewer>
 
   <script>
-    // Listen for animation change commands without reloading WebView
-    window.addEventListener('message', function(event) {
+    var viewer = document.getElementById('viewer');
+    viewer.addEventListener('load', function() {
+      window.ReactNativeWebView.postMessage('MODEL_READY');
+    });
+    function changeAnimation(event) {
       try {
         var data = JSON.parse(event.data);
-        var viewer = document.getElementById('viewer');
-        if (viewer && data.type === 'SET_ANIMATION' && data.animationName) {
+        if (data.type === 'SET_ANIMATION') {
           viewer.animationName = data.animationName;
-          if (viewer.play) {
-            viewer.play();
-          }
+          if (data.autoplay && viewer.play) viewer.play();
         }
       } catch (err) {}
-    });
-
-    document.addEventListener('message', function(event) {
-      try {
-        var data = JSON.parse(event.data);
-        var viewer = document.getElementById('viewer');
-        if (viewer && data.type === 'SET_ANIMATION' && data.animationName) {
-          viewer.animationName = data.animationName;
-          if (viewer.play) {
-            viewer.play();
-          }
-        }
-      } catch (err) {}
-    });
+    }
+    window.addEventListener('message', changeAnimation);
+    document.addEventListener('message', changeAnimation);
   </script>
 </body>
 </html>
     `;
-  }, [model, modelDataUri, autoRotate, interactive, cameraOrbit, animationName, autoplay, showcase]);
+  }, [model, modelDataUri, autoRotate, interactive, cameraOrbit, autoplay, showcase]);
 
   return (
     <View style={[styles.container, { height }, style]}>
@@ -186,6 +172,9 @@ export function Model3DView({
           ref={webviewRef}
           originWhitelist={['*']}
           source={{ html }}
+          onMessage={(event) => {
+            if (event.nativeEvent.data === 'MODEL_READY') sendAnimation();
+          }}
           style={styles.webview}
           scrollEnabled={false}
           bounces={false}

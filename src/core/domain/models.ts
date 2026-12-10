@@ -70,6 +70,7 @@ export type AttemptAnswer = {
 };
 
 export type StudyProgress = {
+  optionOrderVersion?: 2;
   attemptId?: string;
   questionSetId: string;
   currentIndex: number;

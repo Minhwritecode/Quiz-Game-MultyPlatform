@@ -231,12 +231,13 @@ export const battleRepository = {
     });
   },
   async kickPlayer(id:string,targetUserId:string) {await rpc('kick_room_player',{p_room_id:id,p_target_user_id:targetUserId});},
-  subscribe(id:string,onChange:()=>void) {
+  subscribe(id:string,onChange:()=>void,onConnectionChange?: (connected: boolean) => void) {
     const client=supabase;
     if(!client) return ()=>undefined;
     const channel=client.channel(`battle-events:${id}`)
       .on('postgres_changes',{event:'*',schema:'public',table:'room_players',filter:`room_id=eq.${id}`},onChange)
-      .on('postgres_changes',{event:'UPDATE',schema:'public',table:'rooms',filter:`id=eq.${id}`},onChange).subscribe();
+      .on('postgres_changes',{event:'UPDATE',schema:'public',table:'rooms',filter:`id=eq.${id}`},onChange)
+      .subscribe(status => onConnectionChange?.(status === 'SUBSCRIBED'));
     return ()=>{void client.removeChannel(channel);};
   },
 };
