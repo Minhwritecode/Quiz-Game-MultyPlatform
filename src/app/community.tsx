@@ -386,7 +386,7 @@ export default function CommunityScreen() {
     async (rawQuery: string) => {
       const clean = rawQuery.trim();
       searchAbortRef.current?.abort();
-      if (clean.length < 1) {
+      if (clean.length < 2) {
         searchSeqRef.current += 1;
         setSearchingDocs(false);
         setHasCompletedSearch(false);
@@ -406,20 +406,27 @@ export default function CommunityScreen() {
         setLastSyncedAt(
           new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
         );
+      } catch {
+        if (seq === searchSeqRef.current && !ctrl.signal.aborted) {
+          setLiveWikiResults([]);
+          setHasCompletedSearch(true);
+        }
       } finally {
         if (seq === searchSeqRef.current) {
           setSearchingDocs(false);
         }
       }
     },
-    [mergeIntoKnownPool]
+    [mergeIntoKnownPool, setHasCompletedSearch, setLastSyncedAt, setLiveWikiResults, setSearchingDocs]
   );
 
   useEffect(() => {
     const clean = docSearchQuery.trim();
+    searchAbortRef.current?.abort();
+    searchSeqRef.current += 1;
     const t = setTimeout(() => {
       void executeLiveSearch(clean);
-    }, clean.length < 1 ? 0 : 70);
+    }, clean.length < 2 ? 0 : 180);
     return () => clearTimeout(t);
   }, [docSearchQuery, executeLiveSearch]);
 
@@ -1926,6 +1933,9 @@ export default function CommunityScreen() {
                             setSearchingDocs(false);
                             setHasCompletedSearch(false);
                             setLiveWikiResults([]);
+                          } else {
+                            setSearchingDocs(true);
+                            setHasCompletedSearch(false);
                           }
                         }}
                         onSubmitEditing={() => {
@@ -1934,7 +1944,7 @@ export default function CommunityScreen() {
                             void executeLiveSearch(docSearchQuery);
                           }
                         }}
-                        placeholder="Gõ từ khóa để nhảy ngay tới bài liên quan (VNExpress, Wikipedia...)"
+                        placeholder="Gõ từ khóa để lọc ngay, rồi tìm thêm trên báo chí và học liệu..."
                         placeholderTextColor={palette.inkMuted}
                         style={[
                           styles.aiInput,
@@ -1945,16 +1955,6 @@ export default function CommunityScreen() {
                           },
                         ]}
                       />
-                      <Button
-                        size="sm"
-                        disabled={docSearchQuery.trim().length < 1 || searchingDocs}
-                        onPress={() => {
-                          recordSearchQuery(viewerId, docSearchQuery.trim());
-                          void executeLiveSearch(docSearchQuery);
-                        }}
-                      >
-                        {searchingDocs ? 'Đang lọc...' : 'Tìm'}
-                      </Button>
                     </View>
 
                     {/* Source Group Filter Bar (Press / Stack Overflow & Code / Science / Daily Knowledge) */}

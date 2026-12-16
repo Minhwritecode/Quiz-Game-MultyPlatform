@@ -1,7 +1,8 @@
 import { supabase } from '@/core/network/supabase';
-import { resolveMessageAttachment } from './chatMedia';
+import { fetch as expoFetch } from 'expo/fetch';
+import { resolveMessageAttachment, storeChatMedia } from './chatMedia';
 
-jest.mock('expo/fetch', () => ({}));
+jest.mock('expo/fetch', () => ({ fetch: jest.fn() }));
 jest.mock('expo-file-system', () => ({}));
 jest.mock('@/core/network/supabase', () => ({
   supabase: { from: jest.fn(), storage: { from: jest.fn() } },
@@ -11,11 +12,48 @@ const legacy = 'https://example.test/storage/v1/object/public/papyrus-media/post
 const lookup = (preview: boolean) => resolveMessageAttachment(legacy, 'room', 'message', 'photo', preview);
 const query = { select: jest.fn().mockReturnThis(), eq: jest.fn().mockReturnThis(), maybeSingle: jest.fn() };
 const sign = jest.fn();
+const upload = jest.fn();
 
 beforeEach(() => {
   jest.clearAllMocks();
   (supabase!.from as jest.Mock).mockReturnValue(query);
-  (supabase!.storage.from as jest.Mock).mockReturnValue({ createSignedUrl: sign });
+  (supabase!.storage.from as jest.Mock).mockReturnValue({ createSignedUrl: sign, upload });
+});
+
+it('copies a new Giphy GIF and its distinct preview to the conversation bucket', async () => {
+  const gif = 'https://media2.giphy.com/media/example/giphy.gif';
+  const preview = 'https://media2.giphy.com/media/example/200w.gif';
+  const bytes = new Uint8Array([71, 73, 70, 56, 57, 97]).buffer;
+  (expoFetch as jest.Mock).mockResolvedValue({
+    ok: true,
+    arrayBuffer: jest.fn().mockResolvedValue(bytes),
+    headers: { get: jest.fn().mockReturnValue('image/gif') },
+  });
+  upload.mockResolvedValue({ error: null });
+
+  const [stored] = await storeChatMedia('room', 'sender', 'message', [{
+    id: 'gif', kind: 'gif', uri: gif, thumbnailUri: preview,
+  }]);
+
+  expect(stored?.uri).toBe('papyrus-chat://room/sender/message/0');
+  expect(stored?.thumbnailUri).toBe('papyrus-chat://room/sender/message/0-thumb');
+  expect(expoFetch).toHaveBeenCalledTimes(2);
+  expect(upload).toHaveBeenNthCalledWith(1, 'room/sender/message/0', bytes, {
+    contentType: 'image/gif', upsert: true,
+  });
+  expect(upload).toHaveBeenNthCalledWith(2, 'room/sender/message/0-thumb', bytes, {
+    contentType: 'image/gif', upsert: true,
+  });
+});
+
+it('keeps a non-Giphy external sticker URL unchanged', async () => {
+  const [stored] = await storeChatMedia('room', 'sender', 'message', [{
+    id: 'sticker', kind: 'sticker', uri: 'https://example.test/sticker.webp',
+  }]);
+
+  expect(stored?.uri).toBe('https://example.test/sticker.webp');
+  expect(expoFetch).not.toHaveBeenCalled();
+  expect(upload).not.toHaveBeenCalled();
 });
 
 it('refreshes the original and thumbnail independently from the current message', async () => {

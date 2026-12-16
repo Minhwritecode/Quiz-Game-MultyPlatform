@@ -1,5 +1,22 @@
 import { supabase } from '@/core/network/supabase';
 import type { QuestionSet } from '@/core/domain/models';
+import { mapRealtimeCloudNotification, type CloudNotification } from './pushNotifier';
+
+export function subscribeRealtimeUserNotifications(
+  userId: string,
+  onNotification: (notification: CloudNotification) => void
+): () => void {
+  if (!supabase || !userId) return () => undefined;
+  const channel = supabase.channel(`user-notifications:${userId}`)
+    .on('postgres_changes', {
+      event: 'INSERT', schema: 'public', table: 'user_notifications',
+    }, (payload: { new?: Record<string, unknown> }) => {
+      const row = payload.new;
+      if (!row || (row.user_id !== null && row.user_id !== userId)) return;
+      onNotification(mapRealtimeCloudNotification(row));
+    }).subscribe();
+  return () => { void supabase?.removeChannel(channel); };
+}
 
 export function subscribeRealtimeAdminGifts(
   userId: string,
@@ -10,13 +27,6 @@ export function subscribeRealtimeAdminGifts(
     questionSet?: QuestionSet;
     documentText?: string;
   }) => void,
-  onBroadcastNotif?: (notif: {
-    recipientId: string;
-    kind: 'system' | 'gift' | 'friend' | 'duel' | 'streak' | 'update';
-    title: string;
-    body: string;
-    actionRoute?: string;
-  }) => void
 ): () => void {
   if (!supabase || !userId) return () => undefined;
 
@@ -49,20 +59,6 @@ export function subscribeRealtimeAdminGifts(
           giftType: (p.giftType as 'question_set' | 'study_document' | 'vip_days' | 'streak_freeze') ?? 'question_set',
           questionSet: p.questionSet as QuestionSet | undefined,
           documentText: p.documentText as string | undefined,
-        });
-      }
-    })
-    .on('broadcast', { event: 'admin-notif' }, (msg: { payload?: Record<string, unknown> }) => {
-      if (!onBroadcastNotif) return;
-      const p = msg?.payload ?? {};
-      const rec = String(p.recipientId ?? 'all');
-      if (rec === 'all' || rec === userId) {
-        onBroadcastNotif({
-          recipientId: rec,
-          kind: (p.kind as 'system' | 'update') ?? 'system',
-          title: String(p.title || 'Thông báo mới'),
-          body: String(p.body || ''),
-          actionRoute: typeof p.actionRoute === 'string' ? p.actionRoute : '/',
         });
       }
     })

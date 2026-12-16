@@ -1,12 +1,20 @@
 import * as ImagePicker from 'expo-image-picker';
+import { File as ExpoFile } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { supabase } from '@/core/network/supabase';
 
 export interface PickedStoryMedia {
   mediaType: 'image' | 'video';
   uri: string;
-  thumbnailUri: string;
+  thumbnailUri: string | null;
   durationSec?: number;
+}
+
+export interface StoryMediaDraft {
+  mediaType: 'text' | 'image' | 'video';
+  imageUri: string | null;
+  videoUri: string | null;
+  thumbnailUri: string | null;
 }
 
 const STORAGE_BUCKET = 'papyrus-media';
@@ -461,54 +469,12 @@ export async function pickStoryMedia(kind: 'image' | 'video'): Promise<PickedSto
           const objectUrl = URL.createObjectURL(file);
           const { thumbnailUri, durationSec } = await captureFirstVideoFrameWeb(objectUrl);
 
-          const extGuess =
-            file.name.split('.').pop()?.toLowerCase() ||
-            (file.type.includes('webm') ? 'webm' : file.type.includes('quicktime') ? 'mov' : 'mp4');
-
-          // Upload both video & poster thumbnail to Supabase Storage (`papyrus-media`)
-          // so the story plays full-length across reloads and for all viewers on every device!
-          const [cloudVideoUrl, cloudThumbUrl, idbUri] = await Promise.all([
-            uploadMediaBlobToSupabaseStorage(
-              file,
-              'stories',
-              extGuess,
-              file.type || 'video/mp4'
-            ),
-            thumbnailUri
-              ? uploadDataUrlToSupabaseStorage(thumbnailUri, 'stories', 'jpg')
-              : Promise.resolve(null),
-            saveVideoBlobToIdb(file),
-          ]);
-
-          const finalThumb = cloudThumbUrl || thumbnailUri || '';
-
-          if (cloudVideoUrl) {
-            // Keep warm objectUrl in session cache for 0ms instant playback while storing permanent https:// URL!
-            liveBlobUrlCache.set(cloudVideoUrl, objectUrl);
-            resolve({
-              mediaType: 'video',
-              uri: cloudVideoUrl,
-              thumbnailUri: finalThumb,
-              durationSec,
-            });
-            return;
-          }
-
-          if (idbUri) {
-            URL.revokeObjectURL(objectUrl);
-            resolve({
-              mediaType: 'video',
-              uri: idbUri,
-              thumbnailUri: finalThumb,
-              durationSec,
-            });
-            return;
-          }
-
+          const idbUri = await saveVideoBlobToIdb(file);
+          if (idbUri) URL.revokeObjectURL(objectUrl);
           resolve({
             mediaType: 'video',
-            uri: objectUrl,
-            thumbnailUri: finalThumb,
+            uri: idbUri || objectUrl,
+            thumbnailUri: thumbnailUri || null,
             durationSec,
           });
         };
@@ -522,12 +488,8 @@ export async function pickStoryMedia(kind: 'image' | 'video'): Promise<PickedSto
 
     const file = await pickWebFileFast('image/*');
     if (!file) return null;
-    const { blob, previewUrl } = await cropAndCompressFileFastWeb(file, 540, 960, 0.82);
-    const cloudImgUrl = blob
-      ? await uploadMediaBlobToSupabaseStorage(blob, 'stories', 'jpg', 'image/jpeg')
-      : await uploadDataUrlToSupabaseStorage(previewUrl, 'stories', 'jpg');
-    const finalImg = cloudImgUrl || previewUrl;
-    return { mediaType: 'image', uri: finalImg, thumbnailUri: finalImg };
+    const { previewUrl } = await cropAndCompressFileFastWeb(file, 540, 960, 0.82);
+    return { mediaType: 'image', uri: previewUrl, thumbnailUri: previewUrl };
   }
 
   const result = await ImagePicker.launchImageLibraryAsync({
@@ -540,7 +502,53 @@ export async function pickStoryMedia(kind: 'image' | 'video'): Promise<PickedSto
   return {
     mediaType: isVid ? 'video' : 'image',
     uri: asset.uri,
-    thumbnailUri: asset.uri,
+    thumbnailUri: isVid ? null : asset.uri,
     durationSec: asset.duration ? Math.ceil(asset.duration / 1000) : undefined,
   };
+}
+
+async function uploadLocalStoryAsset(uri: string | null, fallbackType: string): Promise<string | null> {
+  if (!uri || /^https:\/\//i.test(uri)) return uri;
+  let source = uri;
+  if (source.startsWith(VIDEO_IDB_PREFIX)) {
+    const playable = await resolvePlayableVideoUri(source);
+    if (!playable) throw new Error('Không đọc được video đã chọn.');
+    source = playable;
+  }
+
+  let blob: Blob;
+  if (/^(file|content):/i.test(source)) {
+    const file = new ExpoFile(source);
+    blob = new Blob([await file.arrayBuffer()], { type: file.type || fallbackType });
+  } else {
+    const response = await fetch(source);
+    if (!response.ok) throw new Error('Không đọc được tệp story đã chọn.');
+    blob = await response.blob();
+  }
+  const type = blob.type || fallbackType;
+  const extension = type.includes('video/webm') ? 'webm'
+    : type.includes('video/quicktime') ? 'mov'
+      : type.includes('video/') ? 'mp4' : 'jpg';
+  const publicUrl = await uploadMediaBlobToSupabaseStorage(blob, 'stories', extension, type);
+  if (!publicUrl) throw new Error('Tải story lên cloud chưa thành công. Hãy kiểm tra mạng và thử lại.');
+  return publicUrl;
+}
+
+/** Upload local story files before publishing so cloud viewers can open them on every device. */
+export async function prepareStoryMedia(draft: StoryMediaDraft): Promise<StoryMediaDraft> {
+  if (draft.mediaType === 'video') {
+    const [videoUri, thumbnailUri] = await Promise.all([
+      uploadLocalStoryAsset(draft.videoUri, 'video/mp4'),
+      uploadLocalStoryAsset(draft.thumbnailUri, 'image/jpeg'),
+    ]);
+    return { ...draft, videoUri, thumbnailUri, imageUri: thumbnailUri };
+  }
+  if (draft.mediaType === 'image') {
+    const imageUri = await uploadLocalStoryAsset(draft.imageUri, 'image/jpeg');
+    const thumbnailUri = draft.thumbnailUri === draft.imageUri
+      ? imageUri
+      : await uploadLocalStoryAsset(draft.thumbnailUri, 'image/jpeg');
+    return { ...draft, imageUri, thumbnailUri };
+  }
+  return draft;
 }
