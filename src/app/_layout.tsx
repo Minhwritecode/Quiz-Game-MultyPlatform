@@ -29,6 +29,7 @@ import {
   registerScholarPresence,
   subscribeCommunityRealtime,
   subscribeRealtimeAdminGifts,
+  subscribeRealtimeUserNotifications,
   touchCurrentDeviceSession,
 } from '@/composition/platform';
 import { useNotificationStore } from '@/features/notifications/state/useNotificationStore';
@@ -248,6 +249,58 @@ function RootLayout() {
   }, [authUser?.id]);
 
   useEffect(() => {
+    const uid = authUser?.id;
+    if (!uid || process.env.NODE_ENV === 'test') return;
+    let active = true;
+    const isCurrentAccount = () => useAuthStore.getState().user?.id === uid;
+    const hydrate = () => {
+      if (active && isCurrentAccount()) {
+        void useNotificationStore.getState().hydrateCloudNotifications(uid);
+      }
+    };
+    hydrate();
+    const appStateSubscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') hydrate();
+    });
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') hydrate();
+    };
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+    const unsubscribe = subscribeRealtimeUserNotifications(uid, (notification) => {
+      if (!active || !isCurrentAccount() || pathnameRef.current.startsWith('/admin')) return;
+      const store = useNotificationStore.getState();
+      const alreadyReceived = store.notifications.some((item) => item.id === notification.id);
+      store.pushNotification({
+        id: notification.id,
+        recipientId: notification.userId ?? 'all',
+        kind: notification.kind,
+        title: notification.title,
+        body: notification.body,
+        actionRoute: notification.actionRoute,
+        read: notification.read,
+        createdAt: notification.createdAt,
+      }, !isAppActivelyForegrounded());
+      if (alreadyReceived || !isAppActivelyForegrounded() || pathnameRef.current.startsWith('/admin')) return;
+      useRouteRefreshStore.getState().showDropBanner({
+        kind: 'notification',
+        title: notification.title,
+        body: notification.body,
+        actionRoute: notification.actionRoute,
+      });
+    });
+    return () => {
+      active = false;
+      appStateSubscription.remove();
+      if (Platform.OS === 'web' && typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
+      unsubscribe();
+    };
+  }, [authUser?.id]);
+
+  useEffect(() => {
     if (process.env.NODE_ENV === 'test') return;
     return registerScholarPresence(authUser?.id);
   }, [authUser?.id]);
@@ -288,7 +341,7 @@ function RootLayout() {
     const unsubscribeGifts = subscribeRealtimeAdminGifts(
       authUser.id,
       (gift) => {
-        if (window?.location?.pathname?.startsWith?.('/admin')) return;
+        if (pathnameRef.current.startsWith('/admin')) return;
         void useNotificationStore.getState().syncCloudGifts(authUser.id);
         const foreground = isAppActivelyForegrounded();
         useNotificationStore.getState().pushNotification(
@@ -309,30 +362,6 @@ function RootLayout() {
             title: `🎁 Quà tặng mới: ${gift.title}`,
             body: gift.message || 'Chạm để mở Kho quà trên Trang cá nhân!',
             actionRoute: '/profile',
-          });
-        }
-      },
-      (notif) => {
-        if (window?.location?.pathname?.startsWith?.('/admin')) return;
-        const foreground = isAppActivelyForegrounded();
-        useNotificationStore.getState().pushNotification(
-          {
-            recipientId: notif.recipientId,
-            kind: notif.kind,
-            title: notif.title,
-            body: notif.body,
-            actionRoute: notif.actionRoute ?? '/',
-          },
-          !foreground
-        );
-        if (!foreground) {
-          sfx.playIncomingAlert();
-        } else {
-          useRouteRefreshStore.getState().showDropBanner({
-            kind: 'notification',
-            title: notif.title,
-            body: notif.body,
-            actionRoute: notif.actionRoute ?? '/',
           });
         }
       }

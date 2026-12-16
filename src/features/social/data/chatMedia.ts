@@ -6,6 +6,16 @@ import type { SocialMediaItem } from '../domain/models';
 const prefix = 'papyrus-chat://';
 const bucket = 'papyrus-chat';
 
+function isGiphyMedia(uri: string): boolean {
+  try {
+    const url = new URL(uri);
+    return url.protocol === 'https:' &&
+      (url.hostname === 'giphy.com' || url.hostname.endsWith('.giphy.com'));
+  } catch {
+    return false;
+  }
+}
+
 export function isChatMedia(uri: string): boolean {
   return uri.startsWith(prefix);
 }
@@ -40,7 +50,8 @@ export async function storeChatMedia(
 ): Promise<SocialMediaItem[]> {
   async function store(uri: string, part: string, mime?: string): Promise<string> {
     if (uri.startsWith(prefix + conversationId + '/')) return uri;
-    if (!isChatMedia(uri) && !/^(blob:|file:|content:|data:(image|video)\/)/i.test(uri)) return uri;
+    const fromGiphy = isGiphyMedia(uri);
+    if (!isChatMedia(uri) && !/^(blob:|file:|content:|data:(image|video)\/)/i.test(uri) && !fromGiphy) return uri;
     const source = await resolveChatMedia(uri);
     if (!source || !supabase) throw new Error('Không thể đọc tệp đính kèm.');
     let bytes: ArrayBuffer;
@@ -63,7 +74,7 @@ export async function storeChatMedia(
   }
 
   return Promise.all(attachments.map(async (item, index) => {
-    if (item.kind !== 'image' && item.kind !== 'video') return item;
+    if (item.kind !== 'image' && item.kind !== 'video' && item.kind !== 'gif' && item.kind !== 'sticker') return item;
     const uri = await store(item.uri, String(index), item.mimeType);
     const thumbnailUri = item.thumbnailUri && item.thumbnailUri !== item.uri
       ? await store(item.thumbnailUri, `${index}-thumb`, 'image/jpeg') : uri;

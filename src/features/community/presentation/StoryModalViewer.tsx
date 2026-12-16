@@ -23,7 +23,9 @@ import { radii, spacing, typography } from '@/core/theme/tokens';
 import {
   getImmediatePlayableVideoUri,
   pickStoryMedia,
+  prepareStoryMedia,
   resolvePlayableVideoUri,
+  type StoryMediaDraft,
 } from '@/composition/platform';
 import { usePapyrusStore } from '@/core/state/usePapyrusStore';
 import { VideoCoverEditorModal } from '@/features/social/presentation/VideoCoverEditorModal';
@@ -1001,6 +1003,8 @@ function StoryComposerModalInner({
   const [thumbnailUri, setThumbnailUri] = useState<string | null>(initialDraft?.imageUri ?? null);
   const [durationSec, setDurationSec] = useState<number | undefined>(undefined);
   const [picking, setPicking] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [publishError, setPublishError] = useState<string | null>(null);
   const [pinnedOnProfile, setPinnedOnProfile] = useState(false);
   const [coverEditorOpen, setCoverEditorOpen] = useState(false);
   const [stickerModalOpen, setStickerModalOpen] = useState(false);
@@ -1033,13 +1037,50 @@ function StoryComposerModalInner({
 
   const previewThumb = thumbnailUri || imageUri;
 
+  const handlePublish = async () => {
+    if (picking || publishing || (!text.trim() && !imageUri && !videoUri)) return;
+    setPublishing(true);
+    setPublishError(null);
+    try {
+      const draft: StoryMediaDraft = {
+        mediaType,
+        imageUri,
+        videoUri,
+        thumbnailUri: thumbnailUri || imageUri,
+      };
+      const readyMedia = await prepareStoryMedia(draft);
+      onPublish({
+        text: text.trim(),
+        subtext: subtext.trim(),
+        gradient: activeGrad.colors,
+        mediaType,
+        imageUri: readyMedia.imageUri,
+        videoUri: readyMedia.videoUri,
+        thumbnailUri: readyMedia.thumbnailUri,
+        durationSec,
+        isHighlight: pinnedOnProfile,
+        pinnedOnProfile,
+      });
+      setText('');
+      setImageUri(null);
+      setVideoUri(null);
+      setThumbnailUri(null);
+      setMediaType('text');
+      onClose();
+    } catch (error) {
+      setPublishError(error instanceof Error ? error.message : 'Không thể tải story lên. Vui lòng thử lại.');
+    } finally {
+      setPublishing(false);
+    }
+  };
+
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible transparent animationType="slide" onRequestClose={() => { if (!publishing) onClose(); }}>
       <View style={styles.viewerBackdrop}>
         <Card style={[styles.composerCard, { backgroundColor: palette.paper }]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <Text style={[typography.title, { color: palette.ink }]}>Tạo tin mới (24h)</Text>
-            <Pressable onPress={onClose} hitSlop={8}>
+            <Pressable disabled={publishing} onPress={onClose} hitSlop={8}>
               <AppIcon name="close" size={22} color={palette.inkMuted} />
             </Pressable>
           </View>
@@ -1258,32 +1299,18 @@ function StoryComposerModalInner({
             </Text>
           </Pressable>
 
+          {publishError ? (
+            <Text accessibilityRole="alert" style={[typography.caption, { color: palette.danger }]}>
+              {publishError}
+            </Text>
+          ) : null}
           <Button
             variant="primary"
-            disabled={picking || (!text.trim() && !imageUri && !videoUri)}
-            onPress={() => {
-              onPublish({
-                text: text.trim(),
-                subtext: subtext.trim(),
-                gradient: activeGrad.colors,
-                mediaType,
-                imageUri,
-                videoUri,
-                thumbnailUri: thumbnailUri || imageUri,
-                durationSec,
-                isHighlight: pinnedOnProfile,
-                pinnedOnProfile,
-              });
-              setText('');
-              setImageUri(null);
-              setVideoUri(null);
-              setThumbnailUri(null);
-              setMediaType('text');
-              onClose();
-            }}
+            disabled={picking || publishing || (!text.trim() && !imageUri && !videoUri)}
+            onPress={() => void handlePublish()}
             fullWidth
           >
-            {picking ? 'Đang tải tệp...' : 'Đăng tin'}
+            {picking ? 'Đang xử lý tệp...' : publishing ? 'Đang tải story lên...' : 'Đăng tin'}
           </Button>
         </Card>
 

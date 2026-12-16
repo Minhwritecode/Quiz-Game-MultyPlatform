@@ -6,7 +6,10 @@ import {
   broadcastAdminNotificationToCloud,
   dispatchExternalNotification,
   fetchCloudGiftsForCurrentUser,
+  fetchCloudNotificationsForCurrentUser,
+  markCloudNotificationsRead,
   sendAdminGiftToCloud,
+  type CloudNotification,
 } from '@/composition/platform';
 
 export type AppNotificationKind =
@@ -78,9 +81,11 @@ interface NotificationState {
   toggleQuietMode: () => void;
   toggleGroupSimilar: () => void;
   pushNotification: (
-    item: Omit<AppNotificationItem, 'id' | 'read' | 'createdAt'>,
+    item: Omit<AppNotificationItem, 'id' | 'read' | 'createdAt'> &
+      Partial<Pick<AppNotificationItem, 'id' | 'read' | 'createdAt'>>,
     alsoSendExternal?: boolean
   ) => void;
+  hydrateCloudNotifications: (userId: string) => Promise<void>;
   markRead: (id: string, viewerId?: string) => void;
   markAllRead: (userId?: string | null) => void;
   dismissNotification: (id: string, viewerId?: string) => void;
@@ -131,15 +136,19 @@ export const useNotificationStore = create<NotificationState>()(
         const entry: AppNotificationItem = {
           ...item,
           body: safeBody,
-          id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          read: false,
+          id: item.id ?? `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          read: item.read ?? false,
           readByUserIds: [],
           dismissedByUserIds: [],
-          createdAt: new Date().toISOString(),
+          createdAt: item.createdAt ?? new Date().toISOString(),
         };
-        set((state) => ({
-          notifications: [entry, ...state.notifications].slice(0, 120),
-        }));
+        let inserted = false;
+        set((state) => {
+          if (state.notifications.some((n) => n.id === entry.id)) return state;
+          inserted = true;
+          return { notifications: [entry, ...state.notifications].slice(0, 120) };
+        });
+        if (!inserted) return;
 
         // If sent from Admin Console: broadcast to connected User devices ONLY — NEVER pop toast on the Admin session itself!
         if (item.fromAdminConsole) {
@@ -166,7 +175,28 @@ export const useNotificationStore = create<NotificationState>()(
         }
       },
 
+      hydrateCloudNotifications: async (userId) => {
+        if (!userId) return;
+        const rows = await fetchCloudNotificationsForCurrentUser(userId);
+        if (!rows.length) return;
+        const mapped = rows.map((row: CloudNotification): AppNotificationItem => ({
+          ...row,
+          recipientId: row.userId ?? 'all',
+          readByUserIds: row.read ? [userId] : [],
+          dismissedByUserIds: [],
+          read: row.read,
+        }));
+        set((state) => {
+          const byId = new Map(state.notifications.map((item) => [item.id, item]));
+          for (const item of mapped) byId.set(item.id, item);
+          return { notifications: [...byId.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 120) };
+        });
+      },
+
       markRead: (id, viewerId = 'guest') => {
+        if (viewerId !== 'guest' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+          void markCloudNotificationsRead([id]);
+        }
         set((state) => ({
           notifications: state.notifications.map((n) => {
             if (n.id !== id) return n;
@@ -179,6 +209,13 @@ export const useNotificationStore = create<NotificationState>()(
 
       markAllRead: (userId) => {
         const viewer = userId || 'guest';
+        if (userId && userId !== 'guest') {
+          const visibleCloudIds = get().notifications
+            .filter((n) => n.recipientId === 'all' || n.recipientId === userId)
+            .map((n) => n.id)
+            .filter((id) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id));
+          void markCloudNotificationsRead(visibleCloudIds);
+        }
         set((state) => ({
           notifications: state.notifications.map((n) => {
             if (n.recipientId === 'all' || !userId || n.recipientId === userId) {

@@ -283,23 +283,77 @@ export async function broadcastAdminNotificationToCloud(input: {
 }): Promise<void> {
   if (!supabase) return;
   try {
-    const ch = supabase.channel('papyrus:admin-broadcasts');
-    ch.subscribe((status: string) => {
-      if (status === 'SUBSCRIBED') {
-        void ch
-          .send({
-            type: 'broadcast',
-            event: 'admin-notif',
-            payload: input,
-          })
-          .finally(() => {
-            setTimeout(() => void supabase?.removeChannel(ch), 1200);
-          });
-      }
+    const { error } = await supabase.rpc('publish_admin_notification', {
+      p_user_id: input.recipientId === 'all' ? null : input.recipientId,
+      p_kind: input.kind,
+      p_title: input.title,
+      p_body: input.body,
+      p_action_route: input.actionRoute ?? '/',
     });
+    if (error) throw error;
   } catch {
     // Ignore
   }
+}
+
+export interface CloudNotification {
+  id: string;
+  userId: string | null;
+  kind: 'system' | 'gift' | 'friend' | 'duel' | 'streak' | 'update';
+  title: string;
+  body: string;
+  actionRoute: string;
+  read: boolean;
+  createdAt: string;
+}
+
+function mapCloudNotification(row: Record<string, unknown>): CloudNotification {
+  return {
+    id: String(row.id),
+    userId: typeof row.user_id === 'string' ? row.user_id : null,
+    kind: (row.kind as CloudNotification['kind']) ?? 'system',
+    title: String(row.title ?? 'Thông báo mới'),
+    body: String(row.body ?? ''),
+    actionRoute: typeof row.action_route === 'string' ? row.action_route : '/',
+    read: Boolean(row.read),
+    createdAt: String(row.created_at ?? new Date().toISOString()),
+  };
+}
+
+export async function fetchCloudNotificationsForCurrentUser(userId: string): Promise<CloudNotification[]> {
+  if (!supabase || !userId) return [];
+  try {
+    const { data, error } = await supabase.from('user_notifications')
+      .select('id,user_id,kind,title,body,action_route,read,created_at')
+      .or(`user_id.is.null,user_id.eq.${userId}`)
+      .order('created_at', { ascending: false }).limit(60);
+    if (error || !Array.isArray(data)) return [];
+    const notificationIds = data.map((row: Record<string, unknown>) => String(row.id));
+    const receipts = notificationIds.length
+      ? await supabase.from('user_notification_reads').select('notification_id')
+        .eq('user_id', userId).in('notification_id', notificationIds)
+      : { data: [], error: null };
+    const readIds = new Set((receipts.data ?? []).map((row: { notification_id: string }) => row.notification_id));
+    return data.map((row: Record<string, unknown>) => {
+      const notification = mapCloudNotification(row);
+      return { ...notification, read: notification.read || readIds.has(notification.id) };
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function markCloudNotificationsRead(notificationIds: string[]): Promise<void> {
+  if (!supabase || notificationIds.length === 0) return;
+  try {
+    await supabase.rpc('mark_user_notifications_read', { p_notification_ids: notificationIds });
+  } catch {
+    // The local read state still works when offline; hydration reconciles it when possible.
+  }
+}
+
+export function mapRealtimeCloudNotification(row: Record<string, unknown>): CloudNotification {
+  return mapCloudNotification(row);
 }
 
 export async function fetchCloudGiftsForCurrentUser(): Promise<
