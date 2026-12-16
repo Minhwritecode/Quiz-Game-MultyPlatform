@@ -1,4 +1,6 @@
 import * as Linking from 'expo-linking';
+import Constants from 'expo-constants';
+import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { AppError, errorMessage, serviceFailure } from '@/core/domain/failure';
 import { supabase } from '@/core/network/supabase';
@@ -112,6 +114,29 @@ export async function getCurrentUser(): Promise<AppUser | null> {
 
 export async function signOut(): Promise<void> {
   if (!supabase) return;
+  const unregisterPushToken = (async () => {
+    try {
+      const { data: auth } = await supabase.auth.getUser();
+      if (Platform.OS === 'web' && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        const registration = await navigator.serviceWorker.getRegistration();
+        const subscription = await registration?.pushManager.getSubscription();
+        if (auth.user && subscription) {
+          await supabase.rpc('unregister_user_web_push_subscription', { p_endpoint: subscription.endpoint });
+          await subscription.unsubscribe();
+        }
+        return;
+      }
+      const permission = await Notifications.getPermissionsAsync();
+      const projectId = Constants.expoConfig?.extra?.eas?.projectId;
+      if (auth.user && permission.granted && projectId) {
+        const token = await Notifications.getExpoPushTokenAsync({ projectId });
+        await supabase.rpc('unregister_user_push_token', { p_token: token.data });
+      }
+    } catch {
+      // Clearing the local auth session must still work if push cleanup is offline.
+    }
+  })();
+  await Promise.race([unregisterPushToken, new Promise<void>((resolve) => setTimeout(resolve, 700))]);
   // Fast local session wipe + bounded remote revoke so slow network NEVER delays Sign Out!
   const remoteSignOut = supabase.auth.signOut({ scope: 'local' }).catch(() => undefined);
   await Promise.race([

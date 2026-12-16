@@ -15,6 +15,7 @@ import {
 } from '../state/useNotificationStore';
 import {
   getExternalNotificationPermission,
+  registerDevicePushTokenIfPermitted,
   requestExternalNotificationPermission,
   type ExternalPermissionState,
 } from '@/composition/platform';
@@ -100,11 +101,16 @@ export function NotificationBell() {
   const handleEnableExternal = async () => {
     const next = await requestExternalNotificationPermission();
     setPermState(next);
-    setStatusNotice(
-      next === 'granted'
-        ? '✅ Đã bật thông báo đẩy! Bạn sẽ nhận tin quan trọng ngay cả khi rời ứng dụng.'
-        : 'Trình duyệt/thiết bị chưa cấp quyền thông báo. Bạn vẫn nhận đủ thông báo trong ứng dụng.'
-    );
+    if (next !== 'granted') {
+      setStatusNotice('Trình duyệt/thiết bị chưa cấp quyền thông báo. Bạn vẫn nhận thông báo trong hộp thư Papyrus.');
+      return;
+    }
+    const registered = userId ? await registerDevicePushTokenIfPermitted() : false;
+    setStatusNotice(registered
+      ? '✅ Đã bật push máy chủ; thiết bị có thể nhận thông báo khi Papyrus đang đóng.'
+      : userId
+        ? 'Đã cấp quyền. Push máy chủ chưa đăng ký được; thông báo vẫn lưu trong hộp thư Papyrus.'
+        : 'Đã cấp quyền. Hãy đăng nhập để đăng ký push máy chủ cho thiết bị này.');
   };
 
   const handleClaimGift = async (gift: AdminGiftItem) => {

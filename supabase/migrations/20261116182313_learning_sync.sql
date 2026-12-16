@@ -1,29 +1,29 @@
 -- Group B uses one revision stream for sources and completed attempts. Only RPCs
 -- may mutate these tables as a client. Service-role maintenance must honor the
 -- same owner lock and assign revisions (physical deletion is account cleanup only).
-create sequence private.learning_revision_seq;
+create sequence if not exists private.learning_revision_seq;
 revoke all on sequence private.learning_revision_seq from public, anon, authenticated;
 
 alter table public.source_documents
-  add column revision bigint not null default 0,
-  add column updated_at timestamptz not null default now(),
-  add column is_deleted boolean not null default false,
-  add column sync_envelope_extra jsonb not null default '{}',
-  add column sync_payload_extra jsonb not null default '{}';
+  add column if not exists revision bigint not null default 0,
+  add column if not exists updated_at timestamptz not null default now(),
+  add column if not exists is_deleted boolean not null default false,
+  add column if not exists sync_envelope_extra jsonb not null default '{}',
+  add column if not exists sync_payload_extra jsonb not null default '{}';
 alter table public.attempts
   alter column score type numeric,
   alter column duration_ms type numeric,
-  add column correct_count integer not null default 0,
-  add column revision bigint not null default 0,
-  add column updated_at timestamptz not null default now(),
-  add column is_deleted boolean not null default false,
-  add column sync_envelope_extra jsonb not null default '{}',
-  add column sync_payload_extra jsonb not null default '{}';
+  add column if not exists correct_count integer not null default 0,
+  add column if not exists revision bigint not null default 0,
+  add column if not exists updated_at timestamptz not null default now(),
+  add column if not exists is_deleted boolean not null default false,
+  add column if not exists sync_envelope_extra jsonb not null default '{}',
+  add column if not exists sync_payload_extra jsonb not null default '{}';
 alter table public.attempt_answers
   alter column time_ms type numeric,
   alter column chosen_index type integer,
-  add column position integer not null default 0,
-  add column sync_extra jsonb not null default '{}';
+  add column if not exists position integer not null default 0,
+  add column if not exists sync_extra jsonb not null default '{}';
 -- Preserve legacy rows and give every document a nonzero, globally unique cursor.
 update public.source_documents set revision = nextval('private.learning_revision_seq'), updated_at = created_at;
 update public.attempts a set revision = nextval('private.learning_revision_seq'),
@@ -32,13 +32,13 @@ update public.attempts a set revision = nextval('private.learning_revision_seq')
 with ordered as (
   select id, row_number() over (partition by attempt_id order by id) - 1 as position from public.attempt_answers
 ) update public.attempt_answers a set position = o.position from ordered o where o.id = a.id;
-create index source_documents_owner_revision on public.source_documents(user_id, revision);
-create index attempts_owner_revision on public.attempts(user_id, revision);
-create index attempts_set_id on public.attempts(set_id);
-create index attempt_answers_attempt_position on public.attempt_answers(attempt_id, position);
-create index attempt_answers_question_id on public.attempt_answers(question_id);
+create index if not exists source_documents_owner_revision on public.source_documents(user_id, revision);
+create index if not exists attempts_owner_revision on public.attempts(user_id, revision);
+create index if not exists attempts_set_id on public.attempts(set_id);
+create index if not exists attempt_answers_attempt_position on public.attempt_answers(attempt_id, position);
+create index if not exists attempt_answers_question_id on public.attempt_answers(question_id);
 
-create table private.learning_sync_receipts (
+create table if not exists private.learning_sync_receipts (
   owner_id uuid not null references auth.users(id) on delete cascade,
   mutation_id uuid not null,
   request jsonb not null,
@@ -49,7 +49,7 @@ alter table private.learning_sync_receipts enable row level security;
 revoke all on private.learning_sync_receipts from public, anon, authenticated;
 
 -- Reconstruct known fields from normalized rows; retain forward-compatible extras.
-create function private.learning_document(owner uuid, kind text, target uuid) returns jsonb
+create or replace function private.learning_document(owner uuid, kind text, target uuid) returns jsonb
 language sql stable set search_path = '' as $$
   select s.sync_envelope_extra || jsonb_build_object(
     'entity', 'source_documents', 'id', s.id, 'revision', s.revision::text,
@@ -70,7 +70,7 @@ language sql stable set search_path = '' as $$
 $$;
 revoke all on function private.learning_document(uuid,text,uuid) from public, anon, authenticated;
 
-create function private.sync_push_learning(mutation_id uuid, base_revision text, entity text, document jsonb)
+create or replace function private.sync_push_learning(mutation_id uuid, base_revision text, entity text, document jsonb)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   uid uuid := auth.uid(); target uuid; row_owner uuid; current_revision bigint;
@@ -201,7 +201,7 @@ begin
 end;
 $$;
 
-create function private.sync_pull_learning(after_revision text) returns jsonb
+create or replace function private.sync_pull_learning(after_revision text) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare uid uuid := auth.uid(); docs jsonb; cursor text; more boolean;
 begin
@@ -225,11 +225,11 @@ end;
 $$;
 
 -- Definer implementations stay in the unexposed schema. Public RPCs are invokers.
-create function public.sync_push_learning(mutation_id uuid, base_revision text, entity text, document jsonb)
+create or replace function public.sync_push_learning(mutation_id uuid, base_revision text, entity text, document jsonb)
 returns jsonb language sql security invoker set search_path = '' as $$
   select private.sync_push_learning(mutation_id,base_revision,entity,document);
 $$;
-create function public.sync_pull_learning(after_revision text default '0')
+create or replace function public.sync_pull_learning(after_revision text default '0')
 returns jsonb language sql security invoker set search_path = '' as $$
   select private.sync_pull_learning(after_revision);
 $$;

@@ -13,6 +13,7 @@ import {
   persistCommunityToSupabase,
   persistConversationToSupabase,
   persistFollowEdgeToSupabase,
+  respondFollowRequestToSupabase,
   persistFriendRequestToSupabase,
   persistModerationCaseToSupabase,
   persistSocialPostToSupabase,
@@ -305,6 +306,7 @@ interface SocialStoreState {
   ) => Promise<boolean>;
   receiveChatDelivery: (uid: string, event: ChatDelivery) => boolean;
   syncCloudDirectory: () => Promise<void>;
+  loadSocialProfile: (profileId: string) => Promise<void>;
   incrementProfileView: (targetUserId: string, viewerId: string) => void;
 
   // Social Graph (1-Way Follow vs 2-Way Friendship + Close Friends + Block/Mute/Restrict)
@@ -502,6 +504,7 @@ interface SocialStoreState {
     replyTo?: DirectOrGroupMessage['replyTo'];
     forwardedFromName?: string;
   }) => DirectOrGroupMessage | null;
+  retryChatMessage: (messageId: string, senderId: string) => void;
   editOrRecallChatMessage: (
     messageId: string,
     senderId: string,
@@ -1084,6 +1087,23 @@ export const useSocialStore = create<SocialStoreState>()(
           });
         },
 
+        loadSocialProfile: async (profileId) => {
+          if (!profileId) return;
+          const scope = get().activeScopeUserId;
+          const snap = await fetchSocialHydrationSnapshot(profileId);
+          if (!snap || (snap.viewerId !== 'guest' && get().activeScopeUserId !== scope)) return;
+          const profile = snap.profiles.find((item) => item.id === profileId);
+          if (profile) set((state) => ({ profilesById: { ...state.profilesById, [profileId]: profile } }));
+          if (snap.posts.length) {
+            set((state) => {
+              const byId = new Map(state.posts.map((post) => [post.id, post]));
+              for (const post of snap.posts) byId.set(post.id, post);
+              return { posts: [...byId.values()].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)) };
+            });
+          }
+          if (snap.stories.length) useCommunityStore.getState().mergeCloudStories(snap.stories);
+        },
+
         incrementProfileView: (targetUserId, viewerId) => {
           if (!targetUserId || !viewerId || viewerId === 'guest' || targetUserId === viewerId) {
             return;
@@ -1150,6 +1170,7 @@ export const useSocialStore = create<SocialStoreState>()(
                   (f) => !(f.followingId === ownerId && f.followerId === followerId)
                 ),
           }));
+          void respondFollowRequestToSupabase(ownerId, followerId, accept);
         },
 
         toggleCloseFriend: (userId, targetId) => {
@@ -2499,6 +2520,27 @@ export const useSocialStore = create<SocialStoreState>()(
           });
 
           return msg;
+        },
+
+        retryChatMessage: (messageId, senderId) => {
+          const state = get();
+          if (senderId === 'guest' || senderId !== state.activeScopeUserId) return;
+          const message = state.chatMessages.find((item) => item.id === messageId);
+          const conversation = state.conversations.find((item) => item.id === message?.conversationId);
+          if (!message || message.senderId !== senderId || message.deliveryStatus !== 'failed' ||
+              !conversation?.memberIds.includes(senderId)) return;
+          set((current) => ({
+            chatMessages: current.chatMessages.map((item) => item.id === messageId
+              ? { ...item, deliveryStatus: 'sent' } : item),
+          }));
+          void persistChatMessageToSupabase(conversation, { ...message, deliveryStatus: 'sent' })
+            .then((delivered) => {
+              if (get().activeScopeUserId !== senderId) return;
+              set((current) => ({
+                chatMessages: current.chatMessages.map((item) => item.id === messageId
+                  ? { ...item, deliveryStatus: delivered ? 'delivered' : 'failed' } : item),
+              }));
+            });
         },
 
         editOrRecallChatMessage: (messageId, senderId, mode, newText) => {

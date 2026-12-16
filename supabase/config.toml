@@ -26,3 +26,6 @@ verify_jwt = true
 [functions.papybot]
 verify_jwt = true
 
+[functions.send-user-notification-push]
+verify_jwt = true
+

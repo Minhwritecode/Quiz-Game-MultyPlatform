@@ -53,6 +53,7 @@ jest.mock('@/composition/social', () => ({
   persistCommunityToSupabase: jest.fn().mockResolvedValue(false),
   persistConversationToSupabase: jest.fn().mockResolvedValue(false),
   persistFollowEdgeToSupabase: jest.fn().mockResolvedValue(false),
+  respondFollowRequestToSupabase: jest.fn().mockResolvedValue(false),
   persistFriendRequestToSupabase: jest.fn().mockResolvedValue(false),
   persistModerationCaseToSupabase: jest.fn().mockResolvedValue(false),
   persistSocialPostToSupabase: jest.fn().mockResolvedValue(false),

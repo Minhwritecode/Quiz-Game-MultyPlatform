@@ -2,6 +2,7 @@ import { storeChatMedia } from './chatMedia';
 import { Platform } from 'react-native';
 import { fetch } from 'expo/fetch';
 import { supabase } from '@/core/network/supabase';
+import { dispatchPendingNotificationPush } from '@/features/notifications/data/pushNotifier';
 import type { ScholarStory } from '@/features/community/domain/models';
 import type {
   AdminManagedDocument,
@@ -261,15 +262,16 @@ function mapConversation(
  * Hydrates full real-data Social Snapshot from Supabase (Posts, Stories, Communities,
  * Conversations, Messages, Follows, Friend Requests & Profiles).
  */
-export async function fetchSocialHydrationSnapshot(): Promise<CloudSocialSnapshot | null> {
+export async function fetchSocialHydrationSnapshot(targetProfileId?: string): Promise<CloudSocialSnapshot | null> {
   if (!supabase) return null;
   try {
-    const uid = await getAuthenticatedUserId();
+    const uid = await getAuthenticatedUserId() ?? (targetProfileId ? 'guest' : null);
     if (!uid) return null;
 
     const [
       ownSettingsRes,
       profilesRes,
+      targetProfileRes,
       postsRes,
       storiesRes,
       commsRes,
@@ -280,10 +282,13 @@ export async function fetchSocialHydrationSnapshot(): Promise<CloudSocialSnapsho
       followsRes,
       freqsRes,
     ] = await Promise.allSettled([
-      supabase.from('profiles').select('id, is_private, show_online_status').eq('id', uid).maybeSingle(),
+      uid === 'guest'
+        ? Promise.resolve({ data: null, error: null })
+        : supabase.from('profiles').select('id, is_private, show_online_status').eq('id', uid).maybeSingle(),
       supabase.from('scholar_directory').select('id, display_name, avatar_url, total_score').order('total_score', { ascending: false }).limit(80),
-      supabase.from('social_posts').select('*').order('created_at', { ascending: false }).limit(100),
-      supabase.from('social_stories').select('*').order('created_at', { ascending: false }).limit(80),
+      targetProfileId ? supabase.rpc('get_social_profile', { p_profile_id: targetProfileId }) : Promise.resolve({ data: null, error: null }),
+      (targetProfileId ? supabase.from('social_posts').select('*').eq('author_id', targetProfileId) : supabase.from('social_posts').select('*')).order('created_at', { ascending: false }).limit(targetProfileId ? 100 : 100),
+      (targetProfileId ? supabase.from('social_stories').select('*').eq('author_id', targetProfileId) : supabase.from('social_stories').select('*')).order('created_at', { ascending: false }).limit(targetProfileId ? 100 : 80),
       supabase.from('social_communities').select('*').order('created_at', { ascending: true }).limit(40),
       supabase.from('social_community_members').select('*').limit(300),
       supabase.from('social_community_events').select('*').order('starts_at', { ascending: true }).limit(60),
@@ -297,6 +302,16 @@ export async function fetchSocialHydrationSnapshot(): Promise<CloudSocialSnapsho
       profilesRes.status === 'fulfilled' && Array.isArray(profilesRes.value.data)
         ? profilesRes.value.data.map((r) => mapProfileRow(r as Record<string, unknown>))
         : [];
+
+    if (targetProfileRes.status === 'fulfilled') {
+      const row = Array.isArray(targetProfileRes.value.data)
+        ? targetProfileRes.value.data[0]
+        : targetProfileRes.value.data;
+      if (row && typeof row === 'object') {
+        const profile = mapProfileRow(row as Record<string, unknown>);
+        if (!profiles.some((item) => item.id === profile.id)) profiles.push(profile);
+      }
+    }
 
     const profileMap = new Map<string, SocialUserProfile>();
     for (const p of profiles) profileMap.set(p.id, p);
@@ -791,7 +806,30 @@ export async function persistFollowEdgeToSupabase(
       status,
       is_close_friend: isCloseFriend,
     });
-    return !error;
+    if (error) return false;
+    void dispatchPendingNotificationPush();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function respondFollowRequestToSupabase(
+  ownerId: string, followerId: string, accept: boolean
+): Promise<boolean> {
+  if (!supabase || !isValidUuid(ownerId) || !isValidUuid(followerId)) return false;
+  try {
+    const uid = await getAuthenticatedUserId();
+    if (!uid || uid !== ownerId) return false;
+    const request = supabase.from('social_follows').update({ status: 'accepted' })
+      .eq('follower_id', followerId).eq('following_id', ownerId).eq('status', 'pending');
+    const { error } = accept
+      ? await request
+      : await supabase.from('social_follows').delete()
+          .eq('follower_id', followerId).eq('following_id', ownerId).eq('status', 'pending');
+    if (error) return false;
+    if (accept) void dispatchPendingNotificationPush();
+    return true;
   } catch {
     return false;
   }
@@ -822,7 +860,9 @@ export async function persistFriendRequestToSupabase(
       },
       { onConflict: 'sender_id,receiver_id' }
     );
-    return !error;
+    if (error) return false;
+    void dispatchPendingNotificationPush();
+    return true;
   } catch {
     return false;
   }
@@ -944,7 +984,9 @@ export async function persistChatMessageToSupabase(
       return !error;
     }
     const { error } = await supabase.from('chat_messages').upsert(fullRow, { ignoreDuplicates: true });
-    return !error;
+    if (error) return false;
+    void dispatchPendingNotificationPush();
+    return true;
   } catch {
     return false;
   }

@@ -84,3 +84,4 @@ expo-env.d.ts
 # Standalone Remotion video production studio dependencies & temp renders
 video-onboarding/node_modules/
 video-onboarding/out/
+.vercel/

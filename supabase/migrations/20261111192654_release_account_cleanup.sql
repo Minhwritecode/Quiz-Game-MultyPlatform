@@ -11,5 +11,6 @@ begin
 end;
 $$;
 revoke all on function private.cleanup_account_rooms() from public, anon, authenticated;
+drop trigger if exists cleanup_account_rooms_before_delete on auth.users;
 create trigger cleanup_account_rooms_before_delete
 before delete on auth.users for each row execute function private.cleanup_account_rooms();
