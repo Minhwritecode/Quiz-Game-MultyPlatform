@@ -47,25 +47,7 @@ export function subscribeRealtimeAdminGifts(
     )
     .subscribe();
 
-  const rtChannel = supabase
-    .channel('papyrus:admin-broadcasts')
-    .on('broadcast', { event: 'admin-gift' }, (msg: { payload?: Record<string, unknown> }) => {
-      const p = msg?.payload ?? {};
-      const rec = String(p.recipientId ?? '');
-      if (rec === 'all' || rec === userId) {
-        onGift({
-          title: String(p.title || 'Học liệu từ Admin'),
-          message: String(p.message || 'Mở Hồ sơ cá nhân để nhận ngay!'),
-          giftType: (p.giftType as 'question_set' | 'study_document' | 'vip_days' | 'streak_freeze') ?? 'question_set',
-          questionSet: p.questionSet as QuestionSet | undefined,
-          documentText: p.documentText as string | undefined,
-        });
-      }
-    })
-    .subscribe();
-
   return () => {
     void supabase?.removeChannel(pgChannel);
-    void supabase?.removeChannel(rtChannel);
   };
 }

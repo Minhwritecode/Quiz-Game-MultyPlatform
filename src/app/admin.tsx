@@ -19,14 +19,18 @@ import { usePapyrusStore } from '@/core/state/usePapyrusStore';
 import { useModerationStore } from '@/features/moderation/state/useModerationStore';
 import { useNotificationStore, type AdminGiftItem } from '@/features/notifications/state/useNotificationStore';
 import { useSocialStore } from '@/features/social/state/useSocialStore';
+import { useAuthStore } from '@/core/state/useAuthStore';
+import { dependencies } from '@/composition/dependencies';
 import type {
   AdminManagedDocument,
   ModerationActionKind,
   SocialUserProfile,
 } from '@/features/social/domain/models';
 import {
+  broadcastAdminNotificationToCloud,
   listAllUsersForAdmin,
   pickRichSourceDocument,
+  verifyCurrentUserIsSuperadmin,
   type AdminUserSummary,
 } from '@/composition/platform';
 import { seedQuestionSets } from '@/composition/preferences';
@@ -45,9 +49,6 @@ type AdminSection =
 
 type DateRangeKey = '7d' | '30d' | 'all';
 type InspectorTab = 'overview' | 'status' | 'gift' | 'notify';
-
-const ADMIN_USER = (process.env.EXPO_PUBLIC_ADMIN_USERNAME || 'admin').trim().toLowerCase();
-const ADMIN_PASS = process.env.EXPO_PUBLIC_ADMIN_PASSWORD || 'Papyrus@2026';
 
 const NAV_ITEMS: Array<{
   id: AdminSection;
@@ -136,12 +137,10 @@ export default function AdminPortalScreen() {
   const isDesktop = width >= 980;
   const isTabletUp = width >= 700;
 
-  // Independent Admin Authentication Gate
+  // Admin access is determined by the signed-in Supabase identity and server profile role.
   const [authenticated, setAuthenticated] = useState(false);
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPass, setShowPass] = useState(false);
-  const [loginError, setLoginError] = useState('');
+  const [checkingAdmin, setCheckingAdmin] = useState(true);
+  const setAuthUser = useAuthStore((s) => s.setUser);
 
   // Workspace Navigation & Filter State
   const [section, setSection] = useState<AdminSection>('overview');
@@ -221,7 +220,6 @@ export default function AdminPortalScreen() {
   const gifts = useNotificationStore((s) => s.gifts);
   const notifications = useNotificationStore((s) => s.notifications);
   const sendGift = useNotificationStore((s) => s.sendGift);
-  const pushNotification = useNotificationStore((s) => s.pushNotification);
 
   // Social Media, Communities, Messaging, Moderation & Admin Documents Store
   const profilesById = useSocialStore((s) => s.profilesById);
@@ -361,16 +359,26 @@ export default function AdminPortalScreen() {
     users.length,
   ]);
 
-  const handleAdminLogin = () => {
-    setLoginError('');
-    if (username.trim().toLowerCase() === ADMIN_USER && password === ADMIN_PASS) {
-      setAuthenticated(true);
-      setPassword('');
-      sfx.playLevelUp();
-    } else {
-      setLoginError('Thông tin đăng nhập Quản trị viên không chính xác.');
-      sfx.playWrong();
-    }
+  useEffect(() => {
+    let active = true;
+    void verifyCurrentUserIsSuperadmin()
+      .then((allowed) => {
+        if (active) setAuthenticated(allowed);
+      })
+      .catch(() => {
+        if (active) setAuthenticated(false);
+      })
+      .finally(() => {
+        if (active) setCheckingAdmin(false);
+      });
+    return () => { active = false; };
+  }, []);
+
+  const lockAdmin = async () => {
+    await dependencies.auth.signOut();
+    setAuthUser(null);
+    setAuthenticated(false);
+    router.replace('/auth');
   };
 
   // Pick PDF / DOC / DOCX / MD / TXT File for Document Library (Section 14.8)
@@ -434,7 +442,63 @@ export default function AdminPortalScreen() {
     showToast(`✅ Đã lưu tài liệu «${saved.title}» (${saved.status}) vào Kho Quản Trị!`);
   };
 
-  const handleDispatchDocumentGift = () => {
+  const publishAdminAlert = async (input: {
+    recipientId: string | 'all';
+    kind: 'system' | 'gift' | 'friend' | 'duel' | 'streak' | 'update';
+    title: string;
+    body: string;
+    actionRoute?: string;
+  }) => {
+    const outcome = await broadcastAdminNotificationToCloud(input);
+    if (!outcome.stored) {
+      showToast(`❌ Không lưu được thông báo: ${outcome.error || 'thử lại sau'}`);
+      return false;
+    }
+    showToast(outcome.push.error
+      ? `✅ Đã lưu vào hộp thư người nhận; push chưa gửi được: ${outcome.push.error}`
+      : outcome.push.sent > 0
+        ? `✅ Đã lưu và gửi push tới ${outcome.push.sent} thiết bị.`
+        : '✅ Đã lưu vào hộp thư; người nhận sẽ thấy khi mở ứng dụng.');
+    return true;
+  };
+
+  const publishAdminAlertToUsers = async (userIds: string[], title: string, body: string) => {
+    const recipients = Array.from(new Set(userIds.filter(Boolean)));
+    if (recipients.length === 0) {
+      showToast('⚠️ Không có người nhận hợp lệ để gửi thông báo.');
+      return false;
+    }
+    let savedCount = 0;
+    let pushCount = 0;
+    let firstError = '';
+    let firstPushError = '';
+    for (const recipientId of recipients) {
+      const result = await broadcastAdminNotificationToCloud({
+        recipientId,
+        kind: 'gift',
+        title,
+        body,
+        actionRoute: '/profile',
+      });
+      if (result.stored) {
+        savedCount += 1;
+        pushCount += result.push.sent;
+        if (result.push.error && !firstPushError) firstPushError = result.push.error;
+      } else if (!firstError) firstError = result.error || 'không lưu được';
+    }
+    if (savedCount !== recipients.length) {
+      showToast(`⚠️ Đã lưu ${savedCount}/${recipients.length} thông báo. ${firstError}`);
+      return false;
+    }
+    showToast(pushCount
+      ? `✅ Đã lưu và gửi push tới ${pushCount} thiết bị; ${savedCount} người nhận có thông báo trong hộp thư.`
+      : firstPushError
+        ? `✅ Đã lưu thông báo cho ${savedCount} người nhận; push lỗi: ${firstPushError}`
+        : `✅ Đã lưu thông báo cho ${savedCount} người nhận; họ sẽ thấy khi mở ứng dụng.`);
+    return true;
+  };
+
+  const handleDispatchDocumentGift = async () => {
     const targetDoc = adminDocuments.find((d) => d.id === selectedDocToGift);
     if (!targetDoc) {
       showToast('⚠️ Vui lòng chọn một tài liệu từ Kho để gửi tặng.');
@@ -466,27 +530,31 @@ export default function AdminPortalScreen() {
     });
 
     if (updated) {
-      pushNotification(
-        {
-          recipientId: giftScope === 'user' ? recipientId : 'all',
-          kind: 'gift',
-          title: `🎁 Tài liệu mới từ Admin: ${updated.title}`,
-          body: `Bạn vừa được trao quyền truy cập «${updated.title}». Mở Hồ sơ → Học liệu & Quà để đọc hoặc tải về!`,
-          actionRoute: '/profile',
-          fromAdminConsole: true,
-        },
-        false
-      );
-      sfx.playLevelUp();
-      showToast(`🎁 Đã trao tặng tài liệu «${updated.title}» tới «${label}» kèm thông báo realtime!`);
+      const saved = giftScope === 'all_users'
+        ? await publishAdminAlert({
+            recipientId: 'all', kind: 'gift', title: `🎁 Tài liệu mới từ Admin: ${updated.title}`,
+            body: `Bạn vừa được trao quyền truy cập «${updated.title}». Mở Hồ sơ → Học liệu & Quà để đọc hoặc tải về!`, actionRoute: '/profile',
+          })
+        : await publishAdminAlertToUsers(
+            giftScope === 'user'
+              ? [recipientId]
+              : giftScope === 'selected_users'
+                ? multiSelectedUserIds
+                : communities.find((community) => community.id === targetCommunityId)?.members.map((member) => member.userId) ?? [],
+            `🎁 Tài liệu mới từ Admin: ${updated.title}`,
+            `Bạn vừa được trao quyền truy cập «${updated.title}». Mở Hồ sơ → Học liệu & Quà để đọc hoặc tải về!`
+          );
+      if (saved) sfx.playLevelUp();
     }
   };
 
   const triggerLegacyGiftSend = async (targetId: string, targetName: string) => {
+    try {
+    let completedGift: AdminGiftItem | null = null;
     if (giftType === 'question_set') {
       const targetSet = allSets.find((s) => s.id === selectedSetId) ?? allSets[0];
       if (!targetSet) return;
-      await sendGift({
+      completedGift = await sendGift({
         recipientId: targetId,
         recipientName: targetName,
         giftType: 'question_set',
@@ -497,7 +565,7 @@ export default function AdminPortalScreen() {
         questionSet: targetSet,
       });
     } else if (giftType === 'study_document') {
-      await sendGift({
+      completedGift = await sendGift({
         recipientId: targetId,
         recipientName: targetName,
         giftType: 'study_document',
@@ -507,7 +575,7 @@ export default function AdminPortalScreen() {
           customDocText.trim() || 'Tóm tắt trọng tâm học thuật từ Ban Quản Trị Papyrus.',
       });
     } else if (giftType === 'vip_days') {
-      await sendGift({
+      completedGift = await sendGift({
         recipientId: targetId,
         recipientName: targetName,
         giftType: 'vip_days',
@@ -515,7 +583,7 @@ export default function AdminPortalScreen() {
         message: giftMessage.trim() || '👑 Chúc mừng bạn được Admin trao đặc quyền VIP Archmage!',
       });
     } else {
-      await sendGift({
+      completedGift = await sendGift({
         recipientId: targetId,
         recipientName: targetName,
         giftType: 'streak_freeze',
@@ -524,33 +592,30 @@ export default function AdminPortalScreen() {
       });
     }
     sfx.playLevelUp();
-    showToast(`✅ Đã gửi quà & thông báo đẩy tới "${targetName}"!`);
+    showToast(completedGift?.pushDeliveryError
+      ? `✅ Đã lưu quà và thông báo cho ${targetName}; push lỗi: ${completedGift.pushDeliveryError}`
+      : `✅ Đã lưu quà và thông báo cho ${targetName}; push sẽ tới thiết bị đã đăng ký.`);
+    } catch (error) {
+      showToast(`❌ Chưa gửi được quà/thông báo cho ${targetName}: ${error instanceof Error ? error.message : 'thử lại sau'}`);
+    }
   };
 
-  const handleBroadcastCampaign = (presetTitle?: string, presetBody?: string) => {
+  const handleBroadcastCampaign = async (presetTitle?: string, presetBody?: string) => {
     const tVal = (presetTitle ?? broadcastTitle).trim();
     const bVal = (presetBody ?? broadcastBody).trim();
     if (!tVal || !bVal) {
       showToast('⚠️ Vui lòng nhập đầy đủ tiêu đề và nội dung chiến dịch thông báo.');
       return;
     }
-    pushNotification(
-      {
-        recipientId: 'all',
-        kind: broadcastKind,
-        title: tVal,
-        body: bVal,
-        actionRoute: '/',
-        fromAdminConsole: true,
-      },
-      false
-    );
+    const saved = await publishAdminAlert({
+      recipientId: 'all', kind: broadcastKind, title: tVal, body: bVal, actionRoute: '/',
+    });
+    if (!saved) return;
     sfx.playCorrect();
     if (!presetTitle) {
       setBroadcastTitle('');
       setBroadcastBody('');
     }
-    showToast('🚀 Đã phát thông báo tới toàn bộ người dùng!');
   };
 
   // ── 1. LOGIN GATE ──────────────────────────────────────────────────────────
@@ -585,59 +650,24 @@ export default function AdminPortalScreen() {
                   </Text>
                 </View>
 
-                {loginError ? (
+                {checkingAdmin ? (
                   <View style={styles.errorBanner}>
-                    <AppIcon name="alert-circle" size={18} color="#FCA5A5" />
-                    <Text style={{ color: '#FCA5A5', fontSize: 12.5, fontWeight: '700', flex: 1 }}>
-                      {loginError}
+                    <AppIcon name="shield-checkmark" size={18} color="#38BDF8" />
+                    <Text style={{ color: '#CBD5E1', fontSize: 12.5, fontWeight: '700', flex: 1 }}>
+                      Đang xác minh quyền quản trị với Supabase…
                     </Text>
                   </View>
                 ) : null}
-
-                <Text style={styles.fieldLabel}>TÀI KHOẢN QUẢN TRỊ</Text>
-                <TextInput
-                  value={username}
-                  onChangeText={setUsername}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  placeholder="admin"
-                  placeholderTextColor="#64748B"
-                  style={styles.darkInput}
-                />
-
-                <Text style={styles.fieldLabel}>MẬT KHẨU BẢO MẬT</Text>
-                <View style={styles.passRow}>
-                  <TextInput
-                    value={password}
-                    onChangeText={setPassword}
-                    secureTextEntry={!showPass}
-                    placeholder="••••••••••"
-                    placeholderTextColor="#64748B"
-                    onSubmitEditing={handleAdminLogin}
-                    style={[styles.darkInput, { flex: 1, borderWidth: 0, marginBottom: 0 }]}
-                  />
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={showPass ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                    onPress={() => setShowPass((v) => !v)}
-                    style={{ paddingHorizontal: 12 }}
-                  >
-                    <AppIcon
-                      name={showPass ? 'eye-off-outline' : 'eye-outline'}
-                      size={20}
-                      color="#94A3B8"
-                    />
-                  </Pressable>
-                </View>
 
                 <View style={{ marginTop: spacing.md, gap: spacing.sm }}>
                   <Button
                     variant="primary"
                     icon="log-in-outline"
-                    onPress={handleAdminLogin}
+                    onPress={() => router.replace('/auth')}
                     fullWidth
+                    disabled={checkingAdmin}
                   >
-                    Đăng nhập Workspace Quản trị
+                    {checkingAdmin ? 'Đang xác minh quyền' : 'Đăng nhập bằng tài khoản quản trị'}
                   </Button>
                   <Button
                     variant="ghost"
@@ -649,13 +679,6 @@ export default function AdminPortalScreen() {
                   </Button>
                 </View>
 
-                <View style={styles.credHint}>
-                  <AppIcon name="key-outline" size={14} color="#38BDF8" />
-                  <Text style={{ color: '#94A3B8', fontSize: 11.5, flex: 1 }}>
-                    Mặc định: <Text style={{ color: '#F8FAFC', fontWeight: '800' }}>admin</Text> /{' '}
-                    <Text style={{ color: '#FDE68A', fontWeight: '800' }}>Papyrus@2026</Text>
-                  </Text>
-                </View>
               </Card>
             </SmoothReveal>
           </View>
@@ -871,20 +894,17 @@ export default function AdminPortalScreen() {
               variant="primary"
               icon="notifications-outline"
               onPress={() => {
-                pushNotification(
-                  {
-                    recipientId: u.id,
-                    kind: 'system',
-                    title: broadcastTitle.trim() || `🦉 Thông báo cho ${u.displayName}`,
-                    body: broadcastBody.trim() || 'Hãy kiểm tra học liệu mới trên Papyrus nhé!',
-                    actionRoute: '/profile',
-                    fromAdminConsole: true,
-                  },
-                  false
-                );
+                void publishAdminAlert({
+                  recipientId: u.id,
+                  kind: 'system',
+                  title: broadcastTitle.trim() || `🦉 Thông báo cho ${u.displayName}`,
+                  body: broadcastBody.trim() || 'Hãy kiểm tra học liệu mới trên Papyrus nhé!',
+                  actionRoute: '/profile',
+                }).then((saved) => {
+                  if (!saved) return;
                 setBroadcastTitle('');
                 setBroadcastBody('');
-                showToast(`🔔 Đã đẩy thông báo riêng tới ${u.displayName}!`);
+                });
               }}
               fullWidth
             >
@@ -951,7 +971,7 @@ export default function AdminPortalScreen() {
                 </Text>
               </Pressable>
               <Pressable
-                onPress={() => setAuthenticated(false)}
+                onPress={() => void lockAdmin()}
                 style={[styles.sidebarFooterBtn, { borderColor: 'rgba(239,68,68,0.4)' }]}
               >
                 <AppIcon name="lock-closed-outline" size={16} color="#FCA5A5" />
@@ -2199,7 +2219,7 @@ export default function AdminPortalScreen() {
               icon="lock-closed-outline"
               onPress={() => {
                 setMobileDrawerOpen(false);
-                setAuthenticated(false);
+                void lockAdmin();
               }}
               fullWidth
             >

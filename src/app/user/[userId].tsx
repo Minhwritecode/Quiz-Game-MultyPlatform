@@ -60,6 +60,7 @@ export default function UserProfileScreen() {
   const userSlices = useSocialStore((s) => s.userSlices);
 
   const incrementProfileView = useSocialStore((s) => s.incrementProfileView);
+  const loadSocialProfile = useSocialStore((s) => s.loadSocialProfile);
   const toggleFollowUser = useSocialStore((s) => s.toggleFollowUser);
   const toggleCloseFriend = useSocialStore((s) => s.toggleCloseFriend);
   const sendFriendRequest = useSocialStore((s) => s.sendFriendRequest);
@@ -104,6 +105,10 @@ export default function UserProfileScreen() {
     setNotice('Vui lòng đăng nhập để thực hiện thao tác này.');
     return false;
   };
+
+  useEffect(() => {
+    if (userId) void loadSocialProfile(userId);
+  }, [loadSocialProfile, userId]);
 
   useEffect(() => {
     if (userId && userId === viewerId) {

@@ -26,6 +26,8 @@ import { PapyrusSplash3D } from '@/shared/visuals/PapyrusSplash3D';
 import { OnboardingIllusionModal } from '@/features/onboarding/presentation/OnboardingIllusionModal';
 import {
   dispatchExternalNotification,
+  dispatchPendingNotificationPush,
+  registerDevicePushTokenIfPermitted,
   registerScholarPresence,
   subscribeCommunityRealtime,
   subscribeRealtimeAdminGifts,
@@ -303,6 +305,15 @@ function RootLayout() {
   useEffect(() => {
     if (process.env.NODE_ENV === 'test') return;
     return registerScholarPresence(authUser?.id);
+  }, [authUser?.id]);
+
+  useEffect(() => {
+    if (!authUser?.id || process.env.NODE_ENV === 'test') return;
+    let active = true;
+    void registerDevicePushTokenIfPermitted().then(() => {
+      if (active) void dispatchPendingNotificationPush();
+    });
+    return () => { active = false; };
   }, [authUser?.id]);
 
   useEffect(() => {

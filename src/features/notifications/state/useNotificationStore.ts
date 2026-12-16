@@ -71,6 +71,7 @@ export interface AdminGiftItem {
   documentText?: string;
   claimedByIds: string[];
   createdAt: string;
+  pushDeliveryError?: string;
 }
 
 interface NotificationState {
@@ -257,25 +258,7 @@ export const useNotificationStore = create<NotificationState>()(
           createdAt: new Date().toISOString(),
         };
 
-        set((state) => ({
-          gifts: [gift, ...state.gifts].slice(0, 100),
-        }));
-
-        get().pushNotification(
-          {
-            recipientId: input.recipientId,
-            kind: 'gift',
-            title: `🎁 Quà tặng từ Admin: ${input.title}`,
-            body:
-              input.message ||
-              `Quản trị viên đã gửi tặng bạn "${input.title}". Mở hộp thư hoặc Hồ sơ để nhận ngay!`,
-            actionRoute: '/profile',
-            fromAdminConsole: input.fromAdminConsole ?? true,
-          },
-          false
-        );
-
-        void sendAdminGiftToCloud({
+        const delivery = await sendAdminGiftToCloud({
           recipientId: input.recipientId,
           recipientName: input.recipientName,
           giftType: input.giftType,
@@ -284,8 +267,11 @@ export const useNotificationStore = create<NotificationState>()(
           questionSet: input.questionSet,
           documentText: input.documentText,
         });
+        if (!delivery.stored) throw new Error(delivery.error || 'Không lưu được quà tặng và thông báo trên máy chủ.');
+        const completedGift = { ...gift, pushDeliveryError: delivery.push.error };
+        set((state) => ({ gifts: [completedGift, ...state.gifts].slice(0, 100) }));
 
-        return gift;
+        return completedGift;
       },
 
       claimGift: (giftId, userId) => {

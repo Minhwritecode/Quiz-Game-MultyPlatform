@@ -29,6 +29,7 @@ export {
   persistCommunityToSupabase,
   persistConversationToSupabase,
   persistFollowEdgeToSupabase,
+  respondFollowRequestToSupabase,
   persistFriendRequestToSupabase,
   persistModerationCaseToSupabase,
   persistSocialPostToSupabase,

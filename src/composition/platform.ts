@@ -46,6 +46,7 @@ export {
 } from '@/features/release/data/webVersionCheck';
 export {
   broadcastAdminNotificationToCloud,
+  dispatchPendingNotificationPush,
   dispatchExternalNotification,
   fetchCloudGiftsForCurrentUser,
   fetchCloudNotificationsForCurrentUser,
@@ -53,6 +54,7 @@ export {
   getExternalNotificationPermission,
   listAllUsersForAdmin,
   requestExternalNotificationPermission,
+  registerDevicePushTokenIfPermitted,
   sendAdminGiftToCloud,
   type AdminUserSummary,
   type ExternalPermissionState,
@@ -67,6 +69,7 @@ export {
 } from '@/features/leaderboard/data/liveScholarDirectory';
 export { fetchSuggestedScholarsForFriends } from '@/features/leaderboard/data/leaderboardRepository';
 export { sendMagicLinkEmail } from '@/features/auth/data/authRepository';
+export { verifyCurrentUserIsSuperadmin } from '@/features/auth/data/adminAccess';
 export {
   authenticateWithPasskeyButton,
   beginTotpEnrollment,

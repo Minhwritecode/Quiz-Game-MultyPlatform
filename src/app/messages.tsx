@@ -126,6 +126,7 @@ export default function DedicatedMessagesScreen() {
   const togglePinOrMuteConversation = useSocialStore((s) => s.togglePinOrMuteConversation);
   const markConversationRead = useSocialStore((s) => s.markConversationRead);
   const sendChatMessage = useSocialStore((s) => s.sendChatMessage);
+  const retryChatMessage = useSocialStore((s) => s.retryChatMessage);
   const editOrRecallChatMessage = useSocialStore((s) => s.editOrRecallChatMessage);
   const toggleChatMessageReaction = useSocialStore((s) => s.toggleChatMessageReaction);
   const pinChatMessage = useSocialStore((s) => s.pinChatMessage);
@@ -662,19 +663,23 @@ export default function DedicatedMessagesScreen() {
                 })}
               </View>
 
-              <Text style={{ fontSize: 10.5, color: palette.inkMuted }}>
-                {msg.isEdited ? 'Đã sửa · ' : ''}
-                {new Date(msg.createdAt).toLocaleTimeString('vi-VN', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}
-                {isMine
-                  ? msg.readByIds.length > 1 || msg.deliveryStatus === 'read'
-                    ? ' · ✓✓ Đã xem'
-                    : msg.deliveryStatus === 'failed' ? ' · Không gửi được'
-                    : msg.deliveryStatus === 'sent' ? ' · Đang gửi' : ' · ✓ Đã gửi'
-                  : ''}
-              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <Text style={{ fontSize: 10.5, color: palette.inkMuted }}>
+                  {msg.isEdited ? 'Đã sửa · ' : ''}
+                  {new Date(msg.createdAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+                  {isMine && msg.deliveryStatus !== 'failed'
+                    ? msg.readByIds.length > 1 || msg.deliveryStatus === 'read'
+                      ? ' · ✓✓ Đã xem'
+                      : msg.deliveryStatus === 'sent' ? ' · Đang gửi' : ' · ✓ Đã gửi'
+                    : ''}
+                </Text>
+                {isMine && msg.deliveryStatus === 'failed' ? (
+                  <Pressable accessibilityRole="button" accessibilityLabel="Thử gửi lại tin nhắn"
+                    onPress={() => retryChatMessage(msg.id, viewerId)} hitSlop={6}>
+                    <Text style={{ fontSize: 10.5, color: palette.danger, fontWeight: '800' }}>· Gửi lỗi, thử lại</Text>
+                  </Pressable>
+                ) : null}
+              </View>
             </View>
           ) : null}
         </View>
@@ -682,7 +687,7 @@ export default function DedicatedMessagesScreen() {
     );
 
   }, [viewerId, palette, router, editingMessageId, editingText, editOrRecallChatMessage,
-    viewerName, profilesById, voteUnifiedPoll, addUnifiedPollOption, toggleCloseUnifiedPoll,
+    viewerName, profilesById, voteUnifiedPoll, addUnifiedPollOption, toggleCloseUnifiedPoll, retryChatMessage,
     toggleChatMessageReaction]);
 
   return (

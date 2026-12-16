@@ -1,5 +1,7 @@
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
+import { AndroidImportance } from 'expo-notifications';
+import Constants from 'expo-constants';
 import { supabase } from '@/core/network/supabase';
 import type { QuestionSet } from '@/core/domain/models';
 import { readKnownUserAccounts } from '@/features/profile/data/profileCloudSync';
@@ -26,6 +28,7 @@ export async function requestExternalNotificationPermission(): Promise<ExternalP
     if (typeof window === 'undefined' || typeof Notification === 'undefined') return 'unsupported';
     try {
       const res = await Notification.requestPermission();
+      if (res === 'granted') void registerWebPushSubscriptionIfPermitted();
       return res as ExternalPermissionState;
     } catch {
       return 'denied';
@@ -33,9 +36,94 @@ export async function requestExternalNotificationPermission(): Promise<ExternalP
   }
   try {
     const res = await Notifications.requestPermissionsAsync();
-    return res.granted ? 'granted' : 'denied';
+    if (!res.granted) return 'denied';
+    await registerDevicePushTokenIfPermitted();
+    return 'granted';
   } catch {
     return 'unsupported';
+  }
+}
+
+/** Registers a token only after the user has already granted OS permission. */
+export async function registerDevicePushTokenIfPermitted(): Promise<boolean> {
+  if (!supabase) return false;
+  if (Platform.OS === 'web') return registerWebPushSubscriptionIfPermitted();
+  try {
+    const [{ data: auth }, permission] = await Promise.all([
+      supabase.auth.getUser(),
+      Notifications.getPermissionsAsync(),
+    ]);
+    if (!auth.user || !permission.granted) return false;
+    if (Platform.OS === 'android') {
+      await Notifications.setNotificationChannelAsync('default', {
+        name: 'Papyrus',
+        importance: AndroidImportance.HIGH,
+        vibrationPattern: [0, 250, 250, 250],
+      });
+    }
+    const projectId = Constants.expoConfig?.extra?.eas?.projectId;
+    if (!projectId) return false;
+    const token = await Notifications.getExpoPushTokenAsync({ projectId });
+    const { data, error } = await supabase.rpc('register_user_push_token', {
+      p_token: token.data,
+      p_device_name: Constants.deviceName ?? null,
+    });
+    return !error && data === true;
+  } catch {
+    return false;
+  }
+}
+
+async function registerWebPushSubscriptionIfPermitted(): Promise<boolean> {
+  const publicKey = process.env.EXPO_PUBLIC_WEB_PUSH_VAPID_PUBLIC_KEY;
+  if (!supabase || !publicKey || typeof navigator === 'undefined' || typeof window === 'undefined' ||
+      typeof Notification === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window)) return false;
+  try {
+    const [{ data: auth }, permission] = await Promise.all([
+      supabase.auth.getUser(),
+      Promise.resolve(Notification.permission),
+    ]);
+    if (!auth.user || permission !== 'granted') return false;
+    const registration = await navigator.serviceWorker.ready;
+    const existing = await registration.pushManager.getSubscription();
+    const subscription = existing ?? await registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: decodeVapidPublicKey(publicKey),
+    });
+    const { data, error } = await supabase.rpc('register_user_web_push_subscription', {
+      p_endpoint: subscription.endpoint,
+      p_subscription: subscription.toJSON(),
+    });
+    return !error && data === true;
+  } catch {
+    return false;
+  }
+}
+
+function decodeVapidPublicKey(value: string): Uint8Array<ArrayBuffer> {
+  const padded = value.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - value.length % 4) % 4);
+  const binary = atob(padded);
+  const bytes = new Uint8Array(new ArrayBuffer(binary.length));
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return bytes;
+}
+
+export async function dispatchPendingNotificationPush(): Promise<{
+  sent: number;
+  queued: number;
+  error?: string;
+}> {
+  if (!supabase) return { sent: 0, queued: 0, error: 'Supabase chưa được cấu hình.' };
+  try {
+    const { data, error } = await supabase.functions.invoke('send-user-notification-push', { body: {} });
+    if (error) return { sent: 0, queued: 0, error: error.message };
+    return {
+      sent: Number(data?.sent ?? 0),
+      queued: Number(data?.queued ?? 0),
+      ...(data?.error || data?.reason ? { error: String(data.error ?? data.reason) } : {}),
+    };
+  } catch (error) {
+    return { sent: 0, queued: 0, error: error instanceof Error ? error.message : 'Push chưa gửi được.' };
   }
 }
 
@@ -238,39 +326,28 @@ export async function sendAdminGiftToCloud(input: {
   message: string;
   questionSet?: QuestionSet;
   documentText?: string;
-}): Promise<boolean> {
-  if (!supabase) return false;
+}): Promise<{ stored: boolean; push: { sent: number; queued: number; error?: string }; error?: string }> {
+  if (!supabase) return { stored: false, push: { sent: 0, queued: 0 }, error: 'Supabase chưa được cấu hình.' };
   try {
-    // Also broadcast gift over Supabase Realtime so connected user devices get instant delivery even before SQL table migration!
-    const bch = supabase.channel('papyrus:admin-broadcasts');
-    bch.subscribe((status: string) => {
-      if (status === 'SUBSCRIBED') {
-        void bch
-          .send({
-            type: 'broadcast',
-            event: 'admin-gift',
-            payload: input,
-          })
-          .finally(() => {
-            setTimeout(() => void supabase?.removeChannel(bch), 1200);
-          });
-      }
-    });
-
-    const { error } = await supabase.from('admin_gifts').insert({
-      recipient_id: input.recipientId,
-      recipient_name: input.recipientName,
-      gift_type: input.giftType,
-      title: input.title,
-      message: input.message,
-      payload: {
+    const { error } = await supabase.rpc('send_admin_gift_with_notification', {
+      p_user_id: input.recipientId,
+      p_recipient_name: input.recipientName,
+      p_gift_type: input.giftType,
+      p_title: input.title,
+      p_message: input.message,
+      p_payload: {
         questionSet: input.questionSet ?? null,
         documentText: input.documentText ?? null,
       },
     });
-    return !error;
-  } catch {
-    return false;
+    if (error) throw error;
+    return { stored: true, push: await dispatchPendingNotificationPush() };
+  } catch (error) {
+    return {
+      stored: false,
+      push: { sent: 0, queued: 0 },
+      error: error instanceof Error ? error.message : 'Không lưu được quà tặng và thông báo.',
+    };
   }
 }
 
@@ -280,10 +357,10 @@ export async function broadcastAdminNotificationToCloud(input: {
   title: string;
   body: string;
   actionRoute?: string;
-}): Promise<void> {
-  if (!supabase) return;
+}): Promise<{ stored: boolean; push: { sent: number; queued: number; error?: string }; error?: string }> {
+  if (!supabase) return { stored: false, push: { sent: 0, queued: 0 }, error: 'Supabase chưa được cấu hình.' };
   try {
-    const { error } = await supabase.rpc('publish_admin_notification', {
+    const { data, error } = await supabase.rpc('publish_admin_notification', {
       p_user_id: input.recipientId === 'all' ? null : input.recipientId,
       p_kind: input.kind,
       p_title: input.title,
@@ -291,15 +368,21 @@ export async function broadcastAdminNotificationToCloud(input: {
       p_action_route: input.actionRoute ?? '/',
     });
     if (error) throw error;
-  } catch {
-    // Ignore
+    const push = await dispatchPendingNotificationPush();
+    return { stored: true, push };
+  } catch (error) {
+    return {
+      stored: false,
+      push: { sent: 0, queued: 0 },
+      error: error instanceof Error ? error.message : 'Không lưu được thông báo.',
+    };
   }
 }
 
 export interface CloudNotification {
   id: string;
   userId: string | null;
-  kind: 'system' | 'gift' | 'friend' | 'duel' | 'streak' | 'update';
+  kind: 'system' | 'gift' | 'friend' | 'follow' | 'follow_request' | 'friend_request' | 'friend_accepted' | 'message' | 'duel' | 'streak' | 'update';
   title: string;
   body: string;
   actionRoute: string;
