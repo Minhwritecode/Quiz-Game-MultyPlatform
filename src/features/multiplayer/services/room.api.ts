@@ -202,7 +202,7 @@ export const roomApi = {
     useMultiplayerStore.getState().setPlayerInfo(code, cleanHost, room.players[0]!.playerId);
     useMultiplayerStore.getState().setCurrentRoom(room);
     await persistKahootRoomSnapshot(room);
-    socket.ensureChannel(code);
+    if (liveRooms.get(code) !== room) throw new Error("Session changed");
     return { roomCode: code, room };
   },
 

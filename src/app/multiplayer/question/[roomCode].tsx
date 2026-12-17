@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,7 +15,8 @@ import { radii, spacing, typography } from '@/core/theme/tokens';
 import { gameApi } from '@/composition/platform';
 import { socket, SOCKET_EVENTS } from '@/features/multiplayer/services/socket';
 import { useMultiplayerStore } from '@/features/multiplayer/state/useMultiplayerStore';
-import { OPTION_SHAPES, calculateSpeedPoints } from '@/features/multiplayer/domain/shapes';
+import { useI18n } from '@/core/i18n';
+import { OPTION_SHAPES } from '@/features/multiplayer/domain/shapes';
 import { PlayerRevealModal } from '@/features/multiplayer/components/PlayerRevealModal';
 import { ReportQuestionButton } from '@/shared/ReportQuestionButton';
 import type { CurrentQuestionData, LeaderboardPlayer } from '@/features/multiplayer/domain/models';
@@ -37,6 +39,12 @@ export default function MultiplayerQuestionScreen() {
   const [earnedPoints, setEarnedPoints] = useState(0);
   const [totalScore, setTotalScore] = useState(0);
 
+  const {language} = useI18n();
+  const vi = language === 'vi';
+  const [online, setOnline] = useState(socket.connected);
+  const [hostSilent, setHostSilent] = useState(false);
+  const [waiting, setWaiting] = useState(false);
+  const finished = useRef(false);
   const round = useRef(-1);
   const submitted = useRef<number | null>(null);
   const closed = useRef(false);
@@ -57,6 +65,14 @@ export default function MultiplayerQuestionScreen() {
         setAnsweredCount(0);
         setLeaderboard([]);
       }
+      setIsPaused(!!data.paused);
+      if (data.confirmed) {
+        setAnsweredCount(1);
+        if (data.submittedAnswer !== undefined) {
+          submitted.current = data.submittedAnswer;
+          setSelectedAnswer(data.submittedAnswer);
+        }
+      }
       setQuestionData(data);
       setRemainingTime(data.remainingTime);
     } catch {
@@ -74,14 +90,16 @@ export default function MultiplayerQuestionScreen() {
   useEffect(() => {
     if (isPaused || remainingTime <= 0) return;
     const interval = setInterval(() => {
-      setRemainingTime((prev) => (prev > 0 ? prev - 1 : 0));
+      if (questionData?.deadline) setRemainingTime(Math.max(0, Math.ceil((questionData.deadline - Date.now()) / 1000)));
     }, 1000);
     return () => clearInterval(interval);
-  }, [isPaused, remainingTime]);
+  }, [isPaused, remainingTime, questionData?.deadline]);
 
-  const elapsed = useRef({ used: 0, limit: 20 });
-  const timeLimit = useMultiplayerStore(state => state.currentRoom?.timeLimit ?? 20);
-  useEffect(() => { elapsed.current = { used: timeLimit - remainingTime, limit: timeLimit }; }, [timeLimit, remainingTime]);
+  useEffect(() => {
+    if (selectedAnswer === null || answeredCount || !online) return;
+    const timer = setTimeout(() => setWaiting(true), 3000);
+    return () => clearTimeout(timer);
+  }, [selectedAnswer, answeredCount, online]);
 
   // Socket game event listeners
   useEffect(() => {
@@ -92,14 +110,15 @@ export default function MultiplayerQuestionScreen() {
     }
     socket.emit(SOCKET_EVENTS.JOIN_ROOM, roomCode);
 
-    const onQuestionEnded = (payload: { correctAnswer: number; roundIndex?: number }) => {
+    const onQuestionEnded = (payload: { correctAnswer: number; roundIndex?: number; gains?: Record<string, number>; leaderboard?: LeaderboardPlayer[] }) => {
       if (closed.current || (payload.roundIndex !== undefined && payload.roundIndex !== round.current)) return;
       closed.current = true;
       setCorrectAnswer(payload.correctAnswer);
-      const isCorrect = submitted.current === payload.correctAnswer;
-      const pts = calculateSpeedPoints(isCorrect, elapsed.current.used, elapsed.current.limit);
-      setEarnedPoints(pts);
-      setTotalScore((prev) => prev + pts);
+      const {playerId} = useMultiplayerStore.getState();
+      setEarnedPoints(payload.gains?.[playerId] ?? 0);
+      setTotalScore(payload.leaderboard?.find(p => p.playerId === playerId)?.score ?? 0);
+      if (payload.gains?.[playerId] !== undefined) setAnsweredCount(1);
+      setRemainingTime(0);
       setShowRevealModal(true);
     };
 
@@ -118,7 +137,19 @@ export default function MultiplayerQuestionScreen() {
       void fetchQuestion();
     };
 
+    let lastHost = Date.now();
     const onRoomSynced = () => {
+      const {currentRoom, playerId} = useMultiplayerStore.getState();
+      if (currentRoom?.roomCode !== roomCode) return;
+      lastHost = Date.now();
+      setHostSilent(false);
+      const self = currentRoom.players.find(p => p.playerId === playerId);
+      if (!self) { gameApi.resetSession(); router.replace('/multiplayer/join'); return; }
+      setTotalScore(self.score);
+      if (currentRoom.status === 'ended') {
+        onQuizFinished({leaderboard:[...currentRoom.players].sort((a,b)=>b.score-a.score || a.playerId.localeCompare(b.playerId,'en'))});
+        return;
+      }
       void fetchQuestion();
     };
 
@@ -129,6 +160,8 @@ export default function MultiplayerQuestionScreen() {
     };
 
     const onQuizFinished = (payload: { leaderboard: LeaderboardPlayer[] }) => {
+      if (finished.current) return;
+      finished.current = true;
       if (payload?.leaderboard) setFinalResults(payload.leaderboard);
       router.replace({
         pathname: '/multiplayer/results/[roomCode]',
@@ -136,6 +169,28 @@ export default function MultiplayerQuestionScreen() {
       });
     };
 
+    const accepted = (packet: {playerId:string; index:number}) => {
+      if (packet.playerId === useMultiplayerStore.getState().playerId && packet.index === round.current) setAnsweredCount(1);
+    };
+    const connected = () => setOnline(true);
+    const disconnected = () => setOnline(false);
+    const app = AppState.addEventListener('change', state => {
+      if (state === 'active') {
+        void fetchQuestion();
+        if (!socket.connected) socket.reconnect();
+        else socket.emit(SOCKET_EVENTS.JOIN_ROOM, roomCode);
+      }
+    });
+    const watchdog = setInterval(() => {
+      if (finished.current) return;
+      const {currentRoom, playerId} = useMultiplayerStore.getState();
+      if (currentRoom?.players.some(p => p.isHost && p.playerId === playerId)) return;
+      if (Date.now() - lastHost > 15000) setHostSilent(true);
+      if (socket.connected && Date.now() - lastHost > 8000) socket.emit(SOCKET_EVENTS.JOIN_ROOM, roomCode);
+    }, 5000);
+    socket.on(SOCKET_EVENTS.ANSWER_ACCEPTED, accepted);
+    socket.on(SOCKET_EVENTS.CONNECT, connected);
+    socket.on(SOCKET_EVENTS.DISCONNECT, disconnected);
     socket.on(SOCKET_EVENTS.QUESTION_ENDED, onQuestionEnded);
     socket.on(SOCKET_EVENTS.LEADERBOARD_UPDATED, onLeaderboardUpdated);
     socket.on(SOCKET_EVENTS.SHOW_LEADERBOARD, onShowLeaderboard);
@@ -146,6 +201,11 @@ export default function MultiplayerQuestionScreen() {
     socket.on(SOCKET_EVENTS.QUIZ_FINISHED, onQuizFinished);
 
     return () => {
+      clearInterval(watchdog);
+      app.remove();
+      socket.off(SOCKET_EVENTS.ANSWER_ACCEPTED, accepted);
+      socket.off(SOCKET_EVENTS.CONNECT, connected);
+      socket.off(SOCKET_EVENTS.DISCONNECT, disconnected);
       socket.off(SOCKET_EVENTS.QUESTION_ENDED, onQuestionEnded);
       socket.off(SOCKET_EVENTS.LEADERBOARD_UPDATED, onLeaderboardUpdated);
       socket.off(SOCKET_EVENTS.SHOW_LEADERBOARD, onShowLeaderboard);
@@ -158,10 +218,10 @@ export default function MultiplayerQuestionScreen() {
   }, [roomCode, fetchQuestion, router, setLeaderboard, setFinalResults]);
 
   const handleSelectAnswer = (index: number) => {
-    if (submitted.current !== null || closed.current || remainingTime <= 0 || isPaused) return;
+    if (!online || hostSilent || answeredCount || submitted.current !== null || closed.current || remainingTime <= 0 || isPaused) return;
     submitted.current = index;
     setSelectedAnswer(index);
-    setAnsweredCount((prev) => prev + 1);
+    setWaiting(false);
     if (roomCode) {
       gameApi.submitAnswer(roomCode, index);
     }
@@ -330,9 +390,25 @@ export default function MultiplayerQuestionScreen() {
         <View style={styles.feedbackRow}>
           <AppIcon name="radio-outline" size={16} color={palette.indigo} />
           <Text style={[typography.caption, { color: palette.inkMuted }]}>
-            Đã có {answeredCount} câu trả lời được ghi nhận
+            {!online || hostSilent ? (vi ? 'Mất kết nối với phòng' : 'Room unavailable')
+              : answeredCount ? (vi ? 'Đã ghi nhận đáp án' : 'Answer confirmed')
+              : !remainingTime ? (vi ? 'Đã hết giờ' : 'Time is up')
+              : selectedAnswer === null ? (vi ? 'Chọn đáp án' : 'Choose an answer')
+              : waiting ? (vi ? 'Chưa được xác nhận' : 'Unconfirmed')
+              : (vi ? 'Đang gửi đáp án…' : 'Sending answer…')}
           </Text>
         </View>
+        {(!online || hostSilent || (waiting && !answeredCount && selectedAnswer !== null && remainingTime > 0)) && (
+          <View style={styles.feedbackRow}>
+            <Pressable accessibilityRole="button" onPress={() => {
+              if (!online || hostSilent) socket.reconnect();
+              else if (roomCode && selectedAnswer !== null) gameApi.submitAnswer(roomCode, selectedAnswer);
+            }}><Text style={{color:palette.indigo}}>{vi ? 'Thử lại' : 'Retry'}</Text></Pressable>
+            <Pressable accessibilityRole="button" onPress={() => { gameApi.resetSession(); router.replace('/'); }}>
+              <Text style={{color:palette.ink}}>{vi ? 'Rời phòng' : 'Leave room'}</Text>
+            </Pressable>
+          </View>
+        )}
       </ScrollView>
 
       {/* STUDYWARS PLAYER REVEAL MODAL */}

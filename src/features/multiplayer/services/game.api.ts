@@ -81,6 +81,7 @@ function closeCurrentRound(code: string) {
     } else {
       room.roundClosed = false;
       room.currentQuestionIndex = nextIdx;
+      useMultiplayerStore.getState().setCurrentRoom({...room});
       room.questionStartedAt = Date.now();
       room.answersByPlayer = {};
       void persistKahootRoomSnapshot(room);
@@ -221,7 +222,7 @@ export const gameApi = {
     const code = roomCode.trim().toUpperCase();
     const { playerId } = useMultiplayerStore.getState();
     const room = liveRooms.get(code);
-    if (!room || !playerId || room.status !== 'live' || room.roundClosed) return;
+    if (!room || (!room.isHostInstance && !socket.connected) || Date.now() >= room.questionStartedAt + room.secondsPerQuestion * 1000 || !playerId || room.status !== 'live' || room.roundClosed) return;
     socket.broadcast(code, SOCKET_EVENTS.SUBMIT_ANSWER, {
       roomCode: code, answer, playerId, sessionId: room.sessionId, index: room.currentQuestionIndex,
     });
