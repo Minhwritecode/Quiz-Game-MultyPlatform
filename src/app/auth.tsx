@@ -17,7 +17,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BrandMark, Button } from '@/shared/ui';
+import { BrandMark, Button, ClassicStudyTheme } from '@/shared/ui';
 import { radii, spacing, typography } from '@/core/theme/tokens';
 import { dependencies } from '@/composition/dependencies';
 import {
@@ -31,7 +31,7 @@ import { useI18n } from '@/core/i18n';
 import { useAuthStore } from '@/core/state/useAuthStore';
 import { usePapyrusStore } from '@/core/state/usePapyrusStore';
 import { useStreakStore } from '@/features/streak/state/useStreakStore';
-import { PapyrusBackdrop } from '@/shared/PapyrusBackdrop';
+import { AuthCosmicBackdrop } from '@/shared/visuals/AuthCosmicBackdrop';
 
 type AuthMode = 'signIn' | 'signUp' | 'forgot' | 'resetPassword' | 'twoFactor';
 
@@ -85,6 +85,10 @@ function computePasswordStrength(pw: string): { score: number; label: string; co
 }
 
 export default function AuthScreen() {
+  return <ClassicStudyTheme><AuthContent /></ClassicStudyTheme>;
+}
+
+function AuthContent() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { language, toggleLanguage, t } = useI18n();
@@ -422,7 +426,7 @@ export default function AuthScreen() {
       style={styles.screenRoot}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <PapyrusBackdrop isDark notebook />
+      <AuthCosmicBackdrop mode={mode} reduceMotion={reduceMotion} />
 
       <ScrollView
         style={styles.scrollViewport}
@@ -478,7 +482,7 @@ export default function AuthScreen() {
                 <BrandMark size={38} />
                 <View>
                   <Text style={styles.brandName}>Papyrus</Text>
-                  <Text style={styles.brandSub}>{language === 'vi' ? 'Học tập và thi đấu' : 'Study and compete'}</Text>
+                  <Text style={styles.brandSub}>Học viện AI & Đấu trường 3D</Text>
                 </View>
               </View>
 
@@ -528,6 +532,7 @@ export default function AuthScreen() {
                           fontWeight: active ? '900' : '700',
                           color: active ? '#050818' : '#CBD5E1',
                         }}
+                        numberOfLines={1}
                       >
                         {tab.label}
                       </Text>
@@ -847,7 +852,7 @@ const styles = StyleSheet.create({
   screenRoot: {
     flex: 1,
     width: '100%',
-    backgroundColor: '#151A24',
+    backgroundColor: '#050818',
     ...(Platform.OS === 'web'
       ? ({ minHeight: '100dvh' } as unknown as ViewStyle)
       : null),
@@ -871,7 +876,7 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   modalCard: {
-    backgroundColor: '#1D2431',
+    backgroundColor: 'rgba(13, 19, 46, 0.88)',
     borderWidth: 1.5,
     padding: spacing.lg,
     gap: 12,
@@ -915,13 +920,13 @@ const styles = StyleSheet.create({
   },
   modeSegmentBtn: {
     flex: 1,
-    minHeight: 50,
-    borderRadius: 12,
-    flexDirection: 'column',
+    minHeight: 38,
+    borderRadius: radii.pill,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
-    paddingHorizontal: 1,
+    paddingHorizontal: 6,
   },
   headingText: {
     color: '#F8FAFC',
