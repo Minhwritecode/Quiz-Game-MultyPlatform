@@ -172,12 +172,28 @@ class SupabaseRealtimeSocket {
         if (!session?.isHostInstance || (packet.sessionId && packet.sessionId!==session.sessionId)) return;
       } else if (!session?.isHostInstance) {
         if (packet.revision! < this.latest) return;
+        if (type === SOCKET_EVENTS.QUIZ_FINISHED || type === SOCKET_EVENTS.LEADERBOARD_UPDATED ||
+            type === SOCKET_EVENTS.QUESTION_ENDED) {
+          const rows = 'leaderboard' in data ? data.leaderboard : null;
+          if (!session || !Array.isArray(rows) || !rows.length || rows.length > session.players.length) return;
+          const seen = new Set<string>();
+          for (const [index, row] of rows.entries()) {
+            if (!row || !session.players.some(p => p.playerId === row.playerId && p.nickname === row.nickname) ||
+                seen.has(row.playerId) || row.rank !== index + 1 || !Number.isSafeInteger(row.score) ||
+                row.score < 0 || row.score > session.quizId.questions.length * 1000 ||
+                (index > 0 && rows[index - 1].score < row.score)) return;
+            seen.add(row.playerId);
+          }
+        }
         if (packet.room) {
           const room=packet.room;
           if (!['waiting','live','paused','ended'].includes(room.status) ||
             !room.quizId.questions[room.currentQuestionIndex] || !Number.isFinite(room.questionStartedAt) ||
             !Number.isSafeInteger(room.secondsPerQuestion) || room.secondsPerQuestion<5 || room.secondsPerQuestion>300 ||
-            !room.players.every(p=>p && typeof p.playerId==='string' && Number.isSafeInteger(p.score) && p.score>=0)) return;
+            !room.players.length || room.players.length > 10 ||
+            !room.players.every(p => p && typeof p.playerId === 'string' && p.playerId && typeof p.nickname === 'string' &&
+              Number.isSafeInteger(p.score) && p.score >= 0 && p.score <= room.quizId.questions.length * 1000) ||
+            new Set(room.players.map(p => p.playerId)).size !== room.players.length) return;
           const timestamp = 'sentAt' in data && typeof data.sentAt==='number' ? data.sentAt : Date.now();
           const skew = Date.now()-timestamp;
           if (Math.abs(skew)>3000) {

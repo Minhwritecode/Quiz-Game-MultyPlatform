@@ -9,12 +9,15 @@ import { LiveReactionsBar } from '@/features/room-battle/components/LiveReaction
 import { buildLeaderboardCsv } from '@/features/study/domain/sessionReport';
 import { exportBattlePdfReport, gameApi, roomApi } from '@/composition/platform';
 
+const emptyResults: LeaderboardPlayer[] = [];
+
 export default function MultiplayerResultsScreen() {
   const router = useRouter();
   const palette = usePalette();
   const { roomCode } = useLocalSearchParams<{ roomCode: string }>();
-  const finalResults = useMultiplayerStore((state) => state.finalResults);
-  const [fallbackRoomPlayers, setFallbackRoomPlayers] = useState<LeaderboardPlayer[]>([]);
+  const finalResults = useMultiplayerStore(state => state.roomCode === roomCode ? state.finalResults : emptyResults);
+  const [fallback, setFallback] = useState<{ code: string; rows: LeaderboardPlayer[] }>();
+  const fallbackRoomPlayers = fallback?.code === roomCode ? fallback?.rows ?? emptyResults : emptyResults;
 
   useEffect(() => {
     if (finalResults.length > 0 || !roomCode) return;
@@ -29,8 +32,8 @@ export default function MultiplayerResultsScreen() {
           score: p.score,
           rank: idx + 1,
         }));
-      setFallbackRoomPlayers(sorted);
-    }).catch(() => { if (active) setFallbackRoomPlayers([]); });
+      setFallback({ code: roomCode, rows: sorted });
+    }).catch(() => { if (active) setFallback(undefined); });
     return () => {
       active = false;
     };

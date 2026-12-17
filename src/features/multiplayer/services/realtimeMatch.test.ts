@@ -80,6 +80,12 @@ it('runs a two-client match, drops a round, resyncs, rejects stale packets and r
     const stale=mockPackets.find(p=>p.type==='quiz-started')!;
     const peer=[...mockNetwork][1]!;
     peer.deliver(stale.type,stale.data);
+    for (const leaderboard of [[], [{playerId:'unknown',nickname:'B',score:123,rank:1}],
+      [{playerId,nickname:'B',score:Infinity,rank:1}]]) {
+      peer.deliver('quiz-finished', {roomCode:code,sessionId:session,revision:999,currentQuestionIndex:1,leaderboard});
+      expect(b.useMultiplayerStore.getState().finalResults).toEqual([]);
+      expect(b.liveRooms.get(code)?.status).toBe('live');
+    }
     old.status(false);
     expect(b.socket.connected).toBe(true);
     expect(b.liveRooms.get(code)?.currentQuestionIndex).toBe(1);
