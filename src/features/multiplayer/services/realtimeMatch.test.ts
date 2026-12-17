@@ -98,3 +98,21 @@ it('runs a two-client match, drops a round, resyncs, rejects stale packets and r
     a.gameApi.resetSession(); b.gameApi.resetSession(); jest.useRealTimers();
   }
 });
+
+it('rejects concurrent admission and releases a missing host channel after timeout', async () => {
+  jest.useFakeTimers({doNotFake:['queueMicrotask']});
+  const client = device();
+  try {
+    const first = client.roomApi.join('ABCDEF','Alice');
+    await expect(client.roomApi.join('ABCDEF','Alice')).rejects.toThrow();
+    expect(mockNetwork.size).toBe(1);
+    jest.advanceTimersByTime(4001);
+    await expect(first).rejects.toThrow('confirm');
+    expect(mockNetwork.size).toBe(0);
+    expect(client.liveRooms.size).toBe(0);
+    await expect(client.roomApi.join('bad','Alice')).rejects.toThrow('Invalid');
+  } finally {
+    client.gameApi.resetSession();
+    jest.useRealTimers();
+  }
+});

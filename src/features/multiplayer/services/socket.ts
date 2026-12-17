@@ -92,6 +92,10 @@ class SupabaseRealtimeSocket {
     return this;
   }
 
+  disconnectIfActive(code: string) {
+    if (this.activeRoomCode === code) this.disconnect();
+  }
+
   disconnect() {
     ++this.generation;
     clearTimeout(this.retry);
