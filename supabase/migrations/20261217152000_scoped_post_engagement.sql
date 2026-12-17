@@ -48,7 +48,7 @@ begin
     end if;
     if not found then
       if item->>'authorId' is distinct from uid::text then continue; end if;
-      if not can_reply or (btrim(coalesce(item->>'content',''))='' and coalesce(item->'mediaItem','null')='null')
+      if can_reply is not true or (btrim(coalesce(item->>'content',''))='' and coalesce(item->'mediaItem','null')='null')
          or (item->>'parentCommentId' is not null and not exists (
          select from jsonb_array_elements(p.comments_snapshot) where value->>'id'=item->>'parentCommentId')) then return false; end if;
       item := item || jsonb_build_object('reactions','{}'::jsonb,'isPinned',false,'createdAt',now());
