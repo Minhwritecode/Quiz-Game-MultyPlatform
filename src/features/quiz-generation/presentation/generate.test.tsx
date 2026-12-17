@@ -84,12 +84,14 @@ async function generateThree() {
   await stream([question(1), question(2), question(3)]);
   await fireEvent.press(screen.getByText('Generate with AI'));
   await screen.findByText('Save 3 reviewed questions');
+  expect(screen.getByText('3. Review').props.accessibilityState.selected).toBe(true);
   expect(screen.getByText('3/5 questions received')).toBeTruthy();
 }
 
 test('a guest can start manually without any canned questions', async () => {
   await render(<GenerateScreen />);
   expect(screen.queryByText('QUESTION 1')).toBeNull();
+  expect(screen.getByText('2. Settings').props.accessibilityState.selected).toBe(true);
   expect(screen.queryByTestId('generate-ai')).toBeNull();
   expect(screen.queryByText('Question count')).toBeNull();
   expect(screen.getByText('Sign in to generate with AI')).toBeTruthy();
@@ -174,6 +176,7 @@ test('concurrent save presses and a late provider callback cannot rewrite the sa
   await fireEvent.press(screen.getByText('5'));
   await fireEvent.press(screen.getByText('Generate with AI'));
   await screen.findByText('Save 3 reviewed questions');
+  expect(screen.getByText('3. Review').props.accessibilityState.selected).toBe(true);
   await fireEvent.changeText(screen.getByTestId('question-0-content'), 'Reviewed answer');
   const saveButton = screen.getByTestId('save-question-set');
   await act(async () => {
