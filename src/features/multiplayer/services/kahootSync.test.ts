@@ -1,3 +1,5 @@
+import { useMultiplayerStore } from '../state/useMultiplayerStore';
+import { socket, SOCKET_EVENTS } from './socket';
 import { usePapyrusStore } from '@/core/state/usePapyrusStore';
 import { seedQuestionSets } from '@/composition/preferences';
 import { gameApi } from './game.api';
@@ -70,5 +72,40 @@ describe('Kahoot Live Room Creation & Study Set Data Sync', () => {
     expect(currentQ.question).toBe(targetSeed.questions[0]!.content);
     expect(currentQ.remainingTime).toBeGreaterThanOrEqual(40);
     gameApi.endQuiz(created.roomCode);
+  });
+});
+
+describe('room isolation', () => {
+  it('clears stale results, deduplicates scores and resets on replay', () => {
+    const store = useMultiplayerStore;
+    const player = { playerId: 'one', score: 2, nickname: 'Minh' };
+    store.getState().setLeaderboard([player,player]);
+    expect(store.getState().leaderboard).toEqual([player]);
+    store.getState().setFinalResults([player]);
+    store.getState().setPlayerInfo('NEW123','User');
+    expect(store.getState().leaderboard).toEqual([]);
+    expect(store.getState().finalResults).toEqual([]);
+    store.getState().reset();
+    expect(store.getState().roomCode).toBe('');
+  });
+
+  it('does not dispatch twice and removes a disconnected listener', () => {
+    const callback = jest.fn();
+    socket.on(SOCKET_EVENTS.DISCONNECT,callback).on(SOCKET_EVENTS.DISCONNECT,callback);
+    socket.disconnect();
+    expect(socket.connected).toBe(false);
+    socket.off(SOCKET_EVENTS.DISCONNECT,callback);
+    socket.disconnect();
+    expect(callback).toHaveBeenCalledTimes(1);
+    socket.connect();
+  });
+
+  it('does not invent a host for an unknown PIN', async () => {
+    jest.useFakeTimers();
+    try {
+      const pending = expect(roomApi.join('NOTPIN','Lan')).rejects.toThrow('confirm');
+      await jest.advanceTimersByTimeAsync(4100);
+      await pending;
+    } finally { jest.useRealTimers(); }
   });
 });
