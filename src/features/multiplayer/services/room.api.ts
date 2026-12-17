@@ -10,6 +10,10 @@ export const BACKEND_URL = 'supabase-realtime';
 const KAHOOT_ROOM_STORAGE_PREFIX = 'papyrus.kahoot.room.';
 
 export interface LiveKahootRoomState extends RoomData {
+  sessionId: string;
+  roundClosed?: boolean;
+  pausedAt?: number;
+  revision: number;
   secondsPerQuestion: number;
   questionStartedAt: number;
   answersByPlayer: Record<string, { answer: number; elapsedSec: number }>;
@@ -49,7 +53,7 @@ async function loadPersistedKahootRoom(code: string): Promise<LiveKahootRoomStat
     const raw = await preferenceStorage.getItem(`${KAHOOT_ROOM_STORAGE_PREFIX}${code}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as LiveKahootRoomState;
-    if (parsed && parsed.roomCode && parsed.quizId?.questions?.length) {
+    if (parsed?.sessionId && parsed.roomCode === code && parsed.quizId?.questions?.length && Date.now() - parsed.questionStartedAt < 21600000) {
       return parsed;
     }
     return null;
@@ -84,6 +88,7 @@ function wireRealtimeRoomSync() {
       if (!room || !room.isHostInstance) return;
 
       if (payload?.joinPlayer) {
+        if (typeof payload.joinPlayer.nickname !== 'string' || !payload.joinPlayer.playerId) return;
         const cap = room.maxPlayers ?? 10;
         const exists = room.players.some(
           (p) =>
@@ -91,7 +96,8 @@ function wireRealtimeRoomSync() {
             p.nickname.toLowerCase() === payload.joinPlayer!.nickname.toLowerCase()
         );
         if (!exists && room.status === 'waiting' && room.players.length < cap && payload.joinPlayer.nickname.trim()) {
-          room.players = [...room.players, { ...payload.joinPlayer, score: 0, isHost: false }];
+          room.revision++;
+          room.players = [...room.players, { playerId: payload.joinPlayer.playerId, nickname: payload.joinPlayer.nickname.trim(), score: 0 }];
           void persistKahootRoomSnapshot(room);
         }
       }
@@ -109,7 +115,8 @@ function wireRealtimeRoomSync() {
     if (!incoming?.roomCode) return;
     const code = incoming.roomCode.toUpperCase();
     const existing = liveRooms.get(code);
-    if (existing?.isHostInstance || (existing && existing.questionStartedAt > incoming.questionStartedAt)) return;
+    if (existing?.isHostInstance || !incoming.sessionId || !Array.isArray(incoming.players)
+      || (existing && (existing.sessionId !== incoming.sessionId || existing.revision > incoming.revision))) return;
     const synced: LiveKahootRoomState = { ...incoming, isHostInstance: false };
     liveRooms.set(code, synced);
     useMultiplayerStore.getState().setCurrentRoom(synced);
@@ -160,7 +167,7 @@ export const roomApi = {
 
     const cleanHost = hostName.trim() || 'Chủ phòng';
     const room: LiveKahootRoomState = {
-      roomCode: code,
+      roomCode: code, sessionId: Crypto.randomUUID(), revision: 0,
       quizId: {
         id: chosen.id,
         title: chosen.title,
@@ -188,7 +195,7 @@ export const roomApi = {
     };
 
     liveRooms.set(code, room);
-    useMultiplayerStore.getState().setPlayerInfo(code, cleanHost);
+    useMultiplayerStore.getState().setPlayerInfo(code, cleanHost, room.players[0]!.playerId);
     useMultiplayerStore.getState().setCurrentRoom(room);
     await persistKahootRoomSnapshot(room);
     socket.ensureChannel(code);
@@ -208,6 +215,7 @@ export const roomApi = {
     const code = (roomCode || '').trim().toUpperCase();
     const room = liveRooms.get(code);
     if (!room?.isHostInstance || room.status !== 'waiting') return null;
+    room.revision++;
     if (typeof patch.maxPlayers === 'number') {
       room.maxPlayers = Math.min(10, Math.max(2, room.players.length, patch.maxPlayers));
     }
@@ -234,6 +242,7 @@ export const roomApi = {
     const room = liveRooms.get(code);
     if (!room?.isHostInstance || room.status !== 'waiting') return null;
     if (room.players.some(p => p.playerId === playerId && p.isHost)) return null;
+    room.revision++;
     room.players = room.players.filter((p) => p.playerId !== playerId);
     useMultiplayerStore.getState().setCurrentRoom({ ...room });
     void persistKahootRoomSnapshot(room);
@@ -247,36 +256,29 @@ export const roomApi = {
   async join(roomCode: string, nickname: string): Promise<{ playerId: string; room: RoomData }> {
     wireRealtimeRoomSync();
     const code = roomCode.trim().toUpperCase();
+    if (!/^[A-Z0-9]{6}$/.test(code) || !nickname.trim()) throw new Error('Invalid room or nickname');
     const playerId = makeShortId('p');
     const player: RoomPlayer = { playerId, nickname: nickname.trim() || 'Học giả', score: 0 };
 
     socket.ensureChannel(code);
 
-    // Check same-device persisted room first, then request authoritative state from Host over Realtime
-    const persisted = await loadPersistedKahootRoom(code);
-    if (persisted && !liveRooms.has(code)) {
-      liveRooms.set(code, persisted);
-    }
-
+    // A cached room alone is not proof of admission. Wait for this player's host snapshot.
     await new Promise<void>((resolve) => {
-      let settled = false;
+      const request = () => socket.broadcast(code, SOCKET_EVENTS.ROOM_SYNC_REQUEST,
+        { roomCode: code, joinPlayer: player }, true);
       const finish = () => {
-        if (settled) return;
-        settled = true;
+        clearTimeout(timeout);
+        clearInterval(retry);
         socket.off(SOCKET_EVENTS.ROOM_SYNC_STATE, onSync);
         resolve();
       };
       const onSync = (event?: { room?: RoomData }) => {
-        if (event?.room?.roomCode.toUpperCase() === code) finish();
+        if (event?.room?.roomCode === code && event.room.players.some(p => p.playerId === playerId)) finish();
       };
+      const timeout = setTimeout(finish, 4500);
+      const retry = setInterval(request, 1250);
       socket.on(SOCKET_EVENTS.ROOM_SYNC_STATE, onSync);
-      socket.broadcast(
-        code,
-        SOCKET_EVENTS.ROOM_SYNC_REQUEST,
-        { roomCode: code, joinPlayer: player },
-        true
-      );
-      setTimeout(finish, 4000);
+      request();
     });
 
     const room = liveRooms.get(code);
@@ -284,7 +286,7 @@ export const roomApi = {
       throw new Error('Room did not confirm this player');
     }
 
-    useMultiplayerStore.getState().setPlayerInfo(code, player.nickname);
+    useMultiplayerStore.getState().setPlayerInfo(code, player.nickname, playerId);
     useMultiplayerStore.getState().setCurrentRoom(room);
     await persistKahootRoomSnapshot(room);
     return { playerId, room };
