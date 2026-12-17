@@ -102,7 +102,7 @@ export default function CommunityScreen() {
     communityId?: string;
     topic?: string;
   }>();
-  const palette = usePalette();
+  const palette = usePalette(true);
   const { width } = useWindowDimensions();
   const isCompactHeader = width < 600;
   const refreshTick = useRouteRefreshStore((s) => s.refreshTick);
@@ -803,6 +803,7 @@ export default function CommunityScreen() {
 
   return (
     <Screen
+      notebook
       bottomNav
       maxWidth={960}
       scrollResetKey={`${hubSection}:${discoverSubTab}:${selectedCommunityId ?? ''}`}
@@ -810,7 +811,7 @@ export default function CommunityScreen() {
     >
       <View style={styles.container}>
         <TopBar
-          title={isCompactHeader ? 'Cộng đồng' : 'Mạng Xã Hội & Cộng Đồng'}
+          title="Cộng đồng"
           subtitle={
             isCompactHeader ? 'Bảng tin · Nhóm · Tra cứu' : 'Bảng tin · Nhóm học tập · Tin 24h · Tra cứu'
           }

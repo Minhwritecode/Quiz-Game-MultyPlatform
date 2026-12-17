@@ -104,7 +104,7 @@ export default function ProfileScreen() {
   const isGuest = !user || viewerId === 'guest';
   const viewerName = user?.displayName?.trim() || 'Khách';
   const viewerAvatar = user?.avatarUrl ?? null;
-  const palette = usePalette();
+  const palette = usePalette(true);
   const router = useRouter();
   const params = useLocalSearchParams<{ composeStory?: string; tab?: string }>();
   const { width } = useWindowDimensions();
@@ -767,7 +767,7 @@ export default function ProfileScreen() {
   const allSets = questionSets.length > 0 ? questionSets : seedQuestionSets;
 
   return (
-    <Screen maxWidth={760} scrollResetKey={activeTab}>
+    <Screen notebook maxWidth={760} scrollResetKey={activeTab}>
       <TopBar
         title="Trang cá nhân"
         right={

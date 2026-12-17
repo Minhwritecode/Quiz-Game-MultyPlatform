@@ -107,7 +107,7 @@ function MessageMedia({ message, item, children }: {
 
 export default function DedicatedMessagesScreen() {
   const router = useRouter();
-  const palette = usePalette();
+  const palette = usePalette(true);
   const { width } = useWindowDimensions();
   const isSplitDesktop = width >= 768;
 
@@ -455,7 +455,7 @@ export default function DedicatedMessagesScreen() {
           style={[
             styles.msgBubble,
             {
-              backgroundColor: isMine ? palette.indigoTint : palette.paper,
+              backgroundColor: isMine ? palette.indigoTint : palette.paperRaised,
               borderColor: isMine ? palette.indigoBorder : palette.paperMuted,
             },
           ]}
@@ -709,7 +709,7 @@ export default function DedicatedMessagesScreen() {
     toggleChatMessageReaction]);
 
   return (
-    <Screen scroll={false}>
+    <Screen notebook maxWidth={880} scroll={false}>
       <View style={styles.rootWrap}>
         <TopBar
           title="Tin nhắn"
@@ -1909,7 +1909,8 @@ const styles = StyleSheet.create({
   msgAvatarImg: { width: 32, height: 32, borderRadius: 16 },
   msgBubble: {
     maxWidth: '84%',
-    minWidth: 180,
+    minWidth: 0,
+    flexShrink: 1,
     borderWidth: 1,
     borderRadius: 16,
     padding: 10,
