@@ -1,6 +1,7 @@
 import { AppIcon } from '@/shared/AppIcon';
-import { useRouter } from 'expo-router';
-import { memo, useEffect, useMemo, useState } from 'react';
+import { resumeStudy } from '@/features/study/presentation/resumeStudy';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Image,
@@ -105,12 +106,10 @@ export default function HomeScreen() {
   // 3D Showcase enabled by default across mobile & desktop
   const [showMobile3D, setShowMobile3D] = useState(true);
   const [focusTab, setFocusTab] = useState<FocusTabKey>('quests');
-  const [unfinishedStudy, setUnfinishedStudy] = useState<{
-    setId: string;
-    title: string;
-    answered: number;
-    total: number;
-  } | null>(null);
+  const owner = usePapyrusStore(state => state.activeUserId);
+  const [resume, setResume] = useState<{ owner: string; lesson: ReturnType<typeof resumeStudy> }>();
+  const unfinishedStudy = resume?.owner === owner && owner === (currentUserId || 'guest') &&
+    sets.some(set => set.id === resume?.lesson?.setId) ? resume.lesson : null;
 
   const [selectedDailyOpt, setSelectedDailyOpt] = useState<number | null>(null);
   const [dailyRewarded, setDailyRewarded] = useState(false);
@@ -202,28 +201,16 @@ export default function HomeScreen() {
     useStreakStore.getState().refreshStreakStatus();
   }, [user?.id]);
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     let active = true;
-    void dependencies.study
-      .listProgress()
-      .then((list) => {
-        if (!active || list.length === 0) return;
-        const latest = list[0]!;
-        const target = sets.find((s) => s.id === latest.questionSetId);
-        if (target && target.questions.length > 0) {
-          setUnfinishedStudy({
-            setId: target.id,
-            title: target.title,
-            answered: Math.max(1, latest.answers.length || latest.currentIndex),
-            total: target.questions.length,
-          });
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [sets]);
+    setResume(undefined);
+    if (owner === (currentUserId || 'guest')) {
+      void dependencies.study.listProgress().then(list => {
+        if (active) setResume({ owner, lesson: resumeStudy(list, sets) });
+      }).catch(() => undefined);
+    }
+    return () => { active = false; };
+  }, [sets, owner, currentUserId]));
 
   const completedQuests =
     (todayCompleted ? 1 : 0) + (dailyRewarded ? 1 : 0) + (gamesPlayed > 0 ? 1 : 0);
