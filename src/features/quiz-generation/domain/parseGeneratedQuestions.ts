@@ -1,4 +1,4 @@
-import { isValidQuestion } from '@/core/domain/models';
+import { duplicatePrompt, validGenerated } from './quality';
 import type { Question } from '@/core/domain/models';
 
 function readJson(raw: string): unknown {
@@ -20,7 +20,7 @@ export function parseGeneratedQuestions(raw: string): Question[] {
   return items.flatMap((item, position) => {
     if (typeof item !== 'object' || item === null) return [];
     const record = item as Record<string, unknown>;
-    const options = Array.isArray(record.options) ? record.options.filter((option): option is string => typeof option === 'string') : [];
+    const options = Array.isArray(record.options) && record.options.length === 4 ? record.options.filter((option): option is string => typeof option === 'string') : [];
     const question: Question = {
       id: typeof record.id === 'string' ? record.id : `generated-${position}`,
       content: typeof record.content === 'string' ? record.content : typeof record.question === 'string' ? record.question : '',
@@ -30,7 +30,7 @@ export function parseGeneratedQuestions(raw: string): Question[] {
       position,
     };
     const key = question.content.trim().toLocaleLowerCase();
-    if (!key || seen.has(key) || !isValidQuestion(question)) return [];
+    if (!key || [...seen].some(old => duplicatePrompt(old, key)) || !validGenerated(question)) return [];
     seen.add(key);
     return [question];
   });

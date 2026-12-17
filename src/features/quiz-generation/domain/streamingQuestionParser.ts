@@ -1,4 +1,4 @@
-import { isValidQuestion } from '@/core/domain/models';
+import { duplicatePrompt, validGenerated } from './quality';
 import type { Question } from '@/core/domain/models';
 
 export type GenerationStreamEvent =
@@ -32,7 +32,7 @@ export class StreamingQuestionParser {
         const raw = value.question;
         if (!raw || typeof raw !== 'object') continue;
         const row = raw as Record<string, unknown>;
-        const options = Array.isArray(row.options) ? row.options.filter((item): item is string => typeof item === 'string') : [];
+        const options = Array.isArray(row.options) && row.options.length === 4 ? row.options.filter((item): item is string => typeof item === 'string') : [];
         const candidate: Question = {
           id: typeof row.id === 'string' ? row.id : 'stream-' + this.seen.size,
           content: typeof row.content === 'string' ? row.content : '',
@@ -42,7 +42,7 @@ export class StreamingQuestionParser {
           position: typeof row.position === 'number' ? row.position : this.seen.size,
         };
         const key = candidate.content.trim().toLocaleLowerCase();
-        if (isValidQuestion(candidate) && !this.seen.has(key)) {
+        if (validGenerated(candidate) && ![...this.seen].some(old => duplicatePrompt(old, key))) {
           this.seen.add(key);
           events.push({ type: 'question', question: { ...candidate, position: this.seen.size - 1 } });
         }

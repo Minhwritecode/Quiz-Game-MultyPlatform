@@ -1,3 +1,4 @@
+import { duplicatePrompt } from './quality';
 import { AppError } from '@/core/domain/failure';
 import { isValidQuestion, type GenerationRequest, type Question } from '@/core/domain/models';
 
@@ -101,8 +102,8 @@ export class GenerationJobs {
         || job.questions.length >= job.request.questionCount) return job;
       const normalized = question.content.trim().toLocaleLowerCase();
       const existing = job.review?.questions ?? job.initialQuestions;
-      if (job.questions.some(item => item.id === question.id || item.content.trim().toLocaleLowerCase() === normalized)
-        || existing.some(item => item.id !== job.replaceQuestionId && (item.id === question.id || item.content.trim().toLocaleLowerCase() === normalized))) return job;
+      if (job.questions.some(item => item.id === question.id || duplicatePrompt(item.content, normalized))
+        || existing.some(item => item.id !== job.replaceQuestionId && (item.id === question.id || duplicatePrompt(item.content, normalized)))) return job;
       const review = job.review && {
         ...job.review,
         questions: job.replaceQuestionId
