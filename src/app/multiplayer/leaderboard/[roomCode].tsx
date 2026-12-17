@@ -1,3 +1,4 @@
+import { useI18n } from '@/core/i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -10,7 +11,8 @@ import type { LeaderboardPlayer, RoomData } from '@/features/multiplayer/domain/
 
 export default function MultiplayerLeaderboardScreen() {
   const router = useRouter();
-  const palette = usePalette();
+  const palette = usePalette(true);
+  const vi = useI18n().language === 'vi';
   const { roomCode } = useLocalSearchParams<{ roomCode: string }>();
   const leaderboard = useMultiplayerStore((state) => state.leaderboard);
   const setFinalResults = useMultiplayerStore((state) => state.setFinalResults);
@@ -90,17 +92,17 @@ export default function MultiplayerLeaderboardScreen() {
   }, [roomCode, router, setFinalResults]);
 
   return (
-    <Screen scroll={false}>
-      <TopBar title="Bảng xếp hạng trực tiếp" />
+    <Screen notebook maxWidth={680} scroll={false}>
+      <TopBar title={vi ? 'Bảng xếp hạng' : 'Leaderboard'} />
 
       <View style={styles.container}>
         <FlatList
           data={leaderboard}
           ListEmptyComponent={<View>
             <Text accessibilityLiveRegion="polite" style={{color: palette.inkMuted}}>
-              {connected ? 'Đang chờ bảng điểm từ chủ phòng…' : 'Kết nối bị gián đoạn.'}
+              {connected ? (vi ? 'Đang chờ bảng điểm từ chủ phòng…' : 'Waiting for scores…') : (vi ? 'Kết nối bị gián đoạn.' : 'Connection lost.')}
             </Text>
-            <Button onPress={() => { socket.reconnect(); socket.emit(SOCKET_EVENTS.JOIN_ROOM, roomCode); }}>Kết nối lại</Button>
+            <Button onPress={() => { socket.reconnect(); socket.emit(SOCKET_EVENTS.JOIN_ROOM, roomCode); }}>{vi ? 'Kết nối lại' : 'Reconnect'}</Button>
           </View>}
           keyExtractor={(item) => item.playerId}
           contentContainerStyle={{ paddingBottom: 60 }}
@@ -108,10 +110,10 @@ export default function MultiplayerLeaderboardScreen() {
             <View style={styles.header}>
               <Text style={{ fontSize: 44 }}>🏆</Text>
               <Text style={[typography.heading, { color: palette.ink, marginTop: spacing.xs }]}>
-                Bảng Điểm Vòng Này
+                {vi ? 'Điểm vòng này' : 'Round scores'}
               </Text>
               <Text style={[typography.caption, { color: palette.inkMuted }]}>
-                Cập nhật tức thì sau mỗi câu hỏi
+                {connected ? (vi ? 'Cập nhật sau mỗi câu hỏi' : 'Updated after each question') : (vi ? 'Đang ngoại tuyến' : 'Offline')}
               </Text>
             </View>
           }

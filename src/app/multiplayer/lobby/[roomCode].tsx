@@ -1,3 +1,4 @@
+import { useI18n } from '@/core/i18n';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -25,7 +26,8 @@ export default function LobbyRoomScreen() {
     return () => { socket.off(SOCKET_EVENTS.CONNECT, up).off(SOCKET_EVENTS.DISCONNECT, down); };
   }, []);
   const router = useRouter();
-  const palette = usePalette();
+  const palette = usePalette(true);
+  const vi = useI18n().language === 'vi';
   const { roomCode, nickname } = useLocalSearchParams<{ roomCode: string; nickname?: string }>();
 
   const [room, setRoom] = useState<RoomData | null>(null);
@@ -77,30 +79,31 @@ export default function LobbyRoomScreen() {
   }, [roomCode, router]);
 
   return (
-    <Screen scroll={false}>
-      <TopBar title="Phòng chờ trận đấu" />
+    <Screen notebook maxWidth={680} scroll={false}>
+      <TopBar title={vi ? 'Phòng chờ' : 'Lobby'} />
 
       <View style={styles.container}>
         <FlatList
           data={room?.players ?? []}
-          ListEmptyComponent={<Text>Chưa nhận được danh sách người chơi.</Text>}
+          ListEmptyComponent={<Text style={{ color: palette.inkMuted }}>{vi ? 'Chưa nhận được danh sách người chơi.' : 'Waiting for the player list.'}</Text>}
           keyExtractor={(item) => item.playerId}
           contentContainerStyle={{ paddingBottom: 60 }}
           ListHeaderComponent={
             <>
               <Card style={styles.statusCard}>
-                {!online && <Button variant="ghost" onPress={() => socket.reconnect()}>Thử kết nối lại</Button>}
-                <ActivityIndicator size="large" color={palette.indigo} />
+                {!online && <Button variant="ghost" onPress={() => socket.reconnect()}>{vi ? 'Thử kết nối lại' : 'Reconnect'}</Button>}
+                {online && !room && <ActivityIndicator color={palette.indigo} />}
                 <Text style={[typography.heading, { color: palette.ink, marginTop: spacing.md, textAlign: 'center' }]}>
-                  {online ? 'Đang chờ chủ phòng bắt đầu…' : 'Chưa kết nối với phòng'}
+                  {!online ? (vi ? 'Chưa kết nối với phòng' : 'Disconnected')
+                    : !room ? (vi ? 'Đang tải phòng…' : 'Loading room…')
+                    : (vi ? 'Đang chờ chủ phòng bắt đầu…' : 'Waiting for the host…')}
                 </Text>
                 <Text style={[typography.body, { color: palette.inkMuted, textAlign: 'center', marginTop: 4 }]}>
-                  Bạn đã vào phòng thi đấu mã: <Text style={{ color: palette.indigo, fontWeight: '800' }}>{roomCode}</Text>
+                  {vi ? 'Mã phòng ' : 'Room code '}<Text style={{ color: palette.indigo, fontWeight: '800' }}>{roomCode}</Text>
                 </Text>
 
                 <View style={styles.badgeRow}>
-                  <Badge tone="reward">Biệt danh: {nickname || 'Người chơi'}</Badge>
-                  <Badge tone="success">Đã sẵn sàng</Badge>
+                  {nickname && <Badge tone="reward">{nickname}</Badge>}
                 </View>
 
                 {room?.quizId ? (
@@ -131,7 +134,7 @@ export default function LobbyRoomScreen() {
                         marginTop: 2,
                       }}
                     >
-                      {room.quizId.questions?.length || 0} câu hỏi · {room.timeLimit || 20}s mỗi câu
+                      {room.quizId.questions?.length || 0} {vi ? 'câu hỏi' : 'questions'}{room.timeLimit ? ' · ' + room.timeLimit + (vi ? ' giây/câu' : 's each') : ''}
                     </Text>
                   </View>
                 ) : null}
@@ -139,7 +142,7 @@ export default function LobbyRoomScreen() {
 
               <View style={styles.sectionHeader}>
                 <Text style={[typography.title, { color: palette.ink }]}>
-                  Người chơi trong phòng ({room?.players.length || 1})
+                  {vi ? 'Người chơi' : 'Players'} ({room?.players.length ?? 0})
                 </Text>
               </View>
             </>
@@ -154,7 +157,7 @@ export default function LobbyRoomScreen() {
                   {item.nickname}
                 </Text>
               </View>
-              <Badge tone="success">Đang kết nối</Badge>
+              {item.isHost && <Badge tone="success">{vi ? 'Chủ phòng' : 'Host'}</Badge>}
             </Card>
           )}
         />
