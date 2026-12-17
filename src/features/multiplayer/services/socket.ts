@@ -71,6 +71,8 @@ class SupabaseRealtimeSocket {
   private activeRoomCode: string | null = null;
 
   private session?: LiveKahootRoomState;
+  private latest = -1;
+  private recent = new Set<string>();
 
   bind(room: LiveKahootRoomState) {
     if (room.roomCode === this.activeRoomCode) this.session = room;
@@ -102,6 +104,8 @@ class SupabaseRealtimeSocket {
     this.channels.clear();
     this.activeRoomCode = null;
     this.session = undefined;
+    this.latest = -1;
+    this.recent.clear();
     return this;
   }
 
@@ -145,11 +149,12 @@ class SupabaseRealtimeSocket {
     const current = () => generation === this.generation && this.activeRoomCode === code;
     const ch = createRealtimeKahootChannel(code, (type, data) => {
       if (!current() || !data || typeof data !== 'object') return;
-      if ('roomCode' in data && data.roomCode !== code) return;
+      if (!('roomCode' in data) || data.roomCode !== code) return;
       if ('room' in data && (data.room as {roomCode?:string})?.roomCode !== code) return;
       const packet = data as Partial<LiveKahootRoomState> & {room?: LiveKahootRoomState};
       const session = this.session;
       if (type !== SOCKET_EVENTS.ROOM_SYNC_REQUEST) {
+        if (!packet.sessionId || !Number.isSafeInteger(packet.revision) || !Number.isSafeInteger(packet.currentQuestionIndex)) return;
         if (session?.isHostInstance && type !== SOCKET_EVENTS.SUBMIT_ANSWER && type !== SOCKET_EVENTS.PLAYER_LEFT) return;
         if (!session && !packet.room) return;
         if (session && (session.status === 'ended' || packet.sessionId !== session.sessionId ||
@@ -158,6 +163,28 @@ class SupabaseRealtimeSocket {
           !Array.isArray(packet.room.players) || !Array.isArray(packet.room.quizId?.questions))) return;
         if (session && !packet.room && packet.currentQuestionIndex !== session.currentQuestionIndex &&
           type !== SOCKET_EVENTS.QUIZ_FINISHED) return;
+      }
+      if (type===SOCKET_EVENTS.ROOM_SYNC_REQUEST) {
+        if (!session?.isHostInstance || (packet.sessionId && packet.sessionId!==session.sessionId)) return;
+      } else if (!session?.isHostInstance) {
+        if (packet.revision! < this.latest) return;
+        if (packet.room) {
+          const room=packet.room;
+          if (!['waiting','live','paused','ended'].includes(room.status) ||
+            !room.quizId.questions[room.currentQuestionIndex] || !Number.isFinite(room.questionStartedAt) ||
+            !Number.isSafeInteger(room.secondsPerQuestion) || room.secondsPerQuestion<5 || room.secondsPerQuestion>300 ||
+            !room.players.every(p=>p && typeof p.playerId==='string' && Number.isSafeInteger(p.score) && p.score>=0)) return;
+          const timestamp = 'sentAt' in data && typeof data.sentAt==='number' ? data.sentAt : Date.now();
+          const skew = Date.now()-timestamp;
+          if (Math.abs(skew)>3000) {
+            room.questionStartedAt+=skew;
+            if (room.pausedAt!==undefined) room.pausedAt+=skew;
+          }
+        }
+        if (packet.revision!>this.latest) this.recent.clear();
+        this.latest=packet.revision!;
+        if (type!==SOCKET_EVENTS.ROOM_SYNC_STATE && this.recent.has(type)) return;
+        this.recent.add(type);
       }
       if (type !== SOCKET_EVENTS.CONNECT && type !== SOCKET_EVENTS.DISCONNECT) this.dispatchLocal(type, data);
     }, online => {
@@ -190,7 +217,7 @@ class SupabaseRealtimeSocket {
     if (includeSelf) {
       if (this.activeRoomCode === code) this.dispatchLocal(type, data);
     }
-    if (!code) return;
+    if (this.activeRoomCode !== code) return;
     const ch = this.ensureChannel(code);
     if (ch) {
       const session = this.session;
@@ -203,7 +230,9 @@ class SupabaseRealtimeSocket {
         type: 'broadcast',
         event: 'kahoot-msg',
         payload: { type, data: envelope },
-      }).catch(() => this.dispatchLocal(SOCKET_EVENTS.QUIZ_ERROR));
+      }).then(result=>{
+        if (this.channels.get(code)===ch && (result==='error'||result==='timed out')) this.dispatchLocal(SOCKET_EVENTS.QUIZ_ERROR);
+      }).catch(() => { if(this.channels.get(code)===ch) this.dispatchLocal(SOCKET_EVENTS.QUIZ_ERROR); });
     }
   }
 

@@ -110,10 +110,11 @@ export default function MultiplayerQuestionScreen() {
     }
     socket.emit(SOCKET_EVENTS.JOIN_ROOM, roomCode);
 
-    const onQuestionEnded = (payload: { correctAnswer: number; roundIndex?: number; gains?: Record<string, number>; leaderboard?: LeaderboardPlayer[] }) => {
+    const onQuestionEnded = (payload: { correctAnswer: number; explanation?:string; roundIndex?: number; gains?: Record<string, number>; leaderboard?: LeaderboardPlayer[] }) => {
       if (closed.current || (payload.roundIndex !== undefined && payload.roundIndex !== round.current)) return;
       closed.current = true;
       setCorrectAnswer(payload.correctAnswer);
+      setQuestionData(q=>q ? {...q,explanation:payload.explanation} : q);
       const {playerId} = useMultiplayerStore.getState();
       setEarnedPoints(payload.gains?.[playerId] ?? 0);
       setTotalScore(payload.leaderboard?.find(p => p.playerId === playerId)?.score ?? 0);
@@ -350,7 +351,7 @@ export default function MultiplayerQuestionScreen() {
               <Pressable
                 key={idx}
                 onPress={() => handleSelectAnswer(idx)}
-                disabled={correctAnswer !== null || selectedAnswer !== null}
+                disabled={!online || hostSilent || !!answeredCount || !remainingTime || isPaused || correctAnswer !== null || selectedAnswer !== null}
                 style={[
                   styles.optionButton,
                   { borderColor, backgroundColor: bgColor },
@@ -414,8 +415,8 @@ export default function MultiplayerQuestionScreen() {
       {/* STUDYWARS PLAYER REVEAL MODAL */}
       <PlayerRevealModal
         visible={showRevealModal}
-        wasCorrect={selectedAnswer === correctAnswer}
-        didNotAnswer={selectedAnswer === null}
+        wasCorrect={!!answeredCount && selectedAnswer === correctAnswer}
+        didNotAnswer={!answeredCount}
         pointsEarned={earnedPoints}
         totalScore={totalScore}
         explanation={

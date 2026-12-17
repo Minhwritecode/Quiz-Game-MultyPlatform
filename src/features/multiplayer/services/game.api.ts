@@ -104,6 +104,15 @@ function ensureHostAnswerListener() {
   if (answerListenerWired) return;
   answerListenerWired = true;
 
+  socket.on(SOCKET_EVENTS.QUIZ_FINISHED, ({leaderboard,roomCode})=>{
+    const room=liveRooms.get(roomCode);
+    if (!room || room.isHostInstance || !Array.isArray(leaderboard)) return;
+    room.status='ended';
+    room.players=leaderboard;
+    useMultiplayerStore.getState().setCurrentRoom({...room});
+    useMultiplayerStore.getState().setFinalResults(leaderboard);
+    void persistKahootRoomSnapshot(room);
+  });
   socket.on(
     SOCKET_EVENTS.QUIZ_STARTED,
     (payload?: { roomCode?: string; room?: LiveKahootRoomState }) => {

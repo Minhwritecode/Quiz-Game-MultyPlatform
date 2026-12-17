@@ -71,6 +71,12 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 function RootLayout() {
   const router = useRouter();
   const pathname = usePathname();
+  const inRoom = pathname.startsWith('/multiplayer/');
+  const previousRoom=useRef(inRoom);
+  useEffect(()=>{
+    if (previousRoom.current && !inRoom) gameApi.resetSession();
+    previousRoom.current=inRoom;
+  },[inRoom]);
   const pathnameRef = useRef(pathname);
   pathnameRef.current = pathname;
 

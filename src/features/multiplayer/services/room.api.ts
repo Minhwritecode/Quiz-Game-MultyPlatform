@@ -93,12 +93,13 @@ function wireRealtimeRoomSync() {
       if (!room || !room.isHostInstance) return;
 
       if (payload?.joinPlayer) {
-        if (typeof payload.joinPlayer.nickname !== 'string' || !payload.joinPlayer.playerId) return;
+        if (typeof payload.joinPlayer.nickname !== 'string' || typeof payload.joinPlayer.playerId!=='string' ||
+          !payload.joinPlayer.playerId || payload.joinPlayer.nickname.trim().length>40) return;
         const cap = room.maxPlayers ?? 10;
         const exists = room.players.some(
           (p) =>
             p.playerId === payload.joinPlayer!.playerId ||
-            p.nickname.toLowerCase() === payload.joinPlayer!.nickname.toLowerCase()
+            p.nickname.normalize('NFC').toLowerCase() === payload.joinPlayer!.nickname.trim().normalize('NFC').toLowerCase()
         );
         if (!exists && room.status === 'waiting' && room.players.length < cap && payload.joinPlayer.nickname.trim()) {
           room.revision++;
@@ -223,6 +224,8 @@ export const roomApi = {
     const code = (roomCode || '').trim().toUpperCase();
     const room = liveRooms.get(code);
     if (!room?.isHostInstance || room.status !== 'waiting') return null;
+    if (patch.maxPlayers!==undefined && (!Number.isInteger(patch.maxPlayers) || patch.maxPlayers<2 || patch.maxPlayers>10)) return null;
+    if (patch.secondsPerQuestion!==undefined && (!Number.isInteger(patch.secondsPerQuestion) || patch.secondsPerQuestion<5 || patch.secondsPerQuestion>300)) return null;
     room.revision++;
     if (typeof patch.maxPlayers === 'number') {
       room.maxPlayers = Math.min(10, Math.max(2, room.players.length, patch.maxPlayers));
@@ -249,7 +252,7 @@ export const roomApi = {
     const code = (roomCode || '').trim().toUpperCase();
     const room = liveRooms.get(code);
     if (!room?.isHostInstance || room.status !== 'waiting') return null;
-    if (room.players.some(p => p.playerId === playerId && p.isHost)) return null;
+    if (!room.players.some(p => p.playerId === playerId && !p.isHost)) return null;
     room.revision++;
     room.players = room.players.filter((p) => p.playerId !== playerId);
     useMultiplayerStore.getState().setCurrentRoom({ ...room });
@@ -265,6 +268,7 @@ export const roomApi = {
     wireRealtimeRoomSync();
     const code = roomCode.trim().toUpperCase();
     if (!/^[A-Z0-9]{6}$/.test(code) || !nickname.trim()) throw new Error('Invalid room or nickname');
+    const owner=usePapyrusStore.getState().activeUserId;
     const playerId = makeShortId('p');
     const player: RoomPlayer = { playerId, nickname: nickname.trim() || 'Học giả', score: 0 };
 
@@ -290,6 +294,7 @@ export const roomApi = {
     });
 
     const room = liveRooms.get(code);
+    if (owner!==usePapyrusStore.getState().activeUserId) throw new Error('Session changed');
     if (!room || room.status === 'ended' || !room.players.some(p => p.playerId === playerId)) {
       if (room?.status === 'ended' || room?.status === 'live' || room?.status === 'paused') throw new Error('Trận đã bắt đầu hoặc kết thúc.');
       if (room && room.players.length >= (room.maxPlayers ?? 10)) throw new Error('Phòng đã đầy.');
@@ -300,6 +305,7 @@ export const roomApi = {
     useMultiplayerStore.getState().setPlayerInfo(code, player.nickname, playerId);
     useMultiplayerStore.getState().setCurrentRoom(room);
     await persistKahootRoomSnapshot(room);
+    if (liveRooms.get(code)!==room && useMultiplayerStore.getState().playerId!==playerId) throw new Error('Session changed');
     return { playerId, room };
   },
 

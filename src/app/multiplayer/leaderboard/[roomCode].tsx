@@ -67,7 +67,7 @@ export default function MultiplayerLeaderboardScreen() {
     const initialIndex = useMultiplayerStore.getState().currentRoom?.currentQuestionIndex;
     const onSync = ({ room }: { room?: RoomData }) => {
       if (!room || room.roomCode !== roomCode) return;
-      const ranking = [...room.players].sort((a,b) => b.score - a.score);
+      const ranking = [...room.players].sort((a,b) => b.score - a.score || a.playerId.localeCompare(b.playerId,'en'));
       if (room.status === 'ended') onQuizFinished({ leaderboard: ranking });
       else if (initialIndex !== undefined && room.currentQuestionIndex > initialIndex) onNextQuestion();
       else onScores({ leaderboard: ranking });
@@ -100,7 +100,7 @@ export default function MultiplayerLeaderboardScreen() {
             <Text accessibilityLiveRegion="polite" style={{color: palette.inkMuted}}>
               {connected ? 'Đang chờ bảng điểm từ chủ phòng…' : 'Kết nối bị gián đoạn.'}
             </Text>
-            <Button onPress={() => { socket.connect(); socket.emit(SOCKET_EVENTS.JOIN_ROOM, roomCode); }}>Kết nối lại</Button>
+            <Button onPress={() => { socket.reconnect(); socket.emit(SOCKET_EVENTS.JOIN_ROOM, roomCode); }}>Kết nối lại</Button>
           </View>}
           keyExtractor={(item) => item.playerId}
           contentContainerStyle={{ paddingBottom: 60 }}
