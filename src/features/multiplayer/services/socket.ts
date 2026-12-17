@@ -11,6 +11,7 @@ export const SOCKET_EVENTS = {
   DISCONNECT: 'disconnect',
 
   // Room
+  PLAYER_LEFT: 'player-left',
   JOIN_ROOM: 'join-room',
   PARTICIPANTS_UPDATED: 'participants-updated',
 
@@ -149,7 +150,7 @@ class SupabaseRealtimeSocket {
       const packet = data as Partial<LiveKahootRoomState> & {room?: LiveKahootRoomState};
       const session = this.session;
       if (type !== SOCKET_EVENTS.ROOM_SYNC_REQUEST) {
-        if (session?.isHostInstance && type !== SOCKET_EVENTS.SUBMIT_ANSWER) return;
+        if (session?.isHostInstance && type !== SOCKET_EVENTS.SUBMIT_ANSWER && type !== SOCKET_EVENTS.PLAYER_LEFT) return;
         if (!session && !packet.room) return;
         if (session && (session.status === 'ended' || packet.sessionId !== session.sessionId ||
           !Number.isInteger(packet.revision) || packet.revision! < session.revision && type !== SOCKET_EVENTS.SUBMIT_ANSWER)) return;

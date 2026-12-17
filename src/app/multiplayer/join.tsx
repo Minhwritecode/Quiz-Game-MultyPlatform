@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -26,6 +26,7 @@ export default function JoinRoomScreen() {
   const [nickname, setNickname] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
+  const joining = useRef(false);
   const handleJoin = async () => {
     const cleanCode = roomCode.trim().toUpperCase();
     const cleanNick = nickname.trim();
@@ -39,6 +40,8 @@ export default function JoinRoomScreen() {
       return;
     }
 
+    if (joining.current) return;
+    joining.current = true;
     setIsLoading(true);
     try {
       const result = await roomApi.join(cleanCode, cleanNick);
@@ -49,9 +52,10 @@ export default function JoinRoomScreen() {
         pathname: '/multiplayer/lobby/[roomCode]',
         params: { roomCode: cleanCode, nickname: cleanNick },
       });
-    } catch {
-      Alert.alert('Lỗi', 'Không tìm thấy phòng hoặc không thể tham gia lúc này.');
+    } catch (error) {
+      Alert.alert('Lỗi', error instanceof Error && /^(Trận|Phòng|Biệt danh)/.test(error.message) ? error.message : 'Không tìm thấy phòng hoặc không thể tham gia lúc này.');
     } finally {
+      joining.current = false;
       setIsLoading(false);
     }
   };

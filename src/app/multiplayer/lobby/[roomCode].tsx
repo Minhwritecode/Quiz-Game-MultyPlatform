@@ -11,10 +11,19 @@ import { AppIcon } from '@/shared/AppIcon';
 import { Badge, Button, Card, Screen, TopBar, usePalette } from '@/shared/ui';
 import { radii, spacing, typography } from '@/core/theme/tokens';
 import { socket, SOCKET_EVENTS } from '@/features/multiplayer/services/socket';
-import { roomApi } from '@/composition/platform';
+import { useMultiplayerStore } from '@/features/multiplayer/state/useMultiplayerStore';
+import { Alert } from 'react-native';
+import { gameApi, roomApi } from '@/composition/platform';
 import type { RoomData } from '@/features/multiplayer/domain/models';
 
 export default function LobbyRoomScreen() {
+  const [online,setOnline] = useState(socket.connected);
+  useEffect(() => {
+    const up = () => setOnline(true);
+    const down = () => setOnline(false);
+    socket.on(SOCKET_EVENTS.CONNECT, up).on(SOCKET_EVENTS.DISCONNECT, down);
+    return () => { socket.off(SOCKET_EVENTS.CONNECT, up).off(SOCKET_EVENTS.DISCONNECT, down); };
+  }, []);
   const router = useRouter();
   const palette = usePalette();
   const { roomCode, nickname } = useLocalSearchParams<{ roomCode: string; nickname?: string }>();
@@ -29,23 +38,39 @@ export default function LobbyRoomScreen() {
     }
     socket.emit(SOCKET_EVENTS.JOIN_ROOM, roomCode);
 
-    void roomApi.get(roomCode).then(setRoom).catch(() => setRoom(null));
-
-    const onParticipantsUpdated = () => {
-      void roomApi.get(roomCode).then(setRoom).catch(() => setRoom(null));
-    };
-
+    let active = true;
     const onQuizStarted = () => {
-      router.replace({
-        pathname: '/multiplayer/question/[roomCode]',
-        params: { roomCode },
-      });
+      if (!active) return;
+      active = false;
+      router.replace({ pathname: '/multiplayer/question/[roomCode]', params: { roomCode } });
     };
+    const onParticipantsUpdated = () => {
+      void roomApi.get(roomCode).then(data => {
+        if (!active) return;
+        const id = useMultiplayerStore.getState().playerId;
+        if (!data.players.some(p => p.playerId === id) || data.status === 'ended') {
+          active = false;
+          gameApi.resetSession();
+          Alert.alert('Phòng không còn khả dụng');
+          router.replace('/multiplayer/join');
+          return;
+        }
+        setRoom(data);
+        if (data.status !== 'waiting') onQuizStarted();
+      }).catch(() => { if (active) setRoom(null); });
+    };
+    onParticipantsUpdated();
 
     socket.on(SOCKET_EVENTS.PARTICIPANTS_UPDATED, onParticipantsUpdated);
     socket.on(SOCKET_EVENTS.QUIZ_STARTED, onQuizStarted);
 
     return () => {
+      if (active) {
+        const { playerId } = useMultiplayerStore.getState();
+        socket.broadcast(roomCode, SOCKET_EVENTS.PLAYER_LEFT, { playerId }, false);
+        gameApi.resetSession();
+      }
+      active = false;
       socket.off(SOCKET_EVENTS.PARTICIPANTS_UPDATED, onParticipantsUpdated);
       socket.off(SOCKET_EVENTS.QUIZ_STARTED, onQuizStarted);
     };
@@ -64,9 +89,10 @@ export default function LobbyRoomScreen() {
           ListHeaderComponent={
             <>
               <Card style={styles.statusCard}>
+                {!online && <Button variant="ghost" onPress={() => socket.reconnect()}>Thử kết nối lại</Button>}
                 <ActivityIndicator size="large" color={palette.indigo} />
                 <Text style={[typography.heading, { color: palette.ink, marginTop: spacing.md, textAlign: 'center' }]}>
-                  Đang chờ chủ phòng bắt đầu...
+                  {online ? 'Đang chờ chủ phòng bắt đầu…' : 'Chưa kết nối với phòng'}
                 </Text>
                 <Text style={[typography.body, { color: palette.inkMuted, textAlign: 'center', marginTop: 4 }]}>
                   Bạn đã vào phòng thi đấu mã: <Text style={{ color: palette.indigo, fontWeight: '800' }}>{roomCode}</Text>

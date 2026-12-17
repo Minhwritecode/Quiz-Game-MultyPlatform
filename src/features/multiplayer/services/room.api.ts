@@ -80,6 +80,10 @@ function wireRealtimeRoomSync() {
   if (syncWired) return;
   syncWired = true;
 
+  socket.on(SOCKET_EVENTS.PLAYER_LEFT, ({roomCode, playerId}) => {
+    if (typeof playerId === 'string') roomApi.kickPlayer(roomCode, playerId);
+  });
+
   // Host responds to join / sync requests with authoritative room snapshot
   socket.on(
     SOCKET_EVENTS.ROOM_SYNC_REQUEST,
@@ -287,6 +291,9 @@ export const roomApi = {
 
     const room = liveRooms.get(code);
     if (!room || room.status === 'ended' || !room.players.some(p => p.playerId === playerId)) {
+      if (room?.status === 'ended' || room?.status === 'live' || room?.status === 'paused') throw new Error('Trận đã bắt đầu hoặc kết thúc.');
+      if (room && room.players.length >= (room.maxPlayers ?? 10)) throw new Error('Phòng đã đầy.');
+      if (room?.players.some(p=>p.nickname.toLowerCase() === player.nickname.toLowerCase())) throw new Error('Biệt danh đã được sử dụng.');
       throw new Error('Room did not confirm this player');
     }
 
