@@ -1,3 +1,4 @@
+import { NotebookArt, BookSpine } from '@/shared/visuals/NotebookArt';
 import { AppIcon } from '@/shared/AppIcon';
 import { resumeStudy } from '@/features/study/presentation/resumeStudy';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -27,7 +28,7 @@ import {
   SmoothReveal,
   usePalette,
 } from '@/shared/ui';
-import { radii, spacing, typography } from '@/core/theme/tokens';
+import { notebookType, radii, spacing, typography } from '@/core/theme/tokens';
 import { usePapyrusStore } from '@/core/state/usePapyrusStore';
 import { useAuthStore } from '@/core/state/useAuthStore';
 import { useAssistantUiStore } from '@/core/state/useAssistantUiStore';
@@ -60,7 +61,7 @@ type FocusTabKey = 'quests' | 'pomodoro' | 'daily';
 
 export default function HomeScreen() {
   const router = useRouter();
-  const palette = usePalette();
+  const palette = usePalette(true);
   const storeSets = usePapyrusStore((state) => state.questionSets);
   const sets = useMemo(() => (storeSets.length > 0 ? storeSets : seedQuestionSets), [storeSets]);
   const reduceMotion = usePapyrusStore((state) => state.reduceMotion);
@@ -103,8 +104,8 @@ export default function HomeScreen() {
   const { width } = useWindowDimensions();
   const [roomCode, setRoomCode] = useState('');
   const [subjectFilter, setSubjectFilter] = useState<string>('ALL');
-  // 3D Showcase enabled by default across mobile & desktop
-  const [showMobile3D, setShowMobile3D] = useState(true);
+  const vi = language === 'vi';
+  const [showScene, setShowScene] = useState(false);
   const [focusTab, setFocusTab] = useState<FocusTabKey>('quests');
   const owner = usePapyrusStore(state => state.activeUserId);
   const [resume, setResume] = useState<{ owner: string; lesson: ReturnType<typeof resumeStudy> }>();
@@ -434,7 +435,7 @@ export default function HomeScreen() {
 
   return (
     <View style={{ flex: 1 }}>
-      <Screen
+      <Screen notebook
         bottomNav
         onPullRefresh={async () => {
           useStreakStore.getState().refreshStreakStatus();
@@ -454,7 +455,7 @@ export default function HomeScreen() {
                   <OnlineStatusDot />
                 </View>
                 <Text style={[typography.caption, { color: palette.inkMuted }]} numberOfLines={1}>
-                  Cấp {rankInfo.level} · {rankInfo.titleVi}
+                  {vi ? 'Cấp' : 'Level'} {rankInfo.level} · {vi ? rankInfo.titleVi : rankInfo.titleEn}
                 </Text>
               </View>
             </View>
@@ -463,7 +464,7 @@ export default function HomeScreen() {
               <Pressable
                 onPress={() => openAssistant()}
                 accessibilityRole="button"
-                accessibilityLabel="Mở gia sư AI Papybot"
+                accessibilityLabel={vi ? 'Mở gia sư AI Papybot' : 'Open Papybot'}
                 style={[
                   styles.iconPillBtn,
                   { backgroundColor: palette.indigoTint, borderColor: palette.indigoBorder },
@@ -515,200 +516,69 @@ export default function HomeScreen() {
           </View>
         )}
 
-        {/* Compact Status Strip */}
-        <View style={[styles.utilityBar, desktopWeb && { marginTop: spacing.md }]}>
-          <StreakBadge />
-          <VipBadge />
-          <SoundToggle />
-          <InstallWebAppButton />
-        </View>
-
-        {/* 2. Unfinished Study Resume Banner */}
-        {unfinishedStudy && (
-          <SmoothReveal>
-            <Card
-              onPress={() =>
-                router.push({ pathname: '/study/[setId]', params: { setId: unfinishedStudy.setId } })
-              }
-              style={[
-                styles.resumeCard,
-                {
-                  borderColor: palette.mintBorder,
-                  borderLeftWidth: 4,
-                  borderLeftColor: palette.mint,
-                  backgroundColor: palette.paperRaised,
-                },
-              ]}
-            >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                <IconTile icon="play-forward" tint="success" />
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={{ fontSize: 11, fontWeight: '800', color: palette.mint, letterSpacing: 0.4 }}>
-                    BÀI HỌC ĐANG DANG DỞ · TIẾP TỤC NGAY
-                  </Text>
-                  <Text style={[typography.title, { color: palette.ink, marginTop: 2 }]} numberOfLines={1}>
-                    {unfinishedStudy.title}
-                  </Text>
-                  <View style={{ marginTop: 6 }}>
-                    <ProgressBar progress={unfinishedStudy.answered / Math.max(1, unfinishedStudy.total)} tone="success" />
-                  </View>
-                </View>
-                <AppIcon name="chevron-forward-circle" size={26} color={palette.mint} />
-              </View>
-            </Card>
-          </SmoothReveal>
-        )}
-
-        {/* 3. Editorial Hero Card with 3D Showcase OPEN BY DEFAULT */}
         <SmoothReveal>
-          <Card
-            style={[
-              styles.heroCard,
-              isWide && styles.heroCardWide,
-              {
-                backgroundColor: palette.paperRaised,
-                borderColor: palette.paperMuted,
-                borderTopWidth: 3,
-                borderTopColor: palette.indigo,
-              },
-            ]}
-          >
-            <View style={styles.heroCopy}>
-              <View style={styles.heroHeaderRow}>
-                <View
-                  style={[
-                    styles.heroEyebrowPill,
-                    { backgroundColor: palette.indigoTint, borderColor: palette.indigoBorder },
-                  ]}
-                >
-                  <AppIcon name="document-text-outline" size={13} color={palette.indigo} />
-                  <Text style={[styles.heroEyebrowText, { color: palette.indigoDeep }]}>
-                    PAPYRUS STUDY STUDIO
-                  </Text>
-                </View>
-
-                {!isWide && !reduceMotion && (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => setShowMobile3D((prev) => !prev)}
-                    style={[
-                      styles.toggle3dBtn,
-                      {
-                        backgroundColor: palette.paper,
-                        borderColor: palette.paperMuted,
-                      },
-                    ]}
-                  >
-                    <AppIcon
-                      name={showMobile3D ? 'chevron-up' : 'cube-outline'}
-                      size={13}
-                      color={palette.inkMuted}
-                    />
-                    <Text style={{ fontSize: 11, fontWeight: '700', color: palette.inkMuted }}>
-                      {showMobile3D ? 'Thu gọn 3D' : 'Hiện 3D'}
+          <View style={[styles.folio, { backgroundColor: palette.indigoTint, borderColor: palette.indigoBorder },
+            isWide && {padding: 32}]}>
+            <View style={styles.heroHeaderRow}>
+              <View style={{flex:1, minWidth:0, gap:8}}>
+                <Text style={[typography.label,{color:palette.indigo}]}>
+                  {unfinishedStudy ? (vi ? 'ĐANG HỌC' : 'IN PROGRESS') : (vi ? 'GÓC HỌC TẬP' : 'STUDY DESK')}
+                </Text>
+                <Text accessibilityRole="header" style={[notebookType.title,{color:palette.indigoDeep},
+                  isWide && {fontSize:38,lineHeight:46}, width < 360 && typography.heading]}>
+                  {unfinishedStudy?.title ?? (vi ? 'Hôm nay bạn học gì?' : 'What will you learn today?')}
+                </Text>
+                {unfinishedStudy ? (
+                  <View style={{gap:6}}>
+                    <Text style={[typography.caption,{color:palette.inkMuted}]}>
+                      {unfinishedStudy.answered}/{unfinishedStudy.total} {vi ? 'câu đã trả lời' : 'answered'}
                     </Text>
-                  </Pressable>
-                )}
+                    <ProgressBar progress={unfinishedStudy.answered / unfinishedStudy.total} />
+                  </View>
+                ) : isWide ? <Text style={[notebookType.note,{color:palette.inkMuted,maxWidth:420}]}>
+                  {vi ? 'Chọn một bộ đề để ôn hoặc tạo câu hỏi từ ghi chú của bạn.' : 'Pick a set to study or turn your own notes into questions.'}
+                </Text> : null}
               </View>
-
-              <Text
-                style={[
-                  typography.heading,
-                  {
-                    color: palette.ink,
-                    maxWidth: 540,
-                    fontSize: isWide ? 28 : 21,
-                    lineHeight: isWide ? 35 : 27,
-                    marginTop: spacing.xs,
-                  },
-                ]}
-              >
-                {t.home.heroTitle}
-              </Text>
-              <Text
-                style={[
-                  typography.caption,
-                  { color: palette.inkMuted, marginTop: 4, maxWidth: 500, lineHeight: 19 },
-                ]}
-              >
-                {t.home.heroSub}
-              </Text>
-
-              <View style={styles.heroActions}>
-                <View style={styles.heroBtnWrap}>
-                  <Button icon="camera-outline" onPress={() => router.push('/create/scan')} variant="primary" multiline fullWidth>
-                    {t.home.createAiBtn}
-                  </Button>
-                </View>
-                <View style={styles.heroBtnWrap}>
-                  <Button
-                    icon="library-outline"
-                    variant="secondary"
-                    onPress={() => router.push('/sets')}
-                    multiline
-                    fullWidth
-                  >
-                    {language === 'vi' ? 'Thư viện đề' : 'Study library'}
-                  </Button>
-                </View>
-              </View>
+              <NotebookArt size={isWide ? 226 : Math.min(145, Math.round(width * 0.35))}/>
             </View>
-
-            {(user || guestEntered) && (isWide || showMobile3D) && (
-              <View style={isWide ? styles.sceneWrapWide : styles.sceneWrapMobile}>
-                <HomeHero3DShowcase compact={!isWide} reduceMotion={reduceMotion} />
-              </View>
-            )}
-          </Card>
-        </SmoothReveal>
-
-        {/* 4. Single-Row Balanced 3-Column Metrics (never wraps 2+1 on 375px!) */}
-        <SmoothReveal delay={30}>
-          <View style={styles.compactStatsRow}>
-            <View
-              style={[
-                styles.compactStatTile,
-                { backgroundColor: palette.paperRaised, borderColor: palette.paperMuted },
-              ]}
-            >
-              <AppIcon name="book-outline" size={16} color={palette.indigo} />
-              <Text style={[styles.compactStatVal, { color: palette.ink }]}>{sets.length}</Text>
-              <Text style={[styles.compactStatLbl, { color: palette.inkMuted }]} numberOfLines={1}>
-                Bộ câu hỏi
-              </Text>
+            <View style={styles.heroActions}>
+              {unfinishedStudy && <Button icon="play" fullWidth={!isWide} multiline testID="home-resume"
+                onPress={() => router.push({pathname:'/study/[setId]',params:{setId:unfinishedStudy.setId}})}>
+                {vi ? 'Học tiếp' : 'Resume'}
+              </Button>}
+              <Button testID="home-create" icon="document-text-outline" fullWidth={!isWide} multiline
+                variant={unfinishedStudy ? 'secondary' : 'primary'} onPress={() => router.push('/create/scan')}>
+                {vi ? 'Tạo Quiz từ tài liệu' : 'Create a quiz from a document'}
+              </Button>
             </View>
-
-            <View
-              style={[
-                styles.compactStatTile,
-                { backgroundColor: palette.paperRaised, borderColor: palette.paperMuted },
-              ]}
-            >
-              <AppIcon name="help-circle-outline" size={16} color={palette.mint} />
-              <Text style={[styles.compactStatVal, { color: palette.ink }]}>{totalQuestions}</Text>
-              <Text style={[styles.compactStatLbl, { color: palette.inkMuted }]} numberOfLines={1}>
-                Câu hỏi
-              </Text>
+            <View style={[styles.heroHeaderRow,{marginTop:4}]}>
+              <Pressable accessibilityRole="button" onPress={() => router.push('/sets')} style={styles.heroLink}>
+                <AppIcon name="library-outline" size={17} color={palette.indigo}/>
+                <Text style={[typography.caption,styles.linkText,{color:palette.indigo}]}>{vi ? 'Thư viện đề' : 'Library'}</Text>
+              </Pressable>
+              {(user || guestEntered) && !reduceMotion && <Pressable accessibilityRole="button"
+                accessibilityState={{expanded:showScene}} onPress={() => setShowScene(value=>!value)} style={styles.heroLink}>
+                <AppIcon name={showScene ? 'chevron-up' : 'cube-outline'} size={17} color={palette.indigo}/>
+                <Text style={[typography.caption,styles.linkText,{color:palette.indigo}]}>
+                  {showScene ? (vi ? 'Thu gọn 3D' : 'Hide 3D') : (vi ? 'Xem 3D' : 'View 3D')}
+                </Text>
+              </Pressable>}
             </View>
-
-            <View
-              style={[
-                styles.compactStatTile,
-                { backgroundColor: palette.paperRaised, borderColor: palette.paperMuted },
-              ]}
-            >
-              <AppIcon name="trophy-outline" size={16} color={palette.gold} />
-              <Text style={[styles.compactStatVal, { color: palette.ink }]}>{eloRating}</Text>
-              <Text style={[styles.compactStatLbl, { color: palette.inkMuted }]} numberOfLines={1}>
-                ELO
-              </Text>
-            </View>
+            {showScene && !reduceMotion && (user || guestEntered) &&
+              <HomeHero3DShowcase compact={!isWide} reduceMotion={reduceMotion}/>}
           </View>
         </SmoothReveal>
+        <View style={[styles.metrics,{borderBottomColor:palette.paperMuted}]}>
+          <Text style={[typography.caption,{color:palette.inkMuted}]}>{sets.length} {vi ? 'bộ đề' : 'sets'} · {totalQuestions} {vi ? 'câu' : 'questions'}</Text>
+          <View style={{flexDirection:'row',alignItems:'center',gap:5}}>
+            <AppIcon name="trophy-outline" size={15} color={palette.gold}/>
+            <Text style={[typography.caption,{color:palette.ink}]}>{eloRating} ELO</Text>
+          </View>
+        </View>
 
         {/* 5. Recent Study Sets (top 3 for compact Mobile-First scroll) */}
         <SmoothReveal delay={50}>
-          <SectionHeading title={t.home.recentTitle} action={t.home.viewAll} onAction={() => router.push('/sets')} />
+          <SectionHeading title={storeSets.length ? t.home.recentTitle : (vi ? 'Bộ đề mẫu' : 'Sample sets')} action={t.home.viewAll} onAction={() => router.push('/sets')} />
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -735,22 +605,23 @@ export default function HomeScreen() {
                       color: active ? palette.onPrimary : palette.ink,
                     }}
                   >
-                    {subj === 'ALL' ? `Tất cả (${sets.length})` : subj}
+                    {subj === 'ALL' ? `${vi ? 'Tất cả' : 'All'} (${sets.length})` : subj}
                   </Text>
                 </Pressable>
               );
             })}
           </ScrollView>
 
-          {displayedSets.map((set) => (
-            <Card
+          <View style={{backgroundColor:palette.paperRaised,borderRadius:16,paddingHorizontal:14}}>
+          {displayedSets.map((set,index) => (
+            <Pressable accessibilityRole="button" accessibilityLabel={set.title}
               key={set.id}
               onPress={() => router.push({ pathname: '/study/[setId]', params: { setId: set.id } })}
-              style={styles.setCard}
+              style={({pressed})=>[styles.setCard,{opacity:pressed?0.7:1,borderTopWidth:index ? 1 : 0,borderTopColor:palette.paperMuted}]}
             >
-              <IconTile icon="document-text-outline" tint="primary" />
+              <BookSpine subject={set.subject || set.title}/>
               <View style={styles.setCopy}>
-                <Text style={[typography.title, { color: palette.ink }]} numberOfLines={1}>
+                <Text style={[typography.title, { color: palette.ink }]} numberOfLines={2}>
                   {set.title}
                 </Text>
                 <Text style={[typography.caption, { color: palette.inkMuted, marginTop: 2 }]} numberOfLines={1}>
@@ -758,9 +629,16 @@ export default function HomeScreen() {
                 </Text>
               </View>
               <AppIcon name="play-circle" size={26} color={palette.indigo} />
-            </Card>
+            </Pressable>
           ))}
+          </View>
         </SmoothReveal>
+        <View style={[styles.utilityBar,{marginTop:16}]}>
+          <StreakBadge />
+          <VipBadge />
+          <SoundToggle />
+          <InstallWebAppButton />
+        </View>
 
         {/* 6. Live Battle Room Entry (Balanced Row 1 PIN+Join, Row 2 full-width Host) */}
         <SmoothReveal delay={70}>
@@ -1106,73 +984,13 @@ const styles = StyleSheet.create({
   },
   profileButton: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
   headerAvatarImg: { width: 32, height: 32, borderRadius: 16, borderWidth: 1.5 },
-  resumeCard: { padding: spacing.md, marginBottom: spacing.sm },
-  heroCard: { padding: spacing.lg, borderRadius: radii.lg, borderWidth: 1, overflow: 'hidden' },
-  heroCardWide: {
-    minHeight: 270,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: spacing.xxl,
-  },
-  heroCopy: { flex: 1, zIndex: 1 },
-  heroHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.xs,
-    flexWrap: 'wrap',
-  },
-  heroEyebrowPill: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-  },
-  heroEyebrowText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.6 },
-  toggle3dBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-  },
-  heroActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.md },
-  heroBtnWrap: { flex: 1, minWidth: 138 },
-  sceneWrapWide: { width: '41%', minWidth: 290, marginLeft: spacing.xl },
-  sceneWrapMobile: { width: '100%', marginTop: spacing.sm },
-  compactStatsRow: {
-    flexDirection: 'row',
-    gap: spacing.xs,
-    marginTop: spacing.md,
-  },
-  compactStatTile: {
-    flex: 1,
-    minWidth: 0,
-    borderWidth: 1,
-    borderBottomWidth: 2.5,
-    borderRadius: radii.md,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.sm,
-    alignItems: 'center',
-    gap: 2,
-  },
-  compactStatVal: {
-    fontSize: 18,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
-    marginTop: 2,
-  },
-  compactStatLbl: {
-    fontSize: 11,
-    fontWeight: '600',
-  },
+  folio: { borderRadius: 20, padding: 16, paddingBottom: 6, marginTop: 10, borderWidth: 1 },
+  heroHeaderRow: { flexDirection:'row', alignItems:'center', justifyContent:'space-between', gap:8, flexWrap:'wrap' },
+  heroActions: { flexDirection:'row', flexWrap:'wrap', gap:8, marginTop:12 },
+  heroLink: { minHeight:44, flexDirection:'row', gap:6, alignItems:'center', flexShrink:1 },
+  linkText: { fontWeight:'700', flexShrink:1 },
+  metrics: {flexDirection:'row', justifyContent:'space-between',alignItems:'center', flexWrap:'wrap',gap:8,
+    paddingVertical:12, borderBottomWidth:1},
   storiesStrip: { gap: 10, paddingBottom: spacing.xs },
   focusTabsBar: {
     flexDirection: 'row',
@@ -1224,7 +1042,7 @@ const styles = StyleSheet.create({
   arcadeTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   subjectFilterRow: { gap: 8, paddingBottom: spacing.sm },
   subjectPill: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: radii.pill, borderWidth: 1 },
-  setCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginBottom: spacing.sm },
+  setCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: 14 },
   setCopy: { flex: 1, minWidth: 0 },
   quickGrid: {
     gap: spacing.sm,
