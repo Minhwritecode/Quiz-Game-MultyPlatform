@@ -202,6 +202,8 @@ export default function HomeScreen() {
     useStreakStore.getState().refreshStreakStatus();
   }, [user?.id]);
 
+  useFocusEffect(useCallback(() => () => setShowScene(false), []));
+
   useFocusEffect(useCallback(() => {
     let active = true;
     setResume(undefined);

@@ -1,5 +1,8 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useI18n } from '@/core/i18n';
+import { checkWebGLAvailable } from './showcaseAvailable';
+import { NotebookArt } from './NotebookArt';
+import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { AppIcon } from '@/shared/AppIcon';
 import { Model3DView, type Model3DActionEffect, type Model3DType } from '@/shared/Model3DView';
@@ -10,12 +13,13 @@ import { radii, spacing } from '@/core/theme/tokens';
 const SHOWCASE_MODELS: Array<{
   id: Model3DType;
   label: string;
+  english: string;
   icon: 'sparkles' | 'school' | 'skull' | 'flame';
 }> = [
-  { id: 'royalScroll', label: 'Cuộn Papyrus', icon: 'sparkles' },
-  { id: 'character', label: 'Học giả 3D', icon: 'school' },
-  { id: 'bossGolem', label: 'Boss Golem', icon: 'skull' },
-  { id: 'archerBow', label: 'Cung Lửa', icon: 'flame' },
+  { id: 'royalScroll', label: 'Cuộn Papyrus', english: 'Papyrus scroll', icon: 'sparkles' },
+  { id: 'character', label: 'Học giả 3D', english: 'Scholar', icon: 'school' },
+  { id: 'bossGolem', label: 'Boss Golem', english: 'Golem', icon: 'skull' },
+  { id: 'archerBow', label: 'Cung Lửa', english: 'Fire bow', icon: 'flame' },
 ];
 
 /**
@@ -30,6 +34,13 @@ export const HomeHero3DShowcase = memo(function HomeHero3DShowcase({
   reduceMotion?: boolean;
 }) {
   const palette = usePalette();
+  const vi = useI18n().language === 'vi';
+  const [available] = useState(checkWebGLAvailable);
+  const [visible, setVisible] = useState(AppState.currentState !== 'background');
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', state => setVisible(state === 'active'));
+    return () => sub.remove();
+  }, []);
   const isDark = useIsDarkTheme();
   const [selected, setSelected] = useState<Model3DType>('royalScroll');
   const [effect, setEffect] = useState<Model3DActionEffect>('idle');
@@ -38,7 +49,15 @@ export const HomeHero3DShowcase = memo(function HomeHero3DShowcase({
 
   useEffect(() => () => clearTimeout(effectTimeout.current), []);
 
-  if (reduceMotion) return null;
+  if (reduceMotion || !visible) return null;
+  if (!available) return (
+    <View style={{ alignItems: 'center', padding: spacing.md }}>
+      <NotebookArt size={100} />
+      <Text style={{ color: palette.inkMuted, textAlign: 'center' }}>
+        {vi ? 'Trình duyệt này chưa hỗ trợ 3D.' : '3D is unavailable in this browser.'}
+      </Text>
+    </View>
+  );
 
   const playEffect = (next: 'attack' | 'victory', duration: number) => {
     clearTimeout(effectTimeout.current);
@@ -53,7 +72,7 @@ export const HomeHero3DShowcase = memo(function HomeHero3DShowcase({
         style={[
           styles.stageBox,
           {
-            backgroundColor: isDark ? '#0B1633' : '#10234E',
+            backgroundColor: isDark ? '#0B1633' : palette.paperRaised,
             borderColor: palette.goldBorder,
           },
         ]}
@@ -93,12 +112,12 @@ export const HomeHero3DShowcase = memo(function HomeHero3DShowcase({
           pointerEvents="none"
         >
           <AppIcon name="move-outline" size={11} color={palette.inkMuted} />
-          <Text style={[styles.dragHintText, { color: palette.inkMuted }]}>Xoay 360°</Text>
+          <Text style={[styles.dragHintText, { color: palette.inkMuted }]}>{vi ? 'Xoay 360°' : 'Rotate 360°'}</Text>
         </View>
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Kích hoạt hiệu ứng mô hình 3D"
+          accessibilityLabel={vi ? 'Kích hoạt hiệu ứng mô hình 3D' : 'Play model effect'}
           onPress={() => playEffect('attack', 950)}
           style={({ pressed }) => [
             styles.castPill,
@@ -110,7 +129,7 @@ export const HomeHero3DShowcase = memo(function HomeHero3DShowcase({
           ]}
         >
           <AppIcon name="sparkles" size={12} color={palette.gold} />
-          <Text style={[styles.castText, { color: palette.gold }]}>Hiệu ứng</Text>
+          <Text style={[styles.castText, { color: palette.gold }]}>{vi ? 'Hiệu ứng' : 'Effect'}</Text>
         </Pressable>
       </View>
 
@@ -143,7 +162,7 @@ export const HomeHero3DShowcase = memo(function HomeHero3DShowcase({
                     color={active ? palette.indigo : palette.inkMuted}
                   />
                   <Text
-                    numberOfLines={1}
+                    numberOfLines={2}
                     style={[
                       styles.switchText,
                       {
@@ -152,7 +171,7 @@ export const HomeHero3DShowcase = memo(function HomeHero3DShowcase({
                       },
                     ]}
                   >
-                    {item.label}
+                    {vi ? item.label : item.english}
                   </Text>
                 </Pressable>
               );
@@ -199,6 +218,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   castPill: {
+    minHeight: 44,
     position: 'absolute',
     top: 8,
     right: 8,
@@ -222,6 +242,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   switchChip: {
+    minHeight: 44,
     flex: 1,
     minWidth: 0,
     flexDirection: 'row',
@@ -234,6 +255,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   switchText: {
+    flexShrink: 1,
     fontSize: 11.5,
   },
 });
