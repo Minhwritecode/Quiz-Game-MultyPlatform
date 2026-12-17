@@ -55,6 +55,7 @@ export default function ScanScreen() {
   const [showOcrSettings, setShowOcrSettings] = useState(false);
   const [message, setMessage] = useState('');
   const sourceText = useMemo(() => buildReviewedSourceText(pages, text), [pages, text]);
+  const tooShort = [text, ...pages.filter(p => p.selected).map(p => p.text)].join('').trim().length < 24;
   const sourceTooLong = sourceText.length > MAX_SOURCE_CHARS;
 
   // Rotate scanned image 90 degrees clockwise (Canvas on Web + automatic re-OCR)
@@ -179,12 +180,13 @@ export default function ScanScreen() {
     setBusy(true);
     setMessage('');
     try {
-      const picked = await dependencies.intake.pickRichSourceDocument();
+      const picked = await dependencies.intake.pickRichSourceDocument(true);
       if (!picked) return;
       if (!picked.extractedText) {
         setMessage(`Không tìm thấy văn bản trong ${picked.name}. Với bản scan, thử chọn ảnh hoặc dán đoạn cần học.`);
         return;
       }
+      if (picked.kind === 'pdf') setMessage('PDF có thể thiếu trang ảnh hoặc công thức. Kiểm tra văn bản và bổ sung trang thiếu bằng OCR.');
       const newPage = createScanPage({
         id: randomUUID(),
         title: picked.name,
@@ -201,7 +203,7 @@ export default function ScanScreen() {
   };
 
   const continueToShape = async () => {
-    if (busy || !sourceText || sourceTooLong) return;
+    if (busy || !sourceText || sourceTooLong || tooShort) return;
     setMessage('');
     setBusy(true);
     try {
@@ -440,7 +442,7 @@ export default function ScanScreen() {
           onChangeText={setText}
           editable={!busy}
           multiline
-          maxLength={MAX_SOURCE_CHARS}
+          testID="source-text"
           textAlignVertical="top"
           placeholder={pages.length ? 'Thêm đoạn ghi chú nếu cần…' : 'Dán ghi chú hoặc đoạn trích ở đây…'}
           placeholderTextColor={palette.inkMuted}
@@ -449,13 +451,14 @@ export default function ScanScreen() {
         <Text style={[typography.caption, { color: sourceTooLong ? palette.danger : palette.inkMuted }]}>
           {sourceTooLong
             ? 'Nội dung vượt 30.000 ký tự. Hãy rút ngắn văn bản hoặc bỏ chọn một mục.'
+            : tooShort && sourceText ? 'Cần ít nhất 24 ký tự nội dung. Hãy thêm tài liệu.'
             : `${sourceText.length.toLocaleString('vi-VN')} / 30.000 ký tự`}
         </Text>
       </View>
 
       {message ? <Text accessibilityRole="alert" style={[typography.body, { color: palette.danger }]}>{message}</Text> : null}
       <View style={styles.footer}>
-        <Button disabled={busy || !sourceText || sourceTooLong} icon="arrow-forward" fullWidth onPress={() => void continueToShape()}>
+        <Button testID="source-continue" disabled={busy || !sourceText || sourceTooLong || tooShort} icon="arrow-forward" fullWidth onPress={() => void continueToShape()}>
           {busy ? 'Đang xử lý…' : 'Tiếp tục'}
         </Button>
         <Text style={[typography.caption, { color: palette.inkMuted }]}>

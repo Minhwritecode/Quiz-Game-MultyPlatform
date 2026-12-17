@@ -1,5 +1,5 @@
 import { unzlibSync, inflateSync, unzipSync, strFromU8 } from 'fflate';
-import { sanitizeOcrAndDocumentText } from '@/features/scan-ocr/domain/ocrCleaner';
+import { AppError } from '@/core/domain/failure';
 
 function bytesToBase64(bytes: Uint8Array): string {
   let binary = '';
@@ -130,7 +130,7 @@ export function extractTextFromPdfBytes(bytes: Uint8Array): string {
   // Also scan uncompressed content
   collectPdfTextOperators(latin1, chunks);
 
-  return sanitizeOcrAndDocumentText(chunks.join('\n')).slice(0, 30000);
+  return chunks.join('\n').replace(/\u0000/g, '').normalize('NFC').trim();
 }
 
 export function extractTextFromPdfBase64(b64: string): string {
@@ -158,7 +158,7 @@ function extractReadableTextFromBytes(bytes: Uint8Array, fileName: string): stri
           .replace(/<w:br\b[^>]*\/>/g, '\n')
           .replace(/<\/w:p>/g, '\n')
           .replace(/<[^>]+>/g, '')
-          .replace(/\s{2,}/g, ' ')
+          .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
           .trim();
       }
     } catch {
@@ -186,7 +186,8 @@ function extractReadableTextFromBytes(bytes: Uint8Array, fileName: string): stri
 
 export async function readDocumentPayload(
   fileUri: string,
-  fileName: string
+  fileName: string,
+  textOnly = false,
 ): Promise<{ fileBase64: string; extractedText: string; kind: 'pdf' | 'docx' | 'md' | 'txt' }> {
   const lower = fileName.toLowerCase();
   const kind: 'pdf' | 'docx' | 'md' | 'txt' = lower.endsWith('.docx')
@@ -200,11 +201,18 @@ export async function readDocumentPayload(
   try {
     const response = await fetch(fileUri);
     const buffer = await response.arrayBuffer();
-    const bytes = new Uint8Array(buffer).subarray(0, 3_800_000);
-    const fileBase64 = bytesToBase64(bytes);
+    if (buffer.byteLength > 20_000_000) throw new AppError('validation', 'Tệp vượt 20 MB. Hãy tách tài liệu.');
+    if (!textOnly && buffer.byteLength > 3_800_000) throw new AppError('validation', 'Tệp vượt 3,8 MB. Hãy tách tài liệu hoặc dán đoạn cần học.');
+    const bytes = new Uint8Array(buffer);
+    if (kind === 'pdf' && !new TextDecoder().decode(bytes.slice(0, 1024)).includes('%PDF-')) {
+      throw new AppError('validation', 'Tệp PDF không hợp lệ. Hãy kiểm tra lại tệp.');
+    }
+    const fileBase64 = textOnly ? '' : bytesToBase64(bytes);
     const extractedText = extractReadableTextFromBytes(bytes, fileName);
     return { fileBase64, extractedText, kind };
-  } catch {
-    return { fileBase64: '', extractedText: '', kind };
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    throw new AppError('validation', 'Không đọc được tệp. Hãy thử lại hoặc dán văn bản.');
+
   }
 }

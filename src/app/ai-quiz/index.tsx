@@ -276,7 +276,7 @@ export default function AiQuizScreen() {
                 </View>
               ) : mode === 'pdf' ? (
                 <View style={styles.inputGroup}>
-                  <Text style={[typography.title, { color: palette.ink }]}>Tài liệu PDF / DOCX (tối đa 20MB)</Text>
+                  <Text style={[typography.title, { color: palette.ink }]}>Tài liệu PDF / DOCX (tối đa 3,8 MB khi gửi tệp)</Text>
                   <Pressable
                     onPress={handlePickDocument}
                     style={[styles.dropZone, { borderColor: palette.indigo, backgroundColor: palette.paperRaised }]}
