@@ -55,7 +55,7 @@ export default function PrivacyScreen() {
   };
 
   return (
-    <Screen>
+    <Screen maxWidth={740}>
       <TopBar title="Pháp lý & Quyền riêng tư" />
 
       {/* 3-Tab Legal Hub: Privacy | Terms of Service | Refund Policy */}

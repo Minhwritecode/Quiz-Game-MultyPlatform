@@ -326,7 +326,7 @@ export default function SettingsScreen() {
   }, [executeInstantSignOut, user]);
 
   return (
-    <Screen bottomNav>
+    <Screen maxWidth={840} bottomNav>
       <TopBar title={t.settings.title} />
 
       {/* User Profile Card */}

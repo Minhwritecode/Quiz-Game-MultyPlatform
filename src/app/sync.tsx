@@ -12,7 +12,7 @@ import { Badge, Button, Card, Screen, TopBar, usePalette } from '@/shared/ui';
 
 export default function SyncScreen() {
   const user = useAuthStore(state => state.user), router = useRouter();
-  return user ? <AccountLibrary key={user.id} owner={user.id} /> : <Screen><TopBar title="Đồng bộ" />
+  return user ? <AccountLibrary key={user.id} owner={user.id} /> : <Screen maxWidth={760}><TopBar title="Đồng bộ" />
     <Card><Text>Đăng nhập để đồng bộ dữ liệu học tập. Dữ liệu khách vẫn nằm riêng trên thiết bị.</Text>
       <Button onPress={() => router.push('/auth')}>Đăng nhập</Button></Card></Screen>;
 }
@@ -39,7 +39,7 @@ function AccountLibrary({owner}: {owner: string}) {
     finally{setBusy(false);}
   };
   const text={color:palette.ink};
-  return <Screen><TopBar title="Đồng bộ học tập" onBack={()=>router.back()}/><View style={{gap:16}}>
+  return <Screen maxWidth={760}><TopBar title="Đồng bộ học tập" onBack={()=>router.back()}/><View style={{gap:16}}>
     <Card><Text style={text}>Tự đồng bộ khi đăng nhập, mở lại app hoặc có mạng. Bộ đề tải xuống xuất hiện trực tiếp trong thư viện với cùng ID.</Text>
       <Text style={text}>{sets.pending.length+learning.pending.length} thay đổi đang chờ</Text>
       <Button disabled={busy} onPress={()=>void run(()=>dependencies.learning.syncNow())}>{busy?'Đang xử lý…':'Đồng bộ ngay'}</Button>
