@@ -7,7 +7,7 @@ import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { QuizSteps } from '@/shared/QuizSteps';
-import { Button, Card, PageHeader, ProgressBar, Screen, TopBar, usePalette } from '@/shared/ui';
+import { Button, Card, ProgressBar, Screen, TopBar, usePalette } from '@/shared/ui';
 import { usePapyrusStore } from '@/core/state/usePapyrusStore';
 import { dependencies } from '@/composition/dependencies';
 import { saveQuestionSet } from '@/features/question-sets/domain/saveQuestionSet';
@@ -456,7 +456,7 @@ function GenerationEditor() {
     <TopBar title={existingSet ? t.home.editSet : manualMode ? t.home.manualTitle : (vi ? 'Tạo Quiz' : 'Create a quiz')} />
     {!manualMode && <QuizSteps step={reviewing ? 3 : 2}/>}
     {manualMode ? (
-      <PageHeader eyebrow={t.home.manualEyebrow} title={existingSet ? t.home.editSet : t.home.manualTitle} subtitle={t.home.manualSubtitle} />
+      <Text style={[typography.body, { color: palette.inkMuted, marginVertical: spacing.md }]}>{t.home.manualSubtitle}</Text>
     ) : (
       <View style={styles.reviewHeader}>
         <Text accessibilityRole="header" style={[typography.heading, { color: palette.ink }]}>

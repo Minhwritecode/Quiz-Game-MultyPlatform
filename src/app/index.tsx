@@ -528,7 +528,7 @@ export default function HomeScreen() {
                   {unfinishedStudy ? (vi ? 'ĐANG HỌC' : 'IN PROGRESS') : (vi ? 'GÓC HỌC TẬP' : 'STUDY DESK')}
                 </Text>
                 <Text accessibilityRole="header" style={[notebookType.title,{color:palette.indigoDeep},
-                  isWide && {fontSize:38,lineHeight:46}, width < 360 && typography.heading]}>
+                  isWide && {fontSize:38,lineHeight:46}, (width < 360 || (unfinishedStudy && !isWide)) && typography.heading]}>
                   {unfinishedStudy?.title ?? (vi ? 'Hôm nay bạn học gì?' : 'What will you learn today?')}
                 </Text>
                 {unfinishedStudy ? (
@@ -542,7 +542,7 @@ export default function HomeScreen() {
                   {vi ? 'Chọn một bộ đề để ôn hoặc tạo câu hỏi từ ghi chú của bạn.' : 'Pick a set to study or turn your own notes into questions.'}
                 </Text> : null}
               </View>
-              {!isWide && <NotebookArt size={Math.min(145, Math.round(width * 0.35))}/>}
+              {!isWide && <NotebookArt size={unfinishedStudy ? 84 : Math.min(145, Math.round(width * 0.35))}/>}
             </View>
             <View style={styles.heroActions}>
               {unfinishedStudy && <Button icon="play" fullWidth={!isWide} multiline testID="home-resume"
