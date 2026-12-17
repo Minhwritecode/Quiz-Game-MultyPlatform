@@ -67,8 +67,8 @@ export default function MultiplayerQuestionScreen() {
   }, [roomCode, setLeaderboard]);
 
   useEffect(() => {
-    void fetchQuestion();
-    return () => { fetchId.current++; round.current = -1; };
+    const initial = setTimeout(() => void fetchQuestion(), 0);
+    return () => { clearTimeout(initial); fetchId.current++; round.current = -1; };
   }, [fetchQuestion]);
 
   useEffect(() => {
