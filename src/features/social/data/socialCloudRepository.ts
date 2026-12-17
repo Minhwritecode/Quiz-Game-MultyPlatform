@@ -972,7 +972,8 @@ export async function markInboxRead(id:string, owner:string, timestamp:string) {
 export async function fetchOlderMessages(id:string, owner:string, before:DirectOrGroupMessage) {
   if (!supabase || !isValidUuid(id) || !isValidUuid(before.id) || before.conversationId !== id ||
     await getAuthenticatedUserId() !== owner) return null;
-  const date = new Date(before.createdAt).toISOString();
+  if (!/^\d{4}-\d{2}-\d{2}T[0-9:.+Z-]+$/.test(before.createdAt)) return null;
+  const date = before.createdAt;
   const {data,error} = await supabase.from('chat_messages').select('*').eq('conversation_id',id)
     .or('created_at.lt.'+date+',and(created_at.eq.'+date+',id.lt.'+before.id+')')
     .order('created_at',{ascending:false}).order('id',{ascending:false}).limit(40);
@@ -1042,16 +1043,24 @@ export type ChatDelivery = {
 };
 
 /** Postgres Changes checks message RLS for each subscriber. Re-read the roster before notifying. */
-export function subscribeChatDelivery(uid: string, onDelivery: (event: ChatDelivery) => void) {
+export function subscribeChatDelivery(
+  uid:string, onDelivery:(event:ChatDelivery)=>void, onStatus?:(online:boolean)=>void
+) {
   const client = supabase;
-  if (!client || !isValidUuid(uid)) return () => {};
+  if (!client || !isValidUuid(uid)) { onStatus?.(false); return () => {}; }
   let active = true;
   const selection = '*, chat_conversations!inner(*, chat_conversation_members(*))';
   const channel = client.channel(`chat-delivery:${uid}`, { config: { postgres_changes_options: { wait: true } } });
   function deliver(row: ChatRow, inserted: boolean) {
     if (!active || !row.chat_conversations) return;
     const message = mapChatMessage(row);
-    const conversation = mapConversation(row.chat_conversations as ChatRow, uid, message);
+    const nested=row.chat_conversations as ChatRow;
+    const members=nested.chat_conversation_members as ChatRow[] | undefined;
+    const member=members?.find(m=>m.user_id===uid);
+    if (member && message.senderId!==uid && Date.parse(String(member.last_read_at))>=Date.parse(message.createdAt)) {
+      message.readByIds.push(uid);
+    }
+    const conversation = mapConversation(nested, uid, message);
     if (conversation) onDelivery({ conversation, message, inserted });
   }
   for (const event of ['INSERT', 'UPDATE'] as const) {
@@ -1064,7 +1073,9 @@ export function subscribeChatDelivery(uid: string, onDelivery: (event: ChatDeliv
   }
   // Close the gap between hydration and subscription, including after a reconnect.
   channel.subscribe(status => {
-    if (status !== 'SUBSCRIBED' || !active) return;
+    if (!active) return;
+    onStatus?.(status==='SUBSCRIBED');
+    if (status !== 'SUBSCRIBED') return;
     void client.from('chat_messages').select(selection).order('created_at', { ascending: false }).limit(50)
       .then(({ data }) => { if (data) for (const row of data.reverse()) deliver(row, false); }, () => undefined);
   });

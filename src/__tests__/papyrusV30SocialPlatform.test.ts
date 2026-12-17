@@ -759,6 +759,14 @@ it('rejects forged messages and retries a failed send with the original ID', asy
   expect(messages()).toHaveLength(1);
   expect(messages()[0]?.deliveryStatus).toBe('sent');
   expect(api.mock.calls.map(([,m])=>m.id)).toEqual([msg.id,msg.id]);
+
+  api.mockResolvedValueOnce(true);
+  const interrupted = store.sendChatMessage({...input,text:'Another message'})!;
+  store.switchAccountScope('guest');
+  expect(useSocialStore.getState().chatMessages).toEqual([]);
+  store.switchAccountScope('send-test');
+  await Promise.resolve(); await Promise.resolve();
+  expect(useSocialStore.getState().chatMessages.find(m=>m.id===interrupted.id)?.deliveryStatus).toBe('failed');
 });
 
 it('checks active author and rolls back rejected edits and deletes', async () => {

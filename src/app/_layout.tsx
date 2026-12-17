@@ -252,6 +252,8 @@ function RootLayout() {
           actionRoute: '/messages', actionParams: { convId: event.conversation.id },
         });
       }
+    },online=>{
+      if (currentAccount()) useSocialStore.setState({chatConnection:online?'online':'offline'});
     });
     return () => {
       unsubscribe();

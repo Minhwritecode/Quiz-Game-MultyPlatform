@@ -1,3 +1,4 @@
+import { useI18n } from '@/core/i18n';
 import { fetchOlderMessages } from '@/composition/social';
 import { useFocusEffect } from 'expo-router';
 import { useRef, useCallback, useEffect, useMemo, useState } from 'react';
@@ -123,6 +124,9 @@ export default function DedicatedMessagesScreen() {
   const viewerName = user?.displayName?.trim() || 'Khách';
   const viewerAvatar = user?.avatarUrl ?? null;
 
+  const {language} = useI18n();
+  const vi=language==='vi';
+  const chatConnection=useSocialStore(s=>s.chatConnection);
   const profilesById = useSocialStore((s) => s.profilesById);
   const conversations = useSocialStore(s => !isGuest && s.activeScopeUserId === viewerId ? s.conversations : emptyConversations);
   const chatMessages = useSocialStore(s => !isGuest && s.activeScopeUserId === viewerId ? s.chatMessages : emptyMessages);
@@ -684,7 +688,7 @@ export default function DedicatedMessagesScreen() {
                   {isMine && msg.deliveryStatus !== 'failed'
                     ? msg.readByIds.length > 1 || msg.deliveryStatus === 'read'
                       ? ' · ✓✓ Đã xem'
-                      : msg.deliveryStatus === 'sending' ? ' · Đang gửi' : ' · ✓ Đã gửi'
+                      : msg.deliveryStatus === 'sending' ? (vi?' · Đang gửi':' · Sending') : (vi?' · ✓ Đã gửi':' · Sent')
                     : ''}
                 </Text>
                 {isMine && msg.deliveryStatus === 'failed' ? (
@@ -1113,6 +1117,10 @@ export default function DedicatedMessagesScreen() {
                 </View>
               ) : null}
 
+              {chatConnection!=='online' && <Text accessibilityRole="alert" style={[typography.caption,{color:palette.inkMuted}]}>
+                {chatConnection==='connecting' ? (vi?'Đang kết nối…':'Connecting…') :
+                  (vi?'Đồng bộ bị gián đoạn. Tin mới có thể đến chậm.':'Sync interrupted. New messages may be delayed.')}
+              </Text>}
               {/* Messages Stream */}
               <FlatList
                 key={activeConversation.id}
@@ -1308,7 +1316,13 @@ export default function DedicatedMessagesScreen() {
                 </View>
               </View>
             </View>
-          ) : null}
+          ) : showActiveChatPane ? <View style={{flex:1,padding:spacing.md}}>
+            <Text accessibilityRole="alert" style={{color:palette.ink}}>
+              {vi?'Cuộc trò chuyện chưa tải được hoặc không còn khả dụng.':'Conversation unavailable or still loading.'}
+            </Text>
+            <Button onPress={()=>void useSocialStore.getState().syncCloudDirectory()}>{vi?'Thử lại':'Retry'}</Button>
+            {!isSplitDesktop && <Button variant="ghost" onPress={()=>setMobileRoomOpen(false)}>{vi?'Hộp thư':'Inbox'}</Button>}
+          </View> : null}
         </View>
       </View>
 
