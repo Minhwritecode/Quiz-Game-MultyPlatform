@@ -158,7 +158,7 @@ function singleAdmission<Args extends unknown[], Result>(action: (...args: Args)
 export const roomApi = {
   create: singleAdmission(async function create(
     quizId: string,
-    hostName = 'Chủ phòng',
+    hostName: string = 'Chủ phòng',
     options?: CreateKahootRoomOptions
   ): Promise<{ roomCode: string; room: RoomData }> {
     wireRealtimeRoomSync();
