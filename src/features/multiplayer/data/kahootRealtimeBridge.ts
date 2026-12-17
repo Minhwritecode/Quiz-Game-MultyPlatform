@@ -10,7 +10,8 @@ export interface RealtimeBroadcastChannel {
 
 export function createRealtimeKahootChannel(
   code: string,
-  onBroadcast: (type: string, data: unknown) => void
+  onBroadcast: (type: string, data: unknown) => void,
+  onConnection: (online: boolean) => void
 ): RealtimeBroadcastChannel | null {
   if (!supabase || !code) return null;
   const ch = supabase.channel(`kahoot-live:${code}`, {
@@ -22,7 +23,7 @@ export function createRealtimeKahootChannel(
       onBroadcast(type, msg?.payload?.data);
     }
   });
-  ch.subscribe();
+  ch.subscribe(status => onConnection(status === 'SUBSCRIBED'));
   return ch as unknown as RealtimeBroadcastChannel;
 }
 

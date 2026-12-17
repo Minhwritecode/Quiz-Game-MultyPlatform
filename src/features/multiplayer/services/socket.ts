@@ -45,18 +45,23 @@ type Listener = (...args: any[]) => void;
  * and falls back cleanly to in-memory pub/sub when offline.
  */
 class SupabaseRealtimeSocket {
-  public connected = true;
+  public connected = false;
+  private generation = 0;
+  private retry?: ReturnType<typeof setTimeout>;
+  private failures = 0;
   private listeners = new Map<string, Set<Listener>>();
   private channels = new Map<string, RealtimeBroadcastChannel>();
   private activeRoomCode: string | null = null;
 
   connect() {
-    this.connected = true;
-    this.dispatchLocal(SOCKET_EVENTS.CONNECT);
+    if (!this.connected && this.activeRoomCode) this.ensureChannel(this.activeRoomCode);
     return this;
   }
 
   disconnect() {
+    ++this.generation;
+    clearTimeout(this.retry);
+    this.failures = 0;
     this.connected = false;
     this.dispatchLocal(SOCKET_EVENTS.DISCONNECT);
     this.channels.forEach((ch) => {
@@ -99,11 +104,34 @@ class SupabaseRealtimeSocket {
   ensureChannel(roomCode: string) {
     const code = roomCode.trim().toUpperCase();
     if (!code) return null;
+    if (this.activeRoomCode && this.activeRoomCode !== code) this.disconnect();
     this.activeRoomCode = code;
     if (this.channels.has(code)) return this.channels.get(code)!;
 
+    const generation = ++this.generation;
+    const current = () => generation === this.generation && this.activeRoomCode === code;
     const ch = createRealtimeKahootChannel(code, (type, data) => {
-      if (this.activeRoomCode === code) this.dispatchLocal(type, data);
+      if (!current() || !data || typeof data !== 'object') return;
+      if ('roomCode' in data && data.roomCode !== code) return;
+      if ('room' in data && (data.room as {roomCode?:string})?.roomCode !== code) return;
+      if (type !== SOCKET_EVENTS.CONNECT && type !== SOCKET_EVENTS.DISCONNECT) this.dispatchLocal(type, data);
+    }, online => {
+      if (!current()) return;
+      clearTimeout(this.retry);
+      this.connected = online;
+      this.dispatchLocal(online ? SOCKET_EVENTS.CONNECT : SOCKET_EVENTS.DISCONNECT);
+      if (online) {
+        this.failures = 0;
+        this.broadcast(code, SOCKET_EVENTS.ROOM_SYNC_REQUEST, { roomCode: code }, false);
+      } else if (this.failures < 4) {
+        this.retry = setTimeout(() => {
+          if (!current() || this.connected) return;
+          ++this.generation;
+          removeRealtimeKahootChannel(this.channels.get(code));
+          this.channels.delete(code);
+          this.ensureChannel(code);
+        }, 1000 * 2 ** this.failures++);
+      }
     });
     if (ch) {
       this.channels.set(code, ch);
@@ -113,6 +141,7 @@ class SupabaseRealtimeSocket {
 
   broadcast(roomCode: string, type: string, data?: any, includeSelf = true) {
     const code = (roomCode || this.activeRoomCode || '').trim().toUpperCase();
+    if (!code || this.activeRoomCode !== code) return;
     if (includeSelf) {
       if (this.activeRoomCode === code) this.dispatchLocal(type, data);
     }
@@ -122,8 +151,8 @@ class SupabaseRealtimeSocket {
       void ch.send({
         type: 'broadcast',
         event: 'kahoot-msg',
-        payload: { type, data },
-      });
+        payload: { type, data: { ...data, roomCode: code } },
+      }).catch(() => this.dispatchLocal(SOCKET_EVENTS.QUIZ_ERROR));
     }
   }
 
