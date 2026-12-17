@@ -124,6 +124,7 @@ export const SmoothReveal = memo(function SmoothReveal({
   style,
 }: PropsWithChildren<{ delay?: number; style?: ViewStyle | ViewStyle[] }>) {
   const reduceMotion = usePapyrusStore((s) => s.reduceMotion);
+  const notebook = useContext(Notebook);
   const progress = useRef(new Animated.Value(reduceMotion ? 1 : 0)).current;
 
   useEffect(() => {
@@ -133,14 +134,14 @@ export const SmoothReveal = memo(function SmoothReveal({
     }
     const anim = Animated.timing(progress, {
       toValue: 1,
-      duration: 280,
+      duration: notebook ? 200 : 280,
       delay,
       easing: Easing.bezier(0.23, 1, 0.32, 1),
       useNativeDriver: Platform.OS !== 'web',
     });
     anim.start();
     return () => anim.stop();
-  }, [delay, progress, reduceMotion]);
+  }, [delay, notebook, progress, reduceMotion]);
 
   return (
     <Animated.View
@@ -704,6 +705,7 @@ export function Card({
 }>) {
   const palette = usePalette();
   const notebook = useContext(Notebook);
+  const reduceMotion = usePapyrusStore(s => s.reduceMotion);
   const baseVisual = [
     styles.card,
     notebook ? {borderWidth:1,borderBottomWidth:1,borderRadius:14} : shadows.card,
@@ -723,7 +725,7 @@ export function Card({
       style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
         {
           borderRadius: radii.md,
-          transform: pressed ? [{ scale: 0.985 }] : hovered ? [{ translateY: -2 }] : undefined,
+          transform: reduceMotion ? undefined : pressed ? [{ scale: 0.985 }] : hovered ? [{ translateY: -2 }] : undefined,
           opacity: pressed ? 0.92 : 1,
         },
         outerStyle,
@@ -1043,7 +1045,7 @@ export const BottomNav = memo(function BottomNav() {
             style={({ pressed }) => [
               styles.navItem,
               active ? { backgroundColor: palette.indigoTint } : undefined,
-              pressed ? { opacity: 0.78, transform: [{ scale: 0.96 }] } : undefined,
+              pressed ? { opacity: 0.78, transform: reduceMotion ? undefined : [{ scale: 0.96 }] } : undefined,
             ]}
           >
             {active ? <View style={[styles.navActiveBar, { backgroundColor: palette.indigo }]} /> : null}
