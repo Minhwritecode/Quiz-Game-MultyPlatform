@@ -752,15 +752,8 @@ export async function syncStoryEngagementToSupabase(
       p_viewed_by_ids: viewedByIds,
       p_reactions: reactions,
     });
-    if (!rpcRes.error) return true;
-    const { error } = await supabase
-      .from('social_stories')
-      .update({
-        viewed_by_ids: viewedByIds,
-        reactions,
-      })
-      .eq('id', storyId);
-    return !error;
+    // A rejected or unavailable RPC must never trigger a full-row overwrite.
+    return !rpcRes.error && rpcRes.data === true;
   } catch {
     return false;
   }
