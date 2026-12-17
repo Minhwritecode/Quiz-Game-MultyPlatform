@@ -122,8 +122,9 @@ export const useCommunityStore = create<CommunityState>()(
           createdAt,
         };
         set((state) => ({ stories: [story, ...state.stories].slice(0, 80) }));
-        void persistStoryToSupabase(story);
-        broadcastCommunityEvent({ type: 'new-story', story });
+        void Promise.resolve(persistStoryToSupabase(story)).then(saved => {
+          if (saved) broadcastCommunityEvent({ type: 'new-story', story });
+        });
         return story;
       },
 

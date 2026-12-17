@@ -216,15 +216,17 @@ function RootLayout() {
   // - Incoming message/notification while INSIDE app on another screen: NO sound, drop down sleek banner!
   useEffect(() => {
     if (process.env.NODE_ENV === 'test') return;
-    return subscribeCommunityRealtime((ev) => {
-      const store = useCommunityStore.getState();
-      if (ev.type === 'new-post') {
-        store.ingestRealtimePost(ev.post);
-      } else if (ev.type === 'new-story') {
-        store.ingestRealtimeStory(ev.story);
-      }
+    if (!authUser?.id) return;
+    let refresh: ReturnType<typeof setTimeout> | undefined;
+    const stop = subscribeCommunityRealtime(() => {
+      if (refresh) return;
+      refresh = setTimeout(() => {
+        refresh = undefined;
+        if (useAuthStore.getState().user?.id === authScope) void useSocialStore.getState().syncCloudDirectory();
+      }, 300);
     });
-  }, []);
+    return () => { stop(); clearTimeout(refresh); };
+  }, [authScope, authUser?.id]);
 
   useEffect(() => {
     const uid = authUser?.id;

@@ -1453,28 +1453,9 @@ export const useSocialStore = create<SocialStoreState>()(
             ],
           }));
 
-          void persistSocialPostToSupabase(newPost);
-
-          if (status === 'published' && !newPost.isAnonymous && newPost.audience === 'public') {
-            broadcastCommunityEvent({
-              type: 'new-post',
-              post: {
-                id: newPost.id,
-                authorId: newPost.authorId,
-                authorName: newPost.authorName,
-                authorHandle: newPost.authorName,
-                authorAvatar: newPost.authorAvatar,
-                authorLevel: 1,
-                threadParts: newPost.threadParts,
-                tags: newPost.topics,
-                reactions: { heart: [], bulb: [], fire: [], clap: [] },
-                repostedByIds: [],
-                bookmarkedByIds: [],
-                comments: [],
-                createdAt: newPost.createdAt,
-              },
-            });
-          }
+          void Promise.resolve(persistSocialPostToSupabase(newPost)).then(saved => {
+            if (saved && status === 'published') broadcastCommunityEvent({ type: 'new-post' });
+          });
 
           return newPost;
         },
