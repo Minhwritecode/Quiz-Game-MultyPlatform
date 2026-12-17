@@ -6,6 +6,7 @@ import type { Attempt } from '@/core/domain/models';
 import { dependencies } from '@/composition/dependencies';
 import { radii, spacing, typography } from '@/core/theme/tokens';
 import { useI18n } from '@/core/i18n';
+import { useAuthStore } from '@/core/state/useAuthStore';
 import { usePapyrusStore } from '@/core/state/usePapyrusStore';
 import {
   buildStudySessionReport,
@@ -17,6 +18,7 @@ export default function StudyResultScreen() {
   const { setId, attemptId } = useLocalSearchParams<{ setId: string; attemptId?: string }>();
   const router = useRouter();
   const palette = usePalette(true);
+  const signedIn = useAuthStore(state => Boolean(state.user));
   const { language, t } = useI18n();
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -128,7 +130,9 @@ export default function StudyResultScreen() {
       <Card style={styles.actionCard}>
         <Text style={[typography.title, { color: palette.ink }]}>{t.result.whatNext}</Text>
         <Text style={[typography.caption, { color: palette.inkMuted, marginTop: 4 }]}>
-          {t.result.offlineSyncNote}
+          {signedIn ? t.result.offlineSyncNote : language === 'vi'
+            ? 'Kết quả của khách được lưu trên thiết bị này.'
+            : 'Guest results are saved on this device.'}
         </Text>
         <View style={styles.actionButtons}>
           <Button
