@@ -31,7 +31,7 @@ import { useI18n } from '@/core/i18n';
 import { useAuthStore } from '@/core/state/useAuthStore';
 import { usePapyrusStore } from '@/core/state/usePapyrusStore';
 import { useStreakStore } from '@/features/streak/state/useStreakStore';
-import { AuthCosmicBackdrop } from '@/shared/visuals/AuthCosmicBackdrop';
+import { PapyrusBackdrop } from '@/shared/PapyrusBackdrop';
 
 type AuthMode = 'signIn' | 'signUp' | 'forgot' | 'resetPassword' | 'twoFactor';
 
@@ -422,7 +422,7 @@ export default function AuthScreen() {
       style={styles.screenRoot}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <AuthCosmicBackdrop mode={mode} reduceMotion={reduceMotion} />
+      <PapyrusBackdrop isDark notebook />
 
       <ScrollView
         style={styles.scrollViewport}
@@ -478,7 +478,7 @@ export default function AuthScreen() {
                 <BrandMark size={38} />
                 <View>
                   <Text style={styles.brandName}>Papyrus</Text>
-                  <Text style={styles.brandSub}>Học viện AI & Đấu trường 3D</Text>
+                  <Text style={styles.brandSub}>{language === 'vi' ? 'Học tập và thi đấu' : 'Study and compete'}</Text>
                 </View>
               </View>
 
@@ -528,7 +528,6 @@ export default function AuthScreen() {
                           fontWeight: active ? '900' : '700',
                           color: active ? '#050818' : '#CBD5E1',
                         }}
-                        numberOfLines={1}
                       >
                         {tab.label}
                       </Text>
@@ -848,7 +847,7 @@ const styles = StyleSheet.create({
   screenRoot: {
     flex: 1,
     width: '100%',
-    backgroundColor: '#050818',
+    backgroundColor: '#151A24',
     ...(Platform.OS === 'web'
       ? ({ minHeight: '100dvh' } as unknown as ViewStyle)
       : null),
@@ -872,7 +871,7 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   modalCard: {
-    backgroundColor: 'rgba(13, 19, 46, 0.88)',
+    backgroundColor: '#1D2431',
     borderWidth: 1.5,
     padding: spacing.lg,
     gap: 12,
@@ -916,13 +915,13 @@ const styles = StyleSheet.create({
   },
   modeSegmentBtn: {
     flex: 1,
-    minHeight: 38,
-    borderRadius: radii.pill,
-    flexDirection: 'row',
+    minHeight: 50,
+    borderRadius: 12,
+    flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
-    paddingHorizontal: 6,
+    paddingHorizontal: 1,
   },
   headingText: {
     color: '#F8FAFC',

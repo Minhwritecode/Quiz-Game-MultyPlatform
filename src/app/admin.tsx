@@ -11,6 +11,7 @@ import {
   type ViewStyle,
   useWindowDimensions,
 } from 'react-native';
+import { PapyrusBackdrop } from '@/shared/PapyrusBackdrop';
 import { AppIcon, type IconName } from '@/shared/AppIcon';
 import { useRouter } from 'expo-router';
 import { Badge, BrandMark, Button, Card, OnlineStatusDot, Screen, SmoothReveal } from '@/shared/ui';
@@ -624,6 +625,7 @@ export default function AdminPortalScreen() {
   if (!authenticated) {
     return (
       <View style={styles.rootDark}>
+      <PapyrusBackdrop isDark notebook />
         <Screen transparent>
           <View style={styles.loginShell}>
             <SmoothReveal style={{ width: '100%', maxWidth: 440 }}>
@@ -920,6 +922,7 @@ export default function AdminPortalScreen() {
 
   return (
     <View style={styles.rootDark}>
+      <PapyrusBackdrop isDark notebook />
       <View style={styles.workspaceRow}>
         {/* Desktop Vertical Sidebar */}
         {isDesktop && (
@@ -1035,7 +1038,7 @@ export default function AdminPortalScreen() {
           </View>
 
           {!isDesktop && (
-            <View style={{ borderBottomWidth: 1, borderBottomColor: '#1E293B', backgroundColor: '#0B1120' }}>
+            <View style={{ borderBottomWidth: 1, borderBottomColor: '#1E293B', backgroundColor: '#1D2431' }}>
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
@@ -2248,7 +2251,7 @@ export default function AdminPortalScreen() {
 }
 
 const styles = StyleSheet.create({
-  rootDark: { flex: 1, backgroundColor: '#070B19' },
+  rootDark: { flex: 1, backgroundColor: '#151A24' },
   workspaceRow: { flex: 1, flexDirection: 'row' },
   loginShell: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingVertical: spacing.xxl },
   loginCard: { borderColor: '#1E293B', borderWidth: 1.5, padding: spacing.xl },
@@ -2282,7 +2285,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
     borderColor: '#1E293B',
-    backgroundColor: '#0B1120',
+    backgroundColor: '#1D2431',
     color: '#F8FAFC',
     paddingHorizontal: 12,
     paddingVertical: 8,
@@ -2295,7 +2298,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
     borderColor: '#1E293B',
-    backgroundColor: '#0B1120',
+    backgroundColor: '#1D2431',
     marginBottom: 10,
   },
   credHint: {
@@ -2309,7 +2312,7 @@ const styles = StyleSheet.create({
   },
   sidebar: {
     width: 262,
-    backgroundColor: '#0B1120',
+    backgroundColor: '#1D2431',
     borderRightWidth: 1,
     borderRightColor: '#1E293B',
     padding: spacing.md,
@@ -2351,7 +2354,7 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingHorizontal: spacing.md,
     paddingVertical: 8,
-    backgroundColor: '#0B1120',
+    backgroundColor: '#1D2431',
     borderBottomWidth: 1,
     borderBottomColor: '#1E293B',
     ...(Platform.OS === 'web' ? ({ position: 'sticky', top: 0, zIndex: 30 } as unknown as ViewStyle) : {}),
@@ -2374,7 +2377,7 @@ const styles = StyleSheet.create({
   },
   pageHeaderTitle: { color: '#F8FAFC', fontSize: 16, fontWeight: '900' },
   pageHeaderSub: { color: '#64748B', fontSize: 11.5, fontWeight: '600' },
-  datePillGroup: { flexDirection: 'row', backgroundColor: '#070B19', borderRadius: 9, padding: 3, borderWidth: 1, borderColor: '#1E293B' },
+  datePillGroup: { flexDirection: 'row', backgroundColor: '#151A24', borderRadius: 9, padding: 3, borderWidth: 1, borderColor: '#1E293B' },
   datePill: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 7 },
   datePillActive: { backgroundColor: '#4F46E5' },
   datePillText: { color: '#94A3B8', fontSize: 11.5, fontWeight: '700' },
@@ -2449,7 +2452,7 @@ const styles = StyleSheet.create({
     gap: 10,
     padding: 11,
     borderRadius: 10,
-    backgroundColor: '#0B1120',
+    backgroundColor: '#1D2431',
     borderWidth: 1,
     borderColor: '#1E293B',
   },
@@ -2465,7 +2468,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 8,
-    backgroundColor: '#0B1120',
+    backgroundColor: '#1D2431',
     borderWidth: 1,
     borderColor: '#1E293B',
   },
@@ -2481,7 +2484,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 11,
     paddingVertical: 7,
     borderRadius: 9,
-    backgroundColor: '#0B1120',
+    backgroundColor: '#1D2431',
     borderWidth: 1,
     borderColor: '#1E293B',
   },
@@ -2504,7 +2507,7 @@ const styles = StyleSheet.create({
   },
   inspectorName: { color: '#F8FAFC', fontSize: 16, fontWeight: '900' },
   inspectorSub: { color: '#94A3B8', fontSize: 11.5 },
-  inspectorTabs: { flexDirection: 'row', gap: 4, backgroundColor: '#0B1120', padding: 4, borderRadius: 10 },
+  inspectorTabs: { flexDirection: 'row', gap: 4, backgroundColor: '#1D2431', padding: 4, borderRadius: 10 },
   inspectorTabBtn: { flex: 1, paddingVertical: 6, borderRadius: 7, alignItems: 'center' },
   inspectorTabBtnActive: { backgroundColor: '#4F46E5' },
   inspectorTabText: { color: '#94A3B8', fontSize: 11.5, fontWeight: '800' },
@@ -2512,7 +2515,7 @@ const styles = StyleSheet.create({
   inspectorMetricBox: {
     flex: 1,
     minWidth: 110,
-    backgroundColor: '#0B1120',
+    backgroundColor: '#1D2431',
     borderRadius: 10,
     padding: 10,
     borderWidth: 1,
@@ -2530,7 +2533,7 @@ const styles = StyleSheet.create({
   drawerOverlay: { flex: 1, flexDirection: 'row', backgroundColor: 'rgba(2, 6, 23, 0.72)' },
   mobileDrawer: {
     width: 280,
-    backgroundColor: '#0B1120',
+    backgroundColor: '#1D2431',
     padding: spacing.md,
     paddingTop: spacing.xl,
     borderRightWidth: 1,
