@@ -39,6 +39,7 @@ export type AppNotificationKind =
 export interface AppNotificationItem {
   id: string;
   recipientId: string | 'all';
+  actorId?: string;
   kind: AppNotificationKind;
   title: string;
   body: string;
@@ -131,6 +132,7 @@ export const useNotificationStore = create<NotificationState>()(
       toggleGroupSimilar: () => set((s) => ({ groupSimilar: !s.groupSimilar })),
 
       pushNotification: (item, alsoSendExternal = true) => {
+        if (item.actorId && item.actorId===item.recipientId) return;
         const safeBody = item.isSpoilerMasked
           ? '⚠️ Nội dung có cảnh báo Spoiler — chạm để mở xem an toàn.'
           : item.body;
@@ -139,7 +141,7 @@ export const useNotificationStore = create<NotificationState>()(
           body: safeBody,
           id: item.id ?? `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           read: item.read ?? false,
-          readByUserIds: [],
+          readByUserIds: item.read && item.recipientId !== 'all' ? [item.recipientId] : [],
           dismissedByUserIds: [],
           createdAt: item.createdAt ?? new Date().toISOString(),
         };
@@ -180,7 +182,7 @@ export const useNotificationStore = create<NotificationState>()(
         if (!userId) return;
         const rows = await fetchCloudNotificationsForCurrentUser(userId);
         if (!rows.length) return;
-        const mapped = rows.map((row: CloudNotification): AppNotificationItem => ({
+        const mapped = rows.filter(r=>(!r.userId || r.userId===userId) && r.actorId!==userId).map((row: CloudNotification): AppNotificationItem => ({
           ...row,
           recipientId: row.userId ?? 'all',
           readByUserIds: row.read ? [userId] : [],
@@ -189,18 +191,25 @@ export const useNotificationStore = create<NotificationState>()(
         }));
         set((state) => {
           const byId = new Map(state.notifications.map((item) => [item.id, item]));
-          for (const item of mapped) byId.set(item.id, item);
+          for (const item of mapped) {
+            const previous=byId.get(item.id);
+            byId.set(item.id, {...item,
+              readByUserIds:[...new Set([...(previous?.readByUserIds ?? []),...(item.readByUserIds ?? [])])],
+              dismissedByUserIds:previous?.dismissedByUserIds ?? [],
+            });
+          }
           return { notifications: [...byId.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 120) };
         });
       },
 
       markRead: (id, viewerId = 'guest') => {
+        if (!get().notifications.some(n=>n.id===id && (n.recipientId==='all'|| n.recipientId===viewerId))) return;
         if (viewerId !== 'guest' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
           void markCloudNotificationsRead([id]);
         }
         set((state) => ({
           notifications: state.notifications.map((n) => {
-            if (n.id !== id) return n;
+            if (n.id !== id || (n.recipientId !== 'all' && n.recipientId !== viewerId)) return n;
             const prevIds = n.readByUserIds ?? [];
             const nextIds = prevIds.includes(viewerId) ? prevIds : [...prevIds, viewerId];
             return { ...n, read: true, readByUserIds: nextIds };
@@ -219,7 +228,7 @@ export const useNotificationStore = create<NotificationState>()(
         }
         set((state) => ({
           notifications: state.notifications.map((n) => {
-            if (n.recipientId === 'all' || !userId || n.recipientId === userId) {
+            if (n.recipientId === 'all' || n.recipientId === viewer) {
               const prevIds = n.readByUserIds ?? [];
               const nextIds = prevIds.includes(viewer) ? prevIds : [...prevIds, viewer];
               return { ...n, read: true, readByUserIds: nextIds };
@@ -232,7 +241,7 @@ export const useNotificationStore = create<NotificationState>()(
       dismissNotification: (id, viewerId = 'guest') => {
         set((state) => ({
           notifications: state.notifications.map((n) => {
-            if (n.id !== id) return n;
+            if (n.id !== id || (n.recipientId !== 'all' && n.recipientId !== viewerId)) return n;
             const prev = n.dismissedByUserIds ?? [];
             return {
               ...n,
@@ -276,7 +285,7 @@ export const useNotificationStore = create<NotificationState>()(
 
       claimGift: (giftId, userId) => {
         const target = get().gifts.find((g) => g.id === giftId);
-        if (!target) return null;
+        if (!target || (target.recipientId!=='all' && target.recipientId!==userId)) return null;
         if (target.claimedByIds.includes(userId)) return target;
         set((state) => ({
           gifts: state.gifts.map((g) =>

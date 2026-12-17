@@ -1,3 +1,4 @@
+import { safeNotificationRoute } from '@/features/notifications/notificationRoute';
 import { AssistantWidget } from '@/features/assistant/presentation/AssistantWidget';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Stack, usePathname, useRouter, type ErrorBoundaryProps } from 'expo-router';
@@ -25,9 +26,9 @@ import { PapyrusMorphLoader } from '@/shared/PapyrusLoader';
 import { PapyrusSplash3D } from '@/shared/visuals/PapyrusSplash3D';
 import { OnboardingIllusionModal } from '@/features/onboarding/presentation/OnboardingIllusionModal';
 import {
-  dispatchExternalNotification,
   dispatchPendingNotificationPush,
   registerDevicePushTokenIfPermitted,
+  watchNativePush,
   registerScholarPresence,
   subscribeCommunityRealtime,
   subscribeRealtimeAdminGifts,
@@ -238,10 +239,8 @@ function RootLayout() {
       if (!currentAccount() || !useSocialStore.getState().receiveChatDelivery(uid, event)) return;
       const title = `💬 Tin nhắn mới từ ${event.message.senderName}`;
       const body = event.message.text.slice(0, 120);
-      if (!isAppActivelyForegrounded()) {
-        sfx.playIncomingAlert();
-        void dispatchExternalNotification(title, body, currentAccount);
-      } else if (!pathnameRef.current.startsWith('/messages')) {
+      // Background delivery comes from the durable push queue, never a second local notification.
+      if (isAppActivelyForegrounded() && !pathnameRef.current.startsWith('/messages') && !useNotificationStore.getState().quietModeEnabled) {
         useRouteRefreshStore.getState().showDropBanner({
           kind: 'message', title, body, recipientId: uid,
           actionRoute: '/messages', actionParams: { convId: event.conversation.id },
@@ -278,23 +277,26 @@ function RootLayout() {
     const unsubscribe = subscribeRealtimeUserNotifications(uid, (notification) => {
       if (!active || !isCurrentAccount() || pathnameRef.current.startsWith('/admin')) return;
       const store = useNotificationStore.getState();
+      if (notification.actorId===uid || (notification.userId && notification.userId!==uid) ||
+        useSocialStore.getState().relations.some(r=>r.type==='block' && r.actorId===uid && r.targetId===notification.actorId)) return;
       const alreadyReceived = store.notifications.some((item) => item.id === notification.id);
       store.pushNotification({
         id: notification.id,
+        actorId: notification.actorId,
         recipientId: notification.userId ?? 'all',
         kind: notification.kind,
         title: notification.title,
         body: notification.body,
-        actionRoute: notification.actionRoute,
+        actionRoute: safeNotificationRoute(notification.actionRoute) ?? '/',
         read: notification.read,
         createdAt: notification.createdAt,
-      }, !isAppActivelyForegrounded());
-      if (alreadyReceived || !isAppActivelyForegrounded() || pathnameRef.current.startsWith('/admin')) return;
+      }, false);
+      if (notification.kind==='message' || store.quietModeEnabled || alreadyReceived || !isAppActivelyForegrounded() || pathnameRef.current.startsWith('/admin')) return;
       useRouteRefreshStore.getState().showDropBanner({
-        kind: 'notification',
+        kind: 'notification', recipientId:uid,
         title: notification.title,
         body: notification.body,
-        actionRoute: notification.actionRoute,
+        actionRoute: safeNotificationRoute(notification.actionRoute) ?? '/',
       });
     });
     return () => {
@@ -315,11 +317,16 @@ function RootLayout() {
   useEffect(() => {
     if (!authUser?.id || process.env.NODE_ENV === 'test') return;
     let active = true;
-    void registerDevicePushTokenIfPermitted().then(() => {
-      if (active) void dispatchPendingNotificationPush();
+    const uid=authUser.id;
+    const cleanup=watchNativePush(uid, target=>{
+      const route=safeNotificationRoute(target);
+      if (active && route && useAuthStore.getState().user?.id===uid) router.push(route as '/');
     });
-    return () => { active = false; };
-  }, [authUser?.id]);
+    void registerDevicePushTokenIfPermitted().then(() => {
+      if (active && useAuthStore.getState().user?.id===uid) void dispatchPendingNotificationPush();
+    });
+    return () => { active = false; cleanup(); };
+  }, [authUser?.id,router]);
 
   useEffect(() => {
     if (process.env.NODE_ENV === 'test') return;

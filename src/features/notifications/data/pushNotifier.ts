@@ -64,6 +64,7 @@ export async function registerDevicePushTokenIfPermitted(): Promise<boolean> {
     const projectId = Constants.expoConfig?.extra?.eas?.projectId;
     if (!projectId) return false;
     const token = await Notifications.getExpoPushTokenAsync({ projectId });
+    if ((await supabase.auth.getSession()).data.session?.user.id !== auth.user.id) return false;
     const { data, error } = await supabase.rpc('register_user_push_token', {
       p_token: token.data,
       p_device_name: Constants.deviceName ?? null,
@@ -380,6 +381,7 @@ export async function broadcastAdminNotificationToCloud(input: {
 }
 
 export interface CloudNotification {
+  actorId?: string;
   id: string;
   userId: string | null;
   kind: 'system' | 'gift' | 'friend' | 'follow' | 'follow_request' | 'friend_request' | 'friend_accepted' | 'message' | 'duel' | 'streak' | 'update';
@@ -393,6 +395,7 @@ export interface CloudNotification {
 function mapCloudNotification(row: Record<string, unknown>): CloudNotification {
   return {
     id: String(row.id),
+    actorId: typeof row.created_by === 'string' ? row.created_by : undefined,
     userId: typeof row.user_id === 'string' ? row.user_id : null,
     kind: (row.kind as CloudNotification['kind']) ?? 'system',
     title: String(row.title ?? 'Thông báo mới'),
@@ -407,7 +410,7 @@ export async function fetchCloudNotificationsForCurrentUser(userId: string): Pro
   if (!supabase || !userId) return [];
   try {
     const { data, error } = await supabase.from('user_notifications')
-      .select('id,user_id,kind,title,body,action_route,read,created_at')
+      .select('id,user_id,created_by,kind,title,body,action_route,read,created_at')
       .or(`user_id.is.null,user_id.eq.${userId}`)
       .order('created_at', { ascending: false }).limit(60);
     if (error || !Array.isArray(data)) return [];
@@ -483,4 +486,24 @@ export async function fetchCloudGiftsForCurrentUser(): Promise<
   } catch {
     return [];
   }
+}
+
+export function watchNativePush(owner:string, open:(route:string)=>void) {
+  if (Platform.OS==='web' || !supabase) return () => {};
+  const client=supabase;
+  let active=true;
+  const seen=new Set<string>();
+  const handle=async(response:Notifications.NotificationResponse|null)=>{
+    const id=response?.notification.request.content.data?.notificationId;
+    if (!active || typeof id!=='string' || seen.has(id)) return;
+    seen.add(id);
+    const {data}=await client.from('user_notifications').select('user_id,action_route').eq('id',id).maybeSingle();
+    if (!active || !data || (data.user_id && data.user_id!==owner)) return;
+    open(data.action_route);
+    void Notifications.clearLastNotificationResponseAsync().catch(()=>undefined);
+  };
+  const response=Notifications.addNotificationResponseReceivedListener(r=>void handle(r).catch(()=>undefined));
+  const token=Notifications.addPushTokenListener(()=>{if(active) void registerDevicePushTokenIfPermitted();});
+  void Notifications.getLastNotificationResponseAsync().then(handle).catch(()=>undefined);
+  return ()=>{active=false;response.remove();token.remove();};
 }
