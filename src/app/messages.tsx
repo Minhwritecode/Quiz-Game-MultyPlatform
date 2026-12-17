@@ -1,5 +1,6 @@
+import { fetchOlderMessages } from '@/composition/social';
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useRef, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AppState,
   FlatList,
@@ -147,7 +148,7 @@ export default function DedicatedMessagesScreen() {
   }, [inboxTab, isGuest, viewerId]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedConvId, setSelectedConvId] = useState<string>(
-    params.convId || conversations[0]?.id || ''
+    params.convId || (params.peerId ? '' : conversations[0]?.id) || ''
   );
   const [mobileRoomOpen, setMobileRoomOpen] = useState<boolean>(
     Boolean(params.convId || params.peerId)
@@ -199,7 +200,7 @@ export default function DedicatedMessagesScreen() {
       );
       if (!conv) return undefined;
       const t = setTimeout(() => {
-        setSelectedConvId(conv.id);
+        selectChat(conv.id);
         setInboxTab(conv.requestState === 'pending' ? 'requests' : 'inbox');
         setMobileRoomOpen(true);
       }, 0);
@@ -207,7 +208,7 @@ export default function DedicatedMessagesScreen() {
     }
     if (params.convId) {
       const t = setTimeout(() => {
-        setSelectedConvId(params.convId!);
+        selectChat(params.convId!);
         setMobileRoomOpen(true);
       }, 0);
       return () => clearTimeout(t);
@@ -255,8 +256,8 @@ export default function DedicatedMessagesScreen() {
 
   const activeConversation = useMemo(
     () =>
-      selectedConvId ? conversations.find((c) => c.id === selectedConvId) ?? null : filteredConversations[0] ?? null,
-    [conversations, filteredConversations, selectedConvId]
+      selectedConvId ? conversations.find((c) => c.id === selectedConvId) ?? null : params.peerId ? null : filteredConversations[0] ?? null,
+    [conversations, filteredConversations, selectedConvId, params.peerId]
   );
 
   const activeMessages = useMemo(
@@ -279,16 +280,51 @@ export default function DedicatedMessagesScreen() {
     ? profilesById[activeConversation.peerUserId]
     : undefined;
 
+  const selection = useRef(selectedConvId);
+  const stream = useRef<FlatList<DirectOrGroupMessage>>(null);
+  const following = useRef(true);
+  const [older,setOlder] = useState<DirectOrGroupMessage[]>([]);
+  const [loadingOlder,setLoadingOlder] = useState(false);
+  const [historyEnd,setHistoryEnd] = useState(false);
+  const rows = useMemo(() => {
+    const ids = new Set(activeMessages.map(m=>m.id));
+    return [...older.filter(m=>m.conversationId===activeConversation?.id && !ids.has(m.id)),...activeMessages];
+  },[activeMessages,activeConversation?.id,older]);
+  const selectChat = (id:string) => {
+    if (selection.current !== id) {
+      selection.current = id;
+      following.current = true;
+      setDraftText(''); setPendingAttachments([]); setReplyTarget(null);
+      setOlder([]); setHistoryEnd(false); setLoadingOlder(false);
+      setActiveMessageMenu(null);
+    }
+    setSelectedConvId(id);
+  };
+  const loadHistory = async () => {
+    const id = activeConversation?.id;
+    if (!id || !rows[0] || loadingOlder) return;
+    setLoadingOlder(true);
+    const page = await fetchOlderMessages(id,viewerId,rows[0]).catch(()=>null);
+    if (selection.current !== id) return;
+    setLoadingOlder(false);
+    if (!page) { showToast('Không tải được lịch sử. Hãy thử lại.'); return; }
+    following.current = false;
+    setHistoryEnd(page.length < 40);
+    setOlder(prev=>[...new Map([...page,...prev].map(m=>[m.id,m])).values()]);
+  };
+
   const handlePickPhotos = async () => {
+    const target = selection.current;
     const imgs = await pickMultipleMediaImages(4, undefined, 'chat');
-    if (imgs.length > 0) {
+    if (target === selection.current && imgs.length > 0) {
       setPendingAttachments((prev) => [...prev, ...imgs].slice(0, 6));
     }
   };
 
   const handlePickVideo = async () => {
+    const target = selection.current;
     const vid = await pickVideoWithAutoCover('16:9', 'chat');
-    if (vid) {
+    if (target === selection.current && vid) {
       setPendingAttachments((prev) => [...prev, vid].slice(0, 6));
       setEditingVideoCover(vid);
     }
@@ -803,7 +839,7 @@ export default function DedicatedMessagesScreen() {
                     setOpenLiveRooms(rooms => rooms.filter(item => item.id !== room.id));
                     await useSocialStore.getState().syncCloudDirectory();
                     if (useAuthStore.getState().user?.id === viewerId) {
-                      setSelectedConvId(room.id);
+                      selectChat(room.id);
                       setMobileRoomOpen(true);
                     }
                   }}>Tham gia {room.title || 'phòng trực tiếp'}</Button>
@@ -830,7 +866,7 @@ export default function DedicatedMessagesScreen() {
                         key={conv.id}
                         accessibilityRole="button"
                         onPress={() => {
-                          setSelectedConvId(conv.id);
+                          selectChat(conv.id);
                           setMobileRoomOpen(true);
                           markConversationRead(conv.id, viewerId);
                         }}
@@ -1078,7 +1114,14 @@ export default function DedicatedMessagesScreen() {
                 key={activeConversation.id}
                 style={styles.messageList}
                 contentContainerStyle={styles.messageListContent}
-                data={activeMessages}
+                ref={stream}
+                data={rows}
+                maintainVisibleContentPosition={{minIndexForVisible:1}}
+                onScroll={({nativeEvent:e})=>{following.current=e.contentSize.height-e.contentOffset.y-e.layoutMeasurement.height<64;}}
+                onContentSizeChange={()=>{if(following.current) stream.current?.scrollToEnd({animated:false});}}
+                ListHeaderComponent={rows.length && !historyEnd ? <Pressable disabled={loadingOlder} accessibilityRole="button" onPress={loadHistory}>
+                  <Text style={{textAlign:'center',color:palette.indigo}}>{loadingOlder ? 'Đang tải…' : 'Tin nhắn cũ hơn'}</Text>
+                </Pressable> : undefined}
                 keyExtractor={messageKey}
                 renderItem={renderMessage}
               />
@@ -1552,7 +1595,7 @@ export default function DedicatedMessagesScreen() {
                     setSelectedMemberIds([]);
                     setCreateGroupOpen(false);
                     setInboxTab('inbox');
-                    setSelectedConvId(created.id);
+                    selectChat(created.id);
                     setMobileRoomOpen(true);
                     showToast(`Đã tạo nhóm ${created.title}.`);
                   }}

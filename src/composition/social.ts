@@ -21,6 +21,8 @@ export {
   generateClientUuid,
   generatePapyAiPostSummary,
   persistChatMessageToSupabase,
+  markInboxRead,
+  fetchOlderMessages,
   subscribeChatDelivery,
   listOpenLiveChats,
   joinLiveChat,

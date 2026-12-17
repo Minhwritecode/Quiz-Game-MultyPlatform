@@ -8,6 +8,7 @@ import {
   fetchSocialHydrationSnapshot,
   generateClientUuid,
   generatePapyAiPostSummary,
+  markInboxRead,
   persistChatMessageToSupabase,
   persistCommunityMembershipToSupabase,
   persistCommunityToSupabase,
@@ -1067,7 +1068,11 @@ export const useSocialStore = create<SocialStoreState>()(
               if (!LEGACY_FAKE_MSG_IDS.has(lm.id)) msgMap.set(lm.id, lm);
             }
             for (const rm of snap.chatMessages) {
-              if (convMap.get(rm.conversationId)?.memberIds.includes(scope)) msgMap.set(rm.id, rm);
+              if (convMap.get(rm.conversationId)?.memberIds.includes(scope)) {
+                const prior = msgMap.get(rm.id);
+                if (prior?.readByIds.includes(scope) && !rm.readByIds.includes(scope)) rm.readByIds.push(scope);
+                msgMap.set(rm.id, rm);
+              }
             }
 
             // Merge follows & friendRequests if remote returned rows
@@ -1092,7 +1097,10 @@ export const useSocialStore = create<SocialStoreState>()(
                 (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
               ),
               communities: Array.from(commBySlug.values()),
-              conversations: Array.from(convMap.values()),
+              conversations: Array.from(convMap.values()).map(c=>({
+                ...c, unreadByUserIds:{...c.unreadByUserIds,[scope]:Array.from(msgMap.values()).filter(m=>
+                  m.conversationId===c.id && m.senderId!==scope && !m.readByIds.includes(scope)).length},
+              })),
               chatMessages: Array.from(msgMap.values()).sort(
                 (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)
               ),
@@ -2448,7 +2456,11 @@ export const useSocialStore = create<SocialStoreState>()(
         },
 
         markConversationRead: (conversationId, userId) => {
-          if (!userId || userId === 'guest') return;
+          const state = get();
+          if (!userId || userId === 'guest' || userId !== state.activeScopeUserId ||
+              !state.conversations.some(c=>c.id===conversationId && c.memberIds.includes(userId))) return;
+          const latest = state.chatMessages.filter(m=>m.conversationId===conversationId && m.senderId!==userId).at(-1);
+          if (latest && typeof markInboxRead === 'function') void markInboxRead(conversationId,userId,latest.createdAt).catch(()=>undefined);
           set((s) => ({
             conversations: s.conversations.map((c) =>
               c.id !== conversationId
@@ -2456,7 +2468,7 @@ export const useSocialStore = create<SocialStoreState>()(
                 : { ...c, unreadByUserIds: { ...c.unreadByUserIds, [userId]: 0 } }
             ),
             chatMessages: s.chatMessages.map((m) =>
-              m.conversationId === conversationId && !m.readByIds.includes(userId)
+              m.conversationId === conversationId && m.senderId !== userId && !m.readByIds.includes(userId)
                 ? { ...m, deliveryStatus: 'read', readByIds: [...m.readByIds, userId] }
                 : m
             ),

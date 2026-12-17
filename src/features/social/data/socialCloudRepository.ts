@@ -524,6 +524,19 @@ export async function fetchSocialHydrationSnapshot(targetProfileId?: string): Pr
             .filter((c): c is MessagingConversation => c !== null)
         : [];
 
+    for (const conv of conversations) {
+      const row = convsRes.status === 'fulfilled' && convsRes.value.data?.find(c=>c.id===conv.id);
+      const member = row && row.chat_conversation_members?.find((m:ChatRow)=>m.user_id===uid);
+      const readAt = Date.parse(String(member?.last_read_at ?? '')) || 0;
+      let unread = 0;
+      for (const msg of chatMessages) {
+        if (msg.conversationId !== conv.id || msg.senderId === uid) continue;
+        if (Date.parse(msg.createdAt) <= readAt) msg.readByIds.push(uid);
+        else unread++;
+      }
+      conv.unreadByUserIds[uid] = unread;
+    }
+
     const follows: FollowEdge[] =
       followsRes.status === 'fulfilled' && Array.isArray(followsRes.value.data)
         ? followsRes.value.data.map((f: Record<string, unknown>) => ({
@@ -938,6 +951,24 @@ export async function persistConversationToSupabase(
   } catch {
     return false;
   }
+}
+
+export async function markInboxRead(id:string, owner:string, timestamp:string) {
+  if (!supabase || !isValidUuid(id) || await getAuthenticatedUserId() !== owner) return;
+  await supabase.from('chat_conversation_members').update({last_read_at:timestamp})
+    .eq('conversation_id',id).eq('user_id',owner)
+    .or('last_read_at.is.null,last_read_at.lt.' + timestamp);
+}
+
+export async function fetchOlderMessages(id:string, owner:string, before:DirectOrGroupMessage) {
+  if (!supabase || !isValidUuid(id) || !isValidUuid(before.id) || before.conversationId !== id ||
+    await getAuthenticatedUserId() !== owner) return null;
+  const date = new Date(before.createdAt).toISOString();
+  const {data,error} = await supabase.from('chat_messages').select('*').eq('conversation_id',id)
+    .or('created_at.lt.'+date+',and(created_at.eq.'+date+',id.lt.'+before.id+')')
+    .order('created_at',{ascending:false}).order('id',{ascending:false}).limit(40);
+  if (error || !data || await getAuthenticatedUserId() !== owner) return null;
+  return data.map(row=>mapChatMessage(row)).reverse();
 }
 
 export async function persistChatMessageToSupabase(

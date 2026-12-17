@@ -112,6 +112,10 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
     expect(store.receiveChatDelivery('bob', event)).toBe(true);
     expect(store.receiveChatDelivery('bob', event)).toBe(false);
     expect(useSocialStore.getState().chatMessages).toHaveLength(1);
+    expect(useSocialStore.getState().conversations[0]?.unreadByUserIds.bob).toBe(1);
+    store.markConversationRead(conversation.id, 'bob');
+    expect(store.receiveChatDelivery('bob', event)).toBe(false);
+    expect(useSocialStore.getState().conversations[0]?.unreadByUserIds.bob).toBe(0);
     store.switchAccountScope('carol');
     expect(store.receiveChatDelivery('bob', event)).toBe(false);
     expect(store.receiveChatDelivery('carol', event)).toBe(false);
