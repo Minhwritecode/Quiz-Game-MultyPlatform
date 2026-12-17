@@ -52,6 +52,7 @@ function closeCurrentRound(code: string) {
   void persistKahootRoomSnapshot(room);
 
   socket.broadcast(code, SOCKET_EVENTS.QUESTION_ENDED, {
+    roundIndex: room.currentQuestionIndex,
     correctAnswer: q.correctAnswer ?? 0,
     explanation: q.explanation,
   });
@@ -100,7 +101,7 @@ function ensureHostAnswerListener() {
       if (!incoming?.roomCode) return;
       const code = incoming.roomCode.toUpperCase();
       const existing = liveRooms.get(code);
-      if (existing?.isHostInstance) return;
+      if (existing?.isHostInstance || (existing && existing.questionStartedAt > incoming.questionStartedAt)) return;
       const synced: LiveKahootRoomState = { ...incoming, isHostInstance: false };
       liveRooms.set(code, synced);
       useMultiplayerStore.getState().setCurrentRoom(synced);
@@ -114,7 +115,7 @@ function ensureHostAnswerListener() {
       if (!incoming?.roomCode) return;
       const code = incoming.roomCode.toUpperCase();
       const existing = liveRooms.get(code);
-      if (existing?.isHostInstance) return;
+      if (existing?.isHostInstance || (existing && existing.questionStartedAt > incoming.questionStartedAt)) return;
       const synced: LiveKahootRoomState = { ...incoming, isHostInstance: false };
       liveRooms.set(code, synced);
       useMultiplayerStore.getState().setCurrentRoom(synced);
@@ -123,13 +124,17 @@ function ensureHostAnswerListener() {
 
   socket.on(
     SOCKET_EVENTS.SUBMIT_ANSWER,
-    (payload: { roomCode?: string; answer?: number; nickname?: string }) => {
+    (payload: { roomCode?: string; answer?: number; nickname?: string; round?: number }) => {
       const code = (payload?.roomCode || '').toUpperCase();
       const room = liveRooms.get(code);
       if (!room || !room.isHostInstance || typeof payload?.answer !== 'number') return;
 
       const nick = payload.nickname || 'Học giả';
-      if (room.answersByPlayer[nick]) return;
+      const options = room.quizId.questions[room.currentQuestionIndex]?.options;
+      if (room.status !== 'live' || payload.round !== room.questionStartedAt ||
+          !options || !Number.isInteger(payload.answer) || payload.answer < 0 || payload.answer >= options.length ||
+          !room.players.some(p => p.nickname === nick) || room.answersByPlayer[nick] ||
+          Date.now() - room.questionStartedAt >= room.secondsPerQuestion * 1000) return;
       const elapsedSec = Math.max(0.2, (Date.now() - room.questionStartedAt) / 1000);
       room.answersByPlayer[nick] = { answer: payload.answer, elapsedSec };
 
@@ -137,10 +142,7 @@ function ensureHostAnswerListener() {
       const isRight = q ? payload.answer === (q.correctAnswer ?? 0) : false;
       const pts = calculateSpeedPoints(isRight, elapsedSec, room.secondsPerQuestion);
 
-      const matchedExisting = room.players.some((p) => p.nickname === nick);
-      room.players = matchedExisting
-        ? room.players.map((p) => (p.nickname === nick ? { ...p, score: p.score + pts } : p))
-        : [...room.players, { playerId: `p-${Date.now()}`, nickname: nick, score: pts }];
+      room.players = room.players.map(p => p.nickname === nick ? { ...p, score: p.score + pts } : p);
 
       void persistKahootRoomSnapshot(room);
 
@@ -178,26 +180,20 @@ export const gameApi = {
         totalQuestions: questions.length,
         question: item.question,
         options: item.options,
-        remainingTime: Math.max(3, Math.min(secLimit, secLimit - Math.max(0, elapsed))),
+        remainingTime: Math.max(0, Math.min(secLimit, secLimit - Math.max(0, elapsed))),
         explanation: item.explanation,
         codeSnippet: item.codeSnippet,
       };
     }
 
-    return {
-      index: 0,
-      totalQuestions: 1,
-      question: 'Đang đồng bộ câu hỏi trực tiếp từ Chủ phòng...',
-      options: ['Phương án A', 'Phương án B', 'Phương án C', 'Phương án D'],
-      remainingTime: 20,
-    };
+    throw new Error('Waiting for a live question');
   },
 
   submitAnswer(roomCode: string, answer: number) {
     ensureHostAnswerListener();
     const code = roomCode.trim().toUpperCase();
     const nickname = useMultiplayerStore.getState().nickname || 'Chủ phòng';
-    socket.broadcast(code, SOCKET_EVENTS.SUBMIT_ANSWER, { roomCode: code, answer, nickname }, true);
+    socket.broadcast(code, SOCKET_EVENTS.SUBMIT_ANSWER, { roomCode: code, answer, nickname, round: liveRooms.get(code)?.questionStartedAt }, true);
   },
 
   startQuiz(roomCode: string) {
@@ -207,6 +203,9 @@ export const gameApi = {
     if (room) {
       room.status = 'live';
       room.currentQuestionIndex = 0;
+      room.players = room.players.map(player => ({ ...player, score: 0 }));
+      useMultiplayerStore.getState().setLeaderboard([]);
+      useMultiplayerStore.getState().setFinalResults([]);
       room.questionStartedAt = Date.now();
       room.answersByPlayer = {};
       useMultiplayerStore.getState().setCurrentRoom({ ...room });
