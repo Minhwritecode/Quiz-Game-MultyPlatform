@@ -438,8 +438,10 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
       threadParts: ['Bài viết công khai của Bob'],
     })!;
 
+    useSocialStore.setState({activeScopeUserId:'user-alice'});
     expect(store.toggleFollowUser('user-alice', 'user-bob')).toBe('followed');
     expect(store.toggleFollowUser('user-alice', 'user-priv')).toBe('requested');
+    useSocialStore.setState({activeScopeUserId:'user-priv'});
     store.respondFollowRequest('user-priv', 'user-alice', true);
     expect(
       useSocialStore
@@ -448,10 +450,12 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
         ?.status
     ).toBe('accepted');
 
+    useSocialStore.setState({activeScopeUserId:'user-alice'});
     store.sendFriendRequest('user-alice', 'user-bob');
     const req = useSocialStore
       .getState()
       .friendRequests.find((r) => r.senderId === 'user-alice' && r.receiverId === 'user-bob')!;
+    useSocialStore.setState({activeScopeUserId:'user-bob'});
     store.respondFriendRequest(req.id, true);
 
     let s = useSocialStore.getState();
@@ -464,6 +468,7 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
       })
     ).toBe(true);
 
+    useSocialStore.setState({activeScopeUserId:'user-alice'});
     store.toggleUserRelation('user-alice', 'user-bob', 'block');
     s = useSocialStore.getState();
     const graphAfterBlock = {
@@ -771,4 +776,28 @@ it('checks active author and rolls back rejected edits and deletes', async () =>
   s.deleteOrArchivePost(post.id,input.authorId,'delete');
   expect(await s.waitForPost(post.id)).toBe(false);
   expect(useSocialStore.getState().posts[0]?.lifecycleStatus).toBe('published');
+});
+
+it('requires the pending receiver and prevents duplicate, cross and blocked requests', () => {
+  const s=useSocialStore.getState();
+  s.switchAccountScope('requester');
+  s.sendFriendRequest('requester','requester');
+  s.sendFriendRequest('requester','peer');
+  s.sendFriendRequest('requester','peer');
+  const request=useSocialStore.getState().friendRequests[0]!;
+  expect(useSocialStore.getState().friendRequests).toHaveLength(1);
+  s.respondFriendRequest(request.id,true);
+  expect(useSocialStore.getState().friendRequests[0]?.status).toBe('pending');
+  useSocialStore.setState({activeScopeUserId:'peer'});
+  s.sendFriendRequest('peer','requester');
+  expect(useSocialStore.getState().friendRequests).toHaveLength(1);
+  s.respondFriendRequest(request.id,false);
+  s.respondFriendRequest(request.id,true);
+  expect(useSocialStore.getState().friendRequests[0]?.status).toBe('rejected');
+  s.toggleUserRelation('peer','requester','block');
+  expect(s.openOrCreateDirectConversation({id:'peer',name:'P',avatar:null},{id:'requester',name:'R'})).toBeNull();
+  s.sendFriendRequest('peer','requester');
+  expect(useSocialStore.getState().friendRequests).toHaveLength(0);
+  s.toggleUserRelation('peer','requester','block');
+  expect(useSocialStore.getState().friendRequests).toHaveLength(0);
 });

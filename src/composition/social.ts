@@ -30,6 +30,7 @@ export {
   persistCommunityMembershipToSupabase,
   persistCommunityToSupabase,
   persistConversationToSupabase,
+  persistSocialRelation,
   persistFollowEdgeToSupabase,
   respondFollowRequestToSupabase,
   persistFriendRequestToSupabase,

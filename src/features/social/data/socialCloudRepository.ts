@@ -70,6 +70,7 @@ export interface CloudSocialSnapshot {
   communities: SocialCommunityGroup[];
   conversations: MessagingConversation[];
   chatMessages: DirectOrGroupMessage[];
+  relations?: Array<{actorId:string;targetId:string;type:'block'|'mute'|'restrict'}>;
   follows: FollowEdge[];
   friendRequests: FriendRequestRecord[];
 }
@@ -280,6 +281,7 @@ export async function fetchSocialHydrationSnapshot(targetProfileId?: string): Pr
       msgsRes,
       followsRes,
       freqsRes,
+      relationsRes,
     ] = await Promise.allSettled([
       uid === 'guest'
         ? Promise.resolve({ data: null, error: null })
@@ -295,6 +297,7 @@ export async function fetchSocialHydrationSnapshot(targetProfileId?: string): Pr
       supabase.from('chat_messages').select('*').order('created_at', { ascending: false }).limit(250),
       supabase.from('social_follows').select('*').limit(300),
       supabase.from('social_friend_requests').select('*').limit(200),
+      uid==='guest' ? Promise.resolve({data:[]}) : supabase.from('social_user_relations').select('actor_id,target_id,relation_type').eq('actor_id',uid),
     ]);
 
     const profiles: SocialUserProfile[] =
@@ -572,6 +575,9 @@ export async function fetchSocialHydrationSnapshot(targetProfileId?: string): Pr
       communities,
       conversations,
       chatMessages,
+      relations: relationsRes.status==='fulfilled' ? relationsRes.value.data?.map(r=>({
+        actorId:r.actor_id,targetId:r.target_id,type:r.relation_type,
+      })) : undefined,
       follows,
       friendRequests,
     };
@@ -763,6 +769,14 @@ export async function deleteStoryFromSupabase(storyId: string): Promise<boolean>
   }
 }
 
+export async function persistSocialRelation(actor:string,target:string,kind:string,remove:boolean) {
+  if (!supabase || actor===target || !isValidUuid(target) || await getAuthenticatedUserId()!==actor) return false;
+  const row = {actor_id:actor,target_id:target,relation_type:kind};
+  const table = supabase.from('social_user_relations');
+  const result = remove ? await table.delete().match(row) : await table.upsert(row,{ignoreDuplicates:true});
+  return !result.error;
+}
+
 export async function persistFollowEdgeToSupabase(
   targetId: string,
   action: 'upsert' | 'delete',
@@ -781,7 +795,15 @@ export async function persistFollowEdgeToSupabase(
         .eq('following_id', targetId);
       return !error;
     }
-    const { error } = await supabase.from('social_follows').upsert({
+    const existing = await supabase.from('social_follows').select('status')
+      .eq('follower_id',uid).eq('following_id',targetId).maybeSingle();
+    if (existing.error) return false;
+    if (existing.data) {
+      const updated = await supabase.from('social_follows').update({is_close_friend:isCloseFriend})
+        .eq('follower_id',uid).eq('following_id',targetId).select('status').single();
+      return !updated.error && updated.data?.status===status;
+    }
+    const { error } = await supabase.from('social_follows').insert({
       follower_id: uid,
       following_id: targetId,
       status,
@@ -832,9 +854,18 @@ export async function persistFriendRequestToSupabase(
         .eq('receiver_id', req.receiverId);
       return !error;
     }
+    if (req.status !== 'pending') {
+      if (uid !== req.receiverId) return false;
+      const result = await supabase.from('social_friend_requests').update({status:req.status})
+        .eq('id',req.id).eq('receiver_id',uid).eq('sender_id',req.senderId).eq('status','pending').select('id').single();
+      if (result.error || !result.data) return false;
+      void dispatchPendingNotificationPush();
+      return true;
+    }
+    if (uid !== req.senderId) return false;
     const { error } = await supabase.from('social_friend_requests').upsert(
       {
-        id: isValidUuid(req.id) ? req.id : undefined,
+        id: req.id,
         sender_id: req.senderId,
         receiver_id: req.receiverId,
         status: req.status,

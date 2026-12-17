@@ -13,6 +13,7 @@ import {
   persistCommunityMembershipToSupabase,
   persistCommunityToSupabase,
   persistConversationToSupabase,
+  persistSocialRelation,
   persistFollowEdgeToSupabase,
   respondFollowRequestToSupabase,
   persistFriendRequestToSupabase,
@@ -590,6 +591,13 @@ export const useSocialStore = create<SocialStoreState>()(
   persist(
     (set, get) => {
       let hydration = 0;
+      const profileRequests = new Map<string,number>();
+      const canInteract = (actor:string,target:string) => {
+        const state=get();
+        const profile=state.profilesById[target];
+        return actor===state.activeScopeUserId && actor!=='guest' && actor!==target &&
+          (!profile || profile.accountStatus==='active') && !areUsersBlocked(actor,target,state);
+      };
       const writes = new Map<string,Promise<boolean>>();
       const save = (post:SocialPostItem, before?:SocialPostItem, engagement=false) => {
         const scope = get().activeScopeUserId;
@@ -905,8 +913,7 @@ export const useSocialStore = create<SocialStoreState>()(
                 followingCount: 0,
                 friendsCount: 0,
                 profileViewsCount: 0,
-                isOnline: true,
-                lastSeenAt: new Date().toISOString(),
+                isOnline: false,
               };
           set((state) => ({
             profilesById: { ...state.profilesById, [input.id]: next },
@@ -1016,6 +1023,7 @@ export const useSocialStore = create<SocialStoreState>()(
             return;
           }
 
+          if (snap.relations) set({relations:snap.relations});
           if (useCommunityStore.getState().owner===scope) {
             useCommunityStore.getState().mergeCloudStories(snap.stories.filter(story=>!areUsersBlocked(scope,story.authorId,get())));
           }
@@ -1076,16 +1084,18 @@ export const useSocialStore = create<SocialStoreState>()(
             // Merge conversations & messages
             const convMap = new Map<string, MessagingConversation>();
             for (const lc of state.conversations) {
-              if (!LEGACY_FAKE_CONV_IDS.has(lc.id)) convMap.set(lc.id, lc);
+              if (!LEGACY_FAKE_CONV_IDS.has(lc.id) && state.chatMessages.some(m=>m.conversationId===lc.id &&
+                (m.deliveryStatus==='failed' || m.deliveryStatus==='sending'))) convMap.set(lc.id,lc);
             }
             for (const rc of snap.conversations) {
+              if (rc.kind==='direct' && rc.memberIds.some(id=>areUsersBlocked(scope,id,state))) continue;
               const prev = convMap.get(rc.id);
               convMap.set(rc.id, prev ? { ...prev, ...rc } : rc);
             }
 
             const msgMap = new Map<string, DirectOrGroupMessage>();
             for (const lm of state.chatMessages) {
-              if (!LEGACY_FAKE_MSG_IDS.has(lm.id)) msgMap.set(lm.id, lm);
+              if (convMap.has(lm.conversationId) && !LEGACY_FAKE_MSG_IDS.has(lm.id)) msgMap.set(lm.id, lm);
             }
             for (const rm of snap.chatMessages) {
               if (convMap.get(rm.conversationId)?.memberIds.includes(scope)) {
@@ -1098,15 +1108,10 @@ export const useSocialStore = create<SocialStoreState>()(
             // Merge follows & friendRequests if remote returned rows
             const followKey = (f: FollowEdge) => `${f.followerId}->${f.followingId}`;
             const followMap = new Map<string, FollowEdge>();
-            for (const lf of state.follows) followMap.set(followKey(lf), lf);
+
             for (const rf of snap.follows) followMap.set(followKey(rf), rf);
 
             const freqMap = new Map<string, FriendRequestRecord>();
-            for (const lfr of state.friendRequests) {
-              if (!LEGACY_FAKE_FREQ_IDS.has(lfr.id)) {
-                freqMap.set(`${lfr.senderId}->${lfr.receiverId}`, lfr);
-              }
-            }
             for (const rfr of snap.friendRequests) {
               freqMap.set(`${rfr.senderId}->${rfr.receiverId}`, rfr);
             }
@@ -1133,18 +1138,28 @@ export const useSocialStore = create<SocialStoreState>()(
         loadSocialProfile: async (profileId) => {
           if (!profileId) return;
           const scope = get().activeScopeUserId;
+          const ticket=(profileRequests.get(profileId)??0)+1;
+          profileRequests.set(profileId,ticket);
+          const version=hydration;
+          if (areUsersBlocked(scope,profileId,get())) return;
           const snap = await fetchSocialHydrationSnapshot(profileId);
-          if (!snap || (snap.viewerId !== 'guest' && get().activeScopeUserId !== scope)) return;
-          const profile = snap.profiles.find((item) => item.id === profileId);
-          if (profile) set((state) => ({ profilesById: { ...state.profilesById, [profileId]: profile } }));
-          if (snap.posts.length) {
-            set((state) => {
-              const byId = new Map(state.posts.map((post) => [post.id, post]));
-              for (const post of snap.posts) byId.set(post.id, post);
-              return { posts: [...byId.values()].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)) };
-            });
-          }
-          if (snap.stories.length) useCommunityStore.getState().mergeCloudStories(snap.stories);
+          if (!snap || snap.viewerId!==scope || get().activeScopeUserId!==scope || version!==hydration ||
+            ticket!==profileRequests.get(profileId) || areUsersBlocked(scope,profileId,get())) return;
+          const profile = snap.profiles.find(item=>item.id===profileId);
+          set(state=>{
+            const profilesById={...state.profilesById};
+            if (scope!==profileId) {
+              if (profile) profilesById[profileId]=profile;
+              else delete profilesById[profileId];
+            }
+            const byId=new Map(state.posts.filter(p=>p.authorId!==profileId || writes.has(p.id)).map(p=>[p.id,p]));
+            for (const post of snap.posts) if (!writes.has(post.id)) byId.set(post.id,post);
+            return {profilesById,posts:[...byId.values()].sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt))};
+          });
+          const community=useCommunityStore.getState();
+          if (community.owner===scope) community.mergeCloudStories([
+            ...community.stories.filter(s=>s.authorId!==profileId),...snap.stories,
+          ]);
         },
 
         incrementProfileView: (targetUserId, viewerId) => {
@@ -1164,7 +1179,7 @@ export const useSocialStore = create<SocialStoreState>()(
         },
 
         toggleFollowUser: (followerId, targetId) => {
-          if (!followerId || followerId === 'guest' || !targetId || followerId === targetId) {
+          if (!canInteract(followerId,targetId) || !followerId || followerId === 'guest' || !targetId || followerId === targetId) {
             return 'unfollowed';
           }
           const state = get();
@@ -1201,6 +1216,7 @@ export const useSocialStore = create<SocialStoreState>()(
         },
 
         respondFollowRequest: (ownerId, followerId, accept) => {
+          if (!canInteract(ownerId,followerId) || !get().follows.some(f=>f.followingId===ownerId && f.followerId===followerId && f.status==='pending')) return;
           if (!ownerId || ownerId === 'guest') return;
           set((s) => ({
             follows: accept
@@ -1217,6 +1233,7 @@ export const useSocialStore = create<SocialStoreState>()(
         },
 
         toggleCloseFriend: (userId, targetId) => {
+          if (!canInteract(userId,targetId) || !get().follows.some(f=>f.followerId===userId && f.followingId===targetId && f.status==="accepted")) return;
           if (!userId || userId === 'guest') return;
           let nextClose = false;
           set((s) => ({
@@ -1232,6 +1249,7 @@ export const useSocialStore = create<SocialStoreState>()(
         },
 
         sendFriendRequest: (senderId, receiverId) => {
+          if (!canInteract(senderId,receiverId)) return;
           if (!senderId || senderId === 'guest' || !receiverId || senderId === receiverId) return;
           let createdReq: FriendRequestRecord | null = null;
           set((s) => {
@@ -1262,7 +1280,7 @@ export const useSocialStore = create<SocialStoreState>()(
           let updatedReq: FriendRequestRecord | null = null;
           set((s) => ({
             friendRequests: s.friendRequests.map((r) => {
-              if (r.id !== requestId) return r;
+              if (r.id !== requestId || r.status!=='pending' || !canInteract(r.receiverId,r.senderId)) return r;
               updatedReq = { ...r, status: accept ? 'accepted' : 'rejected' };
               return updatedReq;
             }),
@@ -1273,6 +1291,7 @@ export const useSocialStore = create<SocialStoreState>()(
         },
 
         cancelOrUnfriend: (userId, otherUserId) => {
+          if (get().activeScopeUserId!==userId) return;
           if (!userId || userId === 'guest') return;
           const existing = get().friendRequests.find(
             (r) =>
@@ -1294,6 +1313,7 @@ export const useSocialStore = create<SocialStoreState>()(
         },
 
         toggleUserRelation: (actorId, targetId, type) => {
+          if (actorId!==get().activeScopeUserId) return false;
           if (!actorId || actorId === 'guest' || !targetId || actorId === targetId) return false;
           const exists = get().relations.some(
             (r) => r.actorId === actorId && r.targetId === targetId && r.type === type
@@ -1324,11 +1344,22 @@ export const useSocialStore = create<SocialStoreState>()(
                       )
                   )
                 : s.friendRequests;
-            return { relations: nextRelations, follows: nextFollows, friendRequests: nextFriendReqs };
+            const blocked = !exists && type==='block';
+            const hidden = new Set(s.conversations.filter(c=>blocked && c.kind==='direct' && c.memberIds.includes(targetId)).map(c=>c.id));
+            return { relations: nextRelations, follows: nextFollows, friendRequests: nextFriendReqs,
+              posts:blocked?s.posts.filter(p=>(p.internalAuthorId||p.authorId)!==targetId):s.posts,
+              conversations:s.conversations.filter(c=>!hidden.has(c.id)),
+              chatMessages:s.chatMessages.filter(m=>!hidden.has(m.conversationId)) };
           });
+          hydration++;
+          if (!exists && type==='block') useCommunityStore.setState(s=>({stories:s.stories.filter(t=>t.authorId!==targetId)}));
+          if (typeof persistSocialRelation==='function') {
+            void persistSocialRelation(actorId,targetId,type,exists).catch(()=>false).then(saved=>{
+              if (saved && get().activeScopeUserId===actorId) void get().syncCloudDirectory();
+            });
+          }
           return !exists;
         },
-
         dismissFriendRecommendation: (userId, targetId) => {
           const scope = userId || 'guest';
           set((s) => {
