@@ -37,10 +37,15 @@ export function useIsDarkTheme() {
   return (theme === 'system' ? system : theme) === 'dark';
 }
 
-const Notebook = createContext(false);
-export function usePalette(notebook = false) {
+const Notebook = createContext(true);
+
+export function ClassicStudyTheme({ children }: { children: React.ReactNode }) {
+  return <Notebook.Provider value={false}>{children}</Notebook.Provider>;
+}
+
+export function usePalette(notebook?: boolean) {
   const inherited = useContext(Notebook);
-  return (notebook || inherited ? notebookPalettes : palettes)[useIsDarkTheme() ? 'dark' : 'light'];
+  return ((notebook ?? inherited) ? notebookPalettes : palettes)[useIsDarkTheme() ? 'dark' : 'light'];
 }
 
 /**
@@ -195,7 +200,7 @@ function navigateWithViewTransition(runNav: () => void, reduceMotion: boolean) {
 
 export function Screen({
   children,
-  notebook = false,
+  notebook: requestedNotebook,
   scroll = true,
   bottomNav = false,
   transparent = false,
@@ -213,6 +218,8 @@ export function Screen({
   contentStyle?: object;
   onPullRefresh?: () => Promise<void> | void;
 }>) {
+  const inherited = useContext(Notebook);
+  const notebook = requestedNotebook ?? inherited;
   const palette = usePalette(notebook);
   const isDark = useIsDarkTheme();
   const insets = useSafeAreaInsets();

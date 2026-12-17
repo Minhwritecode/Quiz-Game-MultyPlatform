@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { AppIcon } from '@/shared/AppIcon';
-import { Badge, Card, Screen, TopBar, usePalette } from '@/shared/ui';
+import { ClassicStudyTheme, Badge, Card, Screen, TopBar, usePalette } from '@/shared/ui';
 import { radii, spacing, typography } from '@/core/theme/tokens';
 import { gameApi } from '@/composition/platform';
 import { socket, SOCKET_EVENTS } from '@/features/multiplayer/services/socket';
@@ -22,6 +22,10 @@ import { ReportQuestionButton } from '@/shared/ReportQuestionButton';
 import type { CurrentQuestionData, LeaderboardPlayer } from '@/features/multiplayer/domain/models';
 
 export default function MultiplayerQuestionScreen() {
+  return <ClassicStudyTheme><QuestionContent /></ClassicStudyTheme>;
+}
+
+function QuestionContent() {
   const router = useRouter();
   const palette = usePalette();
   const { roomCode } = useLocalSearchParams<{ roomCode: string }>();

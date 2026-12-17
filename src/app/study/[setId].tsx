@@ -5,7 +5,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { AnswerGate, canAdvance, keepsProgress } from '@/features/study/domain/sessionPolicy';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Badge, Button, Card, ProgressBar, Screen, TopBar, usePalette } from '@/shared/ui';
+import { ClassicStudyTheme, Badge, Button, Card, ProgressBar, Screen, TopBar, usePalette } from '@/shared/ui';
 import { useAssistantUiStore } from '@/core/state/useAssistantUiStore';
 import { usePapyrusStore } from '@/core/state/usePapyrusStore';
 import type { AttemptAnswer, StudyProgress } from '@/core/domain/models';
@@ -29,6 +29,10 @@ import {
 const TIMED_SECONDS = 20;
 
 export default function StudyScreen() {
+  return <ClassicStudyTheme><QuestionContent /></ClassicStudyTheme>;
+}
+
+function QuestionContent() {
   const owner = useAuthStore(state => state.user?.id);
   const { setId } = useLocalSearchParams<{ setId: string }>();
   return <StudySession key={JSON.stringify([owner, setId])} owner={owner} />;
