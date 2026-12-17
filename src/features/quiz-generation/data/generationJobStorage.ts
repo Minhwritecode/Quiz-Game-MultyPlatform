@@ -4,6 +4,7 @@ import { GenerationJobs, type GenerationJobStore } from '../domain/generationJob
 import { randomUUID } from 'expo-crypto';
 
 const question = z.object({
+  origin: z.enum(['ai','manual','local']).optional(),
   id: z.string(), content: z.string(), options: z.array(z.string()), correctIndex: z.number(),
   explanation: z.string(), position: z.number(),
   questionType: z.enum(['multiple_choice', 'true_false', 'poll', 'word_cloud', 'rating', 'open_text']).optional(),
@@ -16,7 +17,7 @@ const metadata = z.object({ title: z.string().max(160), subject: z.string().max(
 const job = z.object({
   id: z.string().uuid(), requestId: z.string().uuid(), ownerId: z.string().uuid(),
   metadata,
-  request: z.object({ sourceText: z.string().min(1).max(30000), questionCount: z.number().int().min(1).max(30),
+  request: z.object({ method: z.enum(['ai','local']).optional(), sourceText: z.string().min(1).max(30000), questionCount: z.number().int().min(1).max(30),
     difficulty: z.enum(['easy', 'medium', 'hard']), languageCode: z.enum(['vi', 'en']), excludeQuestions: z.array(z.string()).max(30).optional() }),
   status: z.enum(['queued', 'running', 'failed', 'completed', 'cancelled']),
   attempt: z.number().int().nonnegative(), retryAt: z.number().nonnegative(), createdAt: z.number(),
