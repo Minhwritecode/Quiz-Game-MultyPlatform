@@ -69,6 +69,11 @@ function StudySession({ owner }: { owner?: string }) {
   const [level, setLevel] = useState(1);
   const [particleTrigger, setParticleTrigger] = useState(0);
   const [levelUpMessage, setLevelUpMessage] = useState(false);
+  useEffect(() => {
+    if (!levelUpMessage) return;
+    const timer = setTimeout(() => setLevelUpMessage(false), 3000);
+    return () => clearTimeout(timer);
+  }, [levelUpMessage]);
   const effectiveQuestions = activeQuestions.length > 0 ? activeQuestions : questionSet?.questions ?? [];
   const question = useMemo(() => effectiveQuestions[index], [index, effectiveQuestions]);
 
@@ -237,17 +242,13 @@ function StudySession({ owner }: { owner?: string }) {
         sfx.playSpellCast();
         sfx.playCorrect();
         setParticleTrigger((c) => c + 1);
-        setExp((prev) => {
-          const nextExp = prev + 25;
-          if (nextExp >= 100) {
-            sfx.playLevelUp();
-            setLevel((l) => l + 1);
-            setLevelUpMessage(true);
-            setTimeout(() => setLevelUpMessage(false), 3000);
-            return nextExp - 100;
-          }
-          return nextExp;
-        });
+        const nextExp = exp + 25;
+        if (nextExp >= 100) {
+          sfx.playLevelUp();
+          setLevel(l => l + 1);
+          setLevelUpMessage(true);
+        }
+        setExp(nextExp % 100);
       } else {
         sfx.playWrong();
       }
