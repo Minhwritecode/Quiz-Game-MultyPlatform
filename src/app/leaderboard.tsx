@@ -359,11 +359,15 @@ export default function LeaderboardScreen() {
       message: `Kết bạn với ${user.displayName} trên Papyrus: ${inviteLink}`,
     }).catch(() => undefined);
   };
-  const totalPages = useMemo(() => Math.max(1, Math.ceil(entries.length / PAGE_SIZE)), [entries.length]);
+  // Offline fixtures include a simulated personal result. Keep it out of the list too.
+  const standings = useMemo(() => sample
+    ? entries.filter(entry => !entry.isMe).map((entry, index) => ({ ...entry, rank: index + 1 }))
+    : entries, [entries, sample]);
+  const totalPages = Math.max(1, Math.ceil(standings.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages - 1);
   const paged = useMemo(
-    () => entries.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE),
-    [entries, safePage]
+    () => standings.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE),
+    [standings, safePage]
   );
   const myEntry = sample ? undefined : entries.find(p => p.isMe);
   const keyExtractor = useCallback((item: LeaderboardEntry) => `${item.id}-${item.rank}`, []);
