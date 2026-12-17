@@ -63,7 +63,7 @@ function GenerationEditor() {
   const [sourceText, setSourceText] = useState(knownSource?.text ?? '');
   const [sourceDocumentId, setSourceDocumentId] = useState<string | null>(requestedSourceId ?? knownSource?.id ?? null);
   const [sourceTitle, setSourceTitle] = useState(knownSource?.title ?? '');
-  const [questions, setQuestions] = useState<Question[]>(() => existingSet?.questions ?? (manualMode ? [{ id: createLocalId(), content: '', options: ['', '', '', ''], correctIndex: 0, explanation: '', position: 0 }] : []));
+  const [questions, setQuestions] = useState<Question[]>(() => existingSet?.questions ?? (manualMode ? [{ id: createLocalId(), origin: 'manual', content: '', options: ['', '', '', ''], correctIndex: 0, explanation: '', position: 0 }] : []));
   const [openCodeIds, setOpenCodeIds] = useState<Record<string, boolean>>({});
   const [csvPanelOpen, setCsvPanelOpen] = useState(false);
   const [csvRawText, setCsvRawText] = useState('');
@@ -125,7 +125,7 @@ function GenerationEditor() {
   const runJob = useCallback(async (job: GenerationJob, owner: string) => {
     const id = job.id;
     if (!alive() || selectedJob.current !== id || liveJobs.has(id)) return;
-    if (!(await dependencies.generation.online())) {
+    if (job.request.method !== 'local' && !(await dependencies.generation.online())) {
       if (alive()) setMessage(language === 'vi' ? 'Đã lưu bản nháp. Bạn có thể tạo tiếp khi có mạng.' : 'Draft saved. You can resume when back online.');
       return;
     }
@@ -172,7 +172,9 @@ function GenerationEditor() {
       if (!current || !isCurrent()) return;
       const actual = current.questions.length;
       if (!actual) {
-        const empty = language === 'vi' ? 'AI chưa trả về câu hỏi hợp lệ. Bạn có thể thử lại.' : 'No valid questions were received. You can retry.';
+        const empty = job.request.method === 'local'
+          ? (language === 'vi' ? 'Không đủ thuật ngữ khác nhau. Hãy thêm tài liệu.' : 'Too few distinct terms. Add more source material.')
+          : language === 'vi' ? 'AI chưa trả về câu hỏi hợp lệ. Bạn có thể thử lại.' : 'No valid questions were received. You can retry.';
         await dependencies.generation.jobs.fail(owner, id, empty, requestId);
         if (isCurrent()) setMessage(empty);
       } else {
@@ -244,7 +246,7 @@ function GenerationEditor() {
   const resumeQueued = useCallback(async () => {
     if (!account || !selectedJobId || locked.current) return;
     const job = (await dependencies.generation.jobs.list(account)).find(item => item.id === selectedJobId);
-    if (job?.status === 'queued' && selectedJob.current === job.id && await dependencies.generation.online()) {
+    if (job?.status === 'queued' && !job.attempt && selectedJob.current === job.id && await dependencies.generation.online()) {
       await withEditorLock(() => runJob(job, account));
     }
   }, [account, runJob, selectedJobId, withEditorLock]);
@@ -268,7 +270,7 @@ function GenerationEditor() {
   }, [account, alive, busy, count, language, questions, selectedJobId, sourceDocumentId, sourceTitle, subject, tagText, title]);
 
   const startJob = (request: GenerationRequest, initialQuestions: Question[] = [], replaceQuestionId?: string) => withEditorLock(async () => {
-    if (manualMode || !account || !dependencies.generation.configured || !request.sourceText.trim()) return;
+    if (manualMode || !account || (request.method !== 'local' && !dependencies.generation.configured) || !request.sourceText.trim()) return;
     setMessage('');
     const metadata = { title: title.trim(), subject: subject.trim(), tags: tagValues(tagText), sourceDocumentId, sourceDocumentTitle: sourceTitle };
     const job = await dependencies.generation.jobs.enqueue(account, request, metadata, initialQuestions, replaceQuestionId, draftSetId.current);
@@ -370,7 +372,7 @@ function GenerationEditor() {
   const activeJob = queueJobs.find(job => job.id === selectedJobId);
   const running = busy && Boolean(generation.current || activeJob?.status === 'running');
   const failed = activeJob?.status === 'failed';
-  const receivedCount = running || !activeJob ? validCount : displayQuestions({ ...activeJob, review: undefined }).length;
+  const receivedCount = validCount;
   const received = `${receivedCount}/${count}`;
   const status = running
     ? (vi ? `Đang nhận câu hỏi · ${received}` : `Receiving questions · ${received}`)
@@ -410,9 +412,16 @@ function GenerationEditor() {
         <Text style={[typography.title, { color: palette.ink, marginTop: spacing.md }]}>{language === 'vi' ? 'Độ khó' : 'Difficulty'}</Text>
         <View style={styles.choiceRow}>{(['Easy', 'Balanced', 'Challenge'] as const).map((value) => <Button key={value} variant={difficulty === value ? 'primary' : 'secondary'} onPress={() => setDifficulty(value)} disabled={busy}>{language === 'vi' ? (value === 'Easy' ? 'Dễ' : value === 'Balanced' ? 'Trung bình' : 'Thử thách') : value}</Button>)}</View>
         <View style={{ marginTop: spacing.sm }}>
-          <Button icon="sparkles" variant="primary" disabled={!canGenerate} onPress={() => void generate()} fullWidth>
-            {busy ? (language === 'vi' ? 'AI đang tạo câu hỏi…' : 'Generating…') : (language === 'vi' ? 'Tạo Quiz bằng AI ngay' : 'Generate AI Quiz Now')}
+          <Button icon="sparkles" variant="primary" disabled={!canGenerate || (questions.length > 0 && !partial)} onPress={() => questions.length ? fillMissing() : void generate()} fullWidth>
+            {busy ? (vi ? 'Đang xử lý…' : 'Working…') : partial ? (vi ? 'Tạo bù bằng AI' : 'Fill with AI') : (language === 'vi' ? 'Tạo Quiz bằng AI ngay' : 'Generate AI Quiz Now')}
           </Button>
+          {account && sourceText.trim() && questions.length === validCount && validCount < count ? (
+            <Button testID="generate-local" variant="ghost" disabled={busy} multiline onPress={() => void startJob({
+              ...makeRequest(count - validCount), method: 'local', excludeQuestions: questions.map(q => q.content),
+            }, questions)}>
+              {vi ? 'Tạo bài điền từ cơ bản trên thiết bị (không dùng AI)' : 'Create basic cloze exercises on device (no AI)'}
+            </Button>
+          ) : null}
         </View>
       </>}
     </Card>
@@ -496,7 +505,7 @@ function GenerationEditor() {
         onPress={() =>
           setQuestions((current) => [
             ...current,
-            { id: createLocalId(), content: '', options: ['', '', '', ''], correctIndex: 0, explanation: '', position: current.length },
+            { id: createLocalId(), origin: 'manual', content: '', options: ['', '', '', ''], correctIndex: 0, explanation: '', position: current.length },
           ])
         }
       >
@@ -618,6 +627,9 @@ function GenerationEditor() {
         </View>
       </View>
       <Text style={[typography.title, { color: palette.ink }]}>{vi ? 'Nội dung câu hỏi' : 'Question text'}</Text>
+      {question.origin && <Text style={[typography.caption, { color: palette.inkMuted }]}>
+        {question.origin === 'ai' ? 'AI' : question.origin === 'local' ? (vi ? 'Trên thiết bị' : 'On device') : (vi ? 'Thủ công' : 'Manual')}
+      </Text>}
       <TextInput testID={`question-${index}-content`} editable={!busy} accessibilityLabel={`${t.home.questionLabel} ${index + 1}`} placeholder={t.home.questionLabel} value={question.content} onChangeText={(content) => updateQuestion(question.id, (current) => ({ ...current, content }))} multiline textAlignVertical="top" style={[styles.questionInput, { color: palette.ink, borderColor: palette.paperMuted }]} />
       <View style={styles.typeWrap}>
         {(

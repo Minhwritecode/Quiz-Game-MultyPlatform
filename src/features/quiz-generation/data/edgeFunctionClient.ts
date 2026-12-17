@@ -4,6 +4,7 @@ import type { GenerationRequest, Question } from '@/core/domain/models';
 import { AppError } from '@/core/domain/failure';
 import { traceOperation } from '@/core/observability/monitoring';
 import { StreamingQuestionParser } from '../domain/streamingQuestionParser';
+import { synthesizeQuestionsFromSource } from './localQuizSynthesizer';
 import { duplicatePrompt } from '../domain/quality';
 
 export type GenerationProgress = { count: number; complete: boolean };
@@ -20,6 +21,15 @@ export async function requestGeneratedQuestions(
   request: GenerationRequest,
   options: GenerateOptions,
 ): Promise<GenerationProgress> {
+  if (request.method === 'local') {
+    let count = 0;
+    for (const q of synthesizeQuestionsFromSource(request, options.signal)) {
+      if (options.signal.aborted) break;
+      await options.onQuestion(q);
+      count++;
+    }
+    return { count, complete: !options.signal.aborted && count === request.questionCount };
+  }
   const vi = request.languageCode === 'vi';
   const failure = (status: number) => {
     const messages: Record<number, [string, string]> = {

@@ -104,6 +104,7 @@ export type SourceDocument = {
 export type QuestionDifficulty = 'easy' | 'medium' | 'hard';
 
 export type GenerationRequest = {
+  method?: 'ai' | 'local';
   sourceText: string;
   questionCount: number;
   difficulty: QuestionDifficulty;
