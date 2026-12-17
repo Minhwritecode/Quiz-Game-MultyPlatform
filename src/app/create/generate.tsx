@@ -288,7 +288,7 @@ function GenerationEditor() {
     languageCode: language,
   });
 
-  const generate = () => startJob(makeRequest(count));
+  const generate = () => questions.length ? fillMissing() : startJob(makeRequest(count));
   const fillMissing = () => {
     const accepted = questions.filter(isValidQuestion);
     if (accepted.length !== questions.length || accepted.length >= count) return;
@@ -412,7 +412,7 @@ function GenerationEditor() {
         <Text style={[typography.title, { color: palette.ink, marginTop: spacing.md }]}>{language === 'vi' ? 'Độ khó' : 'Difficulty'}</Text>
         <View style={styles.choiceRow}>{(['Easy', 'Balanced', 'Challenge'] as const).map((value) => <Button key={value} variant={difficulty === value ? 'primary' : 'secondary'} onPress={() => setDifficulty(value)} disabled={busy}>{language === 'vi' ? (value === 'Easy' ? 'Dễ' : value === 'Balanced' ? 'Trung bình' : 'Thử thách') : value}</Button>)}</View>
         <View style={{ marginTop: spacing.sm }}>
-          <Button icon="sparkles" variant="primary" disabled={!canGenerate || (questions.length > 0 && !partial)} onPress={() => questions.length ? fillMissing() : void generate()} fullWidth>
+          <Button testID="generate-ai" icon="sparkles" variant="primary" disabled={!canGenerate || (questions.length > 0 && !partial)} onPress={() => void generate()} fullWidth>
             {busy ? (vi ? 'Đang xử lý…' : 'Working…') : partial ? (vi ? 'Tạo bù bằng AI' : 'Fill with AI') : (language === 'vi' ? 'Tạo Quiz bằng AI ngay' : 'Generate AI Quiz Now')}
           </Button>
           {account && sourceText.trim() && questions.length === validCount && validCount < count ? (
@@ -473,7 +473,7 @@ function GenerationEditor() {
           </Button>
         )}
         {activeJob && !busy && (failed || activeJob.status === 'queued') && (
-          <Button variant="secondary" onPress={() => void openJob(activeJob.id, true)} multiline>
+          <Button testID="retry-generation" variant="secondary" onPress={() => void openJob(activeJob.id, true)} multiline>
             {vi ? 'Thử tạo tiếp' : 'Retry generation'}
           </Button>
         )}
@@ -822,7 +822,7 @@ function GenerationEditor() {
     {questions.length > 0 && !manualMode && settings}
     {questions.length > 0 && generationQueue}
     <View style={styles.actions}>
-      {!manualMode && <Button testID="generate-from-source" variant="secondary" onPress={() => void generate()} disabled={!canGenerate}>{busy ? (language === 'vi' ? 'Đang tạo…' : 'Generating…') : (language === 'vi' ? 'Tạo từ tài liệu đã xem' : 'Generate from reviewed source')}</Button>}
+      {!manualMode && !questions.length && <Button testID="generate-from-source" variant="secondary" onPress={() => void generate()} disabled={!canGenerate}>{busy ? (language === 'vi' ? 'Đang tạo…' : 'Generating…') : (language === 'vi' ? 'Tạo từ tài liệu đã xem' : 'Generate from reviewed source')}</Button>}
       {manualMode || questions.length === 0 ? (
         <Button testID="save-question-set" icon="checkmark" onPress={() => void save()} disabled={busy || questions.length === 0} multiline>{saveLabel}</Button>
       ) : (
