@@ -5,6 +5,7 @@ import { Alert, Modal, Platform, Pressable, Share, StyleSheet, Text, TextInput, 
 import { BookSpine } from '@/shared/visuals/NotebookArt';
 import { Badge, Button, Card, EmptyState, OnlineStatusDot, Screen, usePalette } from '@/shared/ui';
 import { radii, spacing, typography } from '@/core/theme/tokens';
+import { useAuthStore } from '@/core/state/useAuthStore';
 import { usePapyrusStore } from '@/core/state/usePapyrusStore';
 import { useI18n } from '@/core/i18n';
 import { dependencies } from '@/composition/dependencies';
@@ -22,6 +23,7 @@ const SETS_PAGE_SIZE = 10;
 export default function LibraryScreen() {
   const router = useRouter();
   const palette = usePalette(true);
+  const signedIn = useAuthStore(state => Boolean(state.user));
   const { width } = useWindowDimensions();
   const wideShelf = width >= 960;
   const { language, t } = useI18n();
@@ -148,7 +150,7 @@ export default function LibraryScreen() {
         <View style={styles.primaryActions}>
           <View style={styles.actionFlex}>
             <Button icon="sparkles" onPress={() => router.push('/create/scan')} variant="primary" multiline fullWidth>
-              {t.home.createAiBtn}
+              {language === 'vi' ? 'Từ tài liệu' : 'From a file'}
             </Button>
           </View>
           <View style={styles.actionFlex}>
@@ -159,7 +161,7 @@ export default function LibraryScreen() {
               multiline
               fullWidth
             >
-              {t.home.createManualBtn}
+              {language === 'vi' ? 'Tự soạn' : 'Write quiz'}
             </Button>
           </View>
         </View>
@@ -310,14 +312,14 @@ export default function LibraryScreen() {
                   <View style={styles.footerLeft}>
                     <Badge
                       tone={
-                        set.syncStatus === 'conflict'
+                        !signedIn ? 'reward' : set.syncStatus === 'conflict'
                           ? 'danger'
                           : set.syncStatus === 'pending' || set.syncStatus === 'failed'
                           ? 'reward'
                           : 'success'
                       }
                     >
-                      {set.syncStatus === 'conflict'
+                      {!signedIn ? (language === 'vi' ? 'Trên máy' : 'Local') : set.syncStatus === 'conflict'
                         ? language === 'vi'
                           ? 'Xung đột'
                           : 'Conflict'
