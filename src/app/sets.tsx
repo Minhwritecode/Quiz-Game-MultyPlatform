@@ -272,10 +272,7 @@ export default function LibraryScreen() {
                       pressed ? { opacity: 0.84 } : undefined,
                     ]}
                   >
-                    <View style={[styles.cover, { backgroundColor: palette.indigoTint, borderColor: palette.indigoBorder, borderLeftColor: palette.indigo }]} accessible={false}>
-                      <AppIcon name={set.questions.length ? 'book-outline' : 'document-text-outline'} size={23} color={palette.indigoDeep} />
-                      <View style={[styles.coverSeal, { backgroundColor: palette.gold }]} />
-                    </View>
+                    <BookSpine subject={set.subject || set.title} />
                     <View style={styles.copy}>
                       <Text style={[typography.title, { color: palette.ink }]} numberOfLines={2}>
                         {set.title}
@@ -604,16 +601,6 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   shelf: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: spacing.md, paddingBottom: spacing.md },
-  cover: {
-    width: 48,
-    height: 62,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderLeftWidth: 4,
-    borderRadius: 5,
-  },
-  coverSeal: { width: 12, height: 3, borderRadius: 1, marginTop: spacing.xs },
   setCard: {
     padding: spacing.md,
     gap: spacing.sm,
