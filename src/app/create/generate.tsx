@@ -6,6 +6,7 @@ import { AppIcon } from '@/shared/AppIcon';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { QuizSteps } from '@/shared/QuizSteps';
 import { Button, Card, PageHeader, ProgressBar, Screen, TopBar, usePalette } from '@/shared/ui';
 import { usePapyrusStore } from '@/core/state/usePapyrusStore';
 import { dependencies } from '@/composition/dependencies';
@@ -51,7 +52,7 @@ function GenerationEditor() {
   const [subject, setSubject] = useState(existingSet?.subject ?? '');
   const [tagText, setTagText] = useState((existingSet?.tags ?? []).join(', '));
   const [message, setMessage] = useState('');
-  const palette = usePalette();
+  const palette = usePalette(true);
   const saveToStore = usePapyrusStore((state) => state.saveQuestionSet);
   const account = useAuthStore(state => state.user?.id ?? null);
   const requestedSourceId = params.sourceId ?? existingSet?.sourceDocumentId;
@@ -395,8 +396,8 @@ function GenerationEditor() {
     : (vi ? 'Lưu bộ câu hỏi' : 'Save question set');
   const settings = (
     <Card style={styles.controls}>
-      {!manualMode && <Text style={[typography.title, { color: palette.ink }]}>{vi ? 'Thiết lập bộ câu hỏi' : 'Quiz settings'}</Text>}
-      <TextInput testID="set-title" editable={!busy} accessibilityLabel="Question set title" placeholder={language === 'vi' ? 'Tên bộ câu hỏi (ví dụ: Lịch sử Chương 3)' : 'Question set title'} placeholderTextColor={palette.inkMuted} value={title} onChangeText={setTitle} maxLength={160} style={[styles.questionInput, { color: palette.ink, borderColor: palette.paperMuted }]} />
+      <Text style={[typography.title, { color: palette.ink }]}>{vi ? 'Thông tin bộ đề' : 'Set details'}</Text>
+      <TextInput testID="set-title" editable={!busy} accessibilityLabel={vi ? 'Tên bộ câu hỏi' : 'Question set title'} placeholder={language === 'vi' ? 'Tên bộ câu hỏi' : 'Question set title'} placeholderTextColor={palette.inkMuted} value={title} onChangeText={setTitle} maxLength={160} style={[styles.questionInput, { color: palette.ink, borderColor: palette.paperMuted }]} />
       <TextInput testID="set-subject" editable={!busy} accessibilityLabel={t.home.subjectLabel} placeholder={t.home.subjectPlaceholder} placeholderTextColor={palette.inkMuted} value={subject} onChangeText={setSubject} maxLength={100} style={[styles.questionInput, { color: palette.ink, borderColor: palette.paperMuted }]} />
       <TextInput testID="set-tags" editable={!busy} accessibilityLabel={language === 'vi' ? 'Thẻ của bộ đề, cách nhau bằng dấu phẩy' : 'Question set tags, comma separated'} placeholder={language === 'vi' ? 'Thẻ: đại số, chương 2, ôn thi' : 'Tags: algebra, chapter 2, exam'} placeholderTextColor={palette.inkMuted} value={tagText} onChangeText={setTagText} maxLength={400} style={[styles.questionInput, { color: palette.ink, borderColor: palette.paperMuted }]} />
       {manualMode && message ? <Text accessibilityRole="alert" style={{ color: palette.danger, fontWeight: '600' }}>{message}</Text> : null}
@@ -411,12 +412,12 @@ function GenerationEditor() {
           {language === 'vi' ? 'Tải lại tài liệu' : 'Reload source'}
         </Button>}
         <Text style={[typography.title, { color: palette.ink }]}>{language === 'vi' ? 'Số lượng câu hỏi' : 'Question count'}</Text>
-        <View style={styles.choiceRow}>{[5, 10, 15].map((value) => <Button key={value} variant={count === value ? 'primary' : 'secondary'} onPress={() => setCount(value)} disabled={busy}>{String(value)}</Button>)}</View>
+        <View style={styles.choiceRow}>{[5, 10, 15].map((value) => <Button key={value} selected={count === value} variant={count === value ? 'primary' : 'secondary'} onPress={() => setCount(value)} disabled={busy}>{String(value)}</Button>)}</View>
         <Text style={[typography.title, { color: palette.ink, marginTop: spacing.md }]}>{language === 'vi' ? 'Độ khó' : 'Difficulty'}</Text>
-        <View style={styles.choiceRow}>{(['Easy', 'Balanced', 'Challenge'] as const).map((value) => <Button key={value} variant={difficulty === value ? 'primary' : 'secondary'} onPress={() => setDifficulty(value)} disabled={busy}>{language === 'vi' ? (value === 'Easy' ? 'Dễ' : value === 'Balanced' ? 'Trung bình' : 'Thử thách') : value}</Button>)}</View>
+        <View style={styles.choiceRow}>{(['Easy', 'Balanced', 'Challenge'] as const).map((value) => <Button key={value} selected={difficulty === value} variant={difficulty === value ? 'primary' : 'secondary'} onPress={() => setDifficulty(value)} disabled={busy}>{language === 'vi' ? (value === 'Easy' ? 'Dễ' : value === 'Balanced' ? 'Trung bình' : 'Thử thách') : value}</Button>)}</View>
         <View style={{ marginTop: spacing.sm }}>
           <Button testID="generate-ai" icon="sparkles" variant="primary" disabled={!canGenerate || (questions.length > 0 && !partial)} onPress={() => void generate()} fullWidth>
-            {busy ? (vi ? 'Đang xử lý…' : 'Working…') : partial ? (vi ? 'Tạo bù bằng AI' : 'Fill with AI') : (language === 'vi' ? 'Tạo Quiz bằng AI ngay' : 'Generate AI Quiz Now')}
+            {busy ? (vi ? 'Đang xử lý…' : 'Working…') : partial ? (vi ? 'Tạo bù bằng AI' : 'Fill with AI') : (language === 'vi' ? 'Tạo Quiz bằng AI' : 'Generate with AI')}
           </Button>
           {account && sourceText.trim() && questions.length === validCount && validCount < count ? (
             <Button testID="generate-local" variant="ghost" disabled={busy} multiline onPress={() => void startJob({
@@ -448,28 +449,30 @@ function GenerationEditor() {
       </View>)}
     </Card>;
 
-  return <Screen maxWidth={760} scrollResetKey={reviewScrollKey}>
-    <TopBar title={existingSet ? t.home.editSet : manualMode ? t.home.manualTitle : (language === 'vi' ? 'Tạo & chỉnh sửa bộ đề' : 'Shape your quiz')} />
+  const reviewing = questions.length > 0;
+  return <Screen notebook maxWidth={760} scrollResetKey={reviewScrollKey}>
+    <TopBar title={existingSet ? t.home.editSet : manualMode ? t.home.manualTitle : (vi ? 'Tạo Quiz' : 'Create a quiz')} />
+    {!manualMode && <QuizSteps step={reviewing ? 3 : 2}/>}
     {manualMode ? (
       <PageHeader eyebrow={t.home.manualEyebrow} title={existingSet ? t.home.editSet : t.home.manualTitle} subtitle={t.home.manualSubtitle} />
     ) : (
-      <Card style={[styles.reviewHeader, { borderColor: palette.goldBorder }]}>
+      <View style={styles.reviewHeader}>
         <Text accessibilityRole="header" style={[typography.heading, { color: palette.ink }]}>
-          {activeJob || questions.length ? (vi ? 'Duyệt câu hỏi' : 'Review questions') : (vi ? 'Tạo quiz từ tài liệu' : 'Create a quiz from a document')}
+          {reviewing ? (vi ? 'Duyệt câu hỏi' : 'Review questions') : (vi ? 'Thiết lập Quiz' : 'Quiz settings')}
         </Text>
         <View style={styles.sourceLine}>
           <AppIcon name="document-text-outline" size={17} color={palette.gold} />
           <Text style={[typography.caption, styles.shrink, { color: palette.inkMuted }]}>
-            {vi ? 'Nguồn: ' : 'Source: '}{sourceTitle || (questions.length ? (vi ? 'Khôi phục từ phiên trước' : 'Restored from saved job') : (vi ? 'Chưa có tài liệu nguồn' : 'No source attached'))}
+            {vi ? 'Nguồn: ' : 'Source: '}{(vi && sourceTitle === 'Scanned material' ? 'Tài liệu đã nhập' : sourceTitle) || (questions.length ? (vi ? 'Khôi phục từ phiên trước' : 'Restored from saved job') : (vi ? 'Chưa có tài liệu nguồn' : 'No source attached'))}
           </Text>
         </View>
-        <View style={[styles.receipt, { backgroundColor: palette.paper, borderColor: palette.paperMuted }]}>
+        {(running || activeJob || reviewing || message) && <View style={[styles.receipt, { backgroundColor: palette.paperRaised, borderColor: palette.paperMuted }]}>
           <Text accessibilityLiveRegion="polite" style={[typography.title, { color: failed ? palette.danger : palette.indigoDeep }]}>{status}</Text>
           <ProgressBar progress={Math.min(1, validCount / Math.max(count, 1))} tone="reward" />
           {(message || activeJob?.error) ? (
             <Text accessibilityLiveRegion="polite" accessibilityRole={failed ? 'alert' : undefined} style={[typography.caption, { color: failed ? palette.danger : palette.inkMuted }]}>{message || activeJob?.error}</Text>
           ) : null}
-        </View>
+        </View>}
         {running && activeJob && (
           <Button variant="ghost" onPress={() => void cancelJob(activeJob)} multiline>
             {vi ? 'Hủy tạo câu hỏi' : 'Cancel generation'}
@@ -499,13 +502,13 @@ function GenerationEditor() {
             )}
           </View>
         )}
-      </Card>
+      </View>
     )}
     {(!questions.length || manualMode) && settings}
     {!questions.length && generationQueue}
 
     <Text style={[typography.title, { color: palette.ink, marginTop: spacing.xl, marginBottom: spacing.md }]}>{manualMode ? t.home.correctAnswerHint : (vi ? 'Các câu hỏi' : 'Questions')}</Text>
-    {questions.length === 0 && <Card><Text style={[typography.body, { color: palette.inkMuted }]}>{vi ? 'Chưa có câu hỏi. Hãy tạo từ tài liệu hoặc thêm câu thủ công.' : 'No questions yet. Generate from your source or add a question manually.'}</Text></Card>}
+    {manualMode && questions.length === 0 && <Card><Text style={[typography.body, { color: palette.inkMuted }]}>{vi ? 'Chưa có câu hỏi. Hãy tạo từ tài liệu hoặc thêm câu thủ công.' : 'No questions yet. Generate from your source or add a question manually.'}</Text></Card>}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: spacing.sm }}>
       <Button
         variant="secondary"
@@ -635,7 +638,7 @@ function GenerationEditor() {
         </View>
       </View>
       <Text style={[typography.title, { color: palette.ink }]}>{vi ? 'Nội dung câu hỏi' : 'Question text'}</Text>
-      {question.origin && <Text style={[typography.caption, { color: palette.inkMuted }]}>
+      {question.origin && ['ai','local','manual'].includes(question.origin) && <Text style={[typography.caption, { color: palette.inkMuted }]}>
         {question.origin === 'ai' ? 'AI' : question.origin === 'local' ? (vi ? 'Trên thiết bị' : 'On device') : (vi ? 'Thủ công' : 'Manual')}
       </Text>}
       {question.origin === 'ai' && sourceText && hasUnverifiedQuote(question.explanation, sourceText) ? (
@@ -846,21 +849,21 @@ function GenerationEditor() {
 }
 
 const styles = StyleSheet.create({
-  reviewHeader: { padding: spacing.lg, gap: spacing.md, borderRadius: 12, marginBottom: spacing.lg },
+  reviewHeader: { gap: spacing.sm, marginBottom: spacing.lg },
   sourceLine: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
   shrink: { flexShrink: 1 },
   receipt: { borderWidth: 1, borderRadius: 8, padding: spacing.md, gap: spacing.sm },
   reviewActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   reviewAction: { flexGrow: 1, flexBasis: 175, minWidth: 0 },
   controls: { padding: spacing.lg, gap: spacing.sm },
-  choiceRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.md },
+  choiceRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   question: { marginBottom: spacing.md, gap: spacing.sm, borderRadius: 12 },
   queueCard: { marginTop: spacing.xl, gap: spacing.md },
   jobRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   questionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: spacing.xs },
   questionActions: { flexDirection: 'row' },
   typeWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingVertical: 2 },
-  typeChip: { paddingHorizontal: 10, paddingVertical: 7, borderRadius: 999, borderWidth: 1 },
+  typeChip: { minHeight:44, justifyContent:'center', paddingHorizontal: 10, paddingVertical: 7, borderRadius: 10, borderWidth: 1 },
   questionInput: { minHeight: 62, borderWidth: 1, borderRadius: 12, padding: spacing.md, fontSize: 16, lineHeight: 22 },
   optionRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   answerMark: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
