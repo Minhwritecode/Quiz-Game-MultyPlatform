@@ -30,16 +30,11 @@ const key = (owner: string) => 'papyrus.generation-jobs.v1:' + owner;
 
 export const generationJobStore: GenerationJobStore = {
   async load(owner) {
-    try {
-      const raw = await AsyncStorage.getItem(key(owner));
-      if (!raw) return [];
-      const parsed: unknown = JSON.parse(raw);
-      if (!Array.isArray(parsed)) return [];
-      return parsed.slice(0, 8).flatMap(item => {
-        const result = job.safeParse(item);
-        return result.success && result.data.ownerId === owner ? [result.data] : [];
-      });
-    } catch { return []; }
+    // A failed read must never be mistaken for an empty journal on the next write.
+    const raw = await AsyncStorage.getItem(key(owner));
+    if (!raw) return [];
+    const parsed = z.array(job).parse(JSON.parse(raw));
+    return parsed.filter(item => item.ownerId === owner);
   },
   async save(owner, jobs) {
     await AsyncStorage.setItem(key(owner), JSON.stringify(jobs.filter(item => item.ownerId === owner).slice(0, 8)));
