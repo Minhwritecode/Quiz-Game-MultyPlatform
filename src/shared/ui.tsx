@@ -6,7 +6,7 @@ import { useStreakStore } from '@/features/streak/state/useStreakStore';
 import { useAssistantUiStore } from '@/core/state/useAssistantUiStore';
 import { AppIcon, type IconName } from '@/shared/AppIcon';
 import { useRouter, usePathname } from 'expo-router';
-import { memo, useEffect, useMemo, useRef, useState, type ComponentRef, type PropsWithChildren, type ReactNode } from 'react';
+import { createContext, useContext, memo, useEffect, useMemo, useRef, useState, type ComponentRef, type PropsWithChildren, type ReactNode } from 'react';
 import {
   Animated,
   Easing,
@@ -24,7 +24,7 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import { colors, palettes, radii, shadows, spacing, typography } from '@/core/theme/tokens';
+import { colors, notebookPalettes, palettes, radii, shadows, spacing, typography } from '@/core/theme/tokens';
 import { useI18n } from '@/core/i18n';
 import { NotificationBell } from '@/features/notifications/presentation/NotificationBell';
 import { PapyrusBackdrop } from '@/shared/PapyrusBackdrop';
@@ -37,8 +37,10 @@ export function useIsDarkTheme() {
   return (theme === 'system' ? system : theme) === 'dark';
 }
 
-export function usePalette() {
-  return palettes[useIsDarkTheme() ? 'dark' : 'light'];
+const Notebook = createContext(false);
+export function usePalette(notebook = false) {
+  const inherited = useContext(Notebook);
+  return (notebook || inherited ? notebookPalettes : palettes)[useIsDarkTheme() ? 'dark' : 'light'];
 }
 
 /**
@@ -192,6 +194,7 @@ function navigateWithViewTransition(runNav: () => void, reduceMotion: boolean) {
 
 export function Screen({
   children,
+  notebook = false,
   scroll = true,
   bottomNav = false,
   transparent = false,
@@ -200,6 +203,7 @@ export function Screen({
   contentStyle,
   onPullRefresh,
 }: PropsWithChildren<{
+  notebook?: boolean;
   scroll?: boolean;
   bottomNav?: boolean;
   transparent?: boolean;
@@ -208,7 +212,7 @@ export function Screen({
   contentStyle?: object;
   onPullRefresh?: () => Promise<void> | void;
 }>) {
-  const palette = usePalette();
+  const palette = usePalette(notebook);
   const isDark = useIsDarkTheme();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -350,11 +354,12 @@ export function Screen({
       : undefined;
 
   return (
+    <Notebook.Provider value={notebook}>
     <SafeAreaView
       style={[styles.safe, { backgroundColor: transparent ? 'transparent' : palette.paper }]}
       edges={['top', 'left', 'right']}
     >
-      {!transparent && <PapyrusBackdrop isDark={isDark} />}
+      {!transparent && <PapyrusBackdrop isDark={isDark} notebook={notebook} />}
       {bottomNav && desktopWeb && <DesktopNav />}
 
       {/* Minimalist silent orbital pull indicator (driven by Animated.Value — zero scroll layout shift!) */}
@@ -465,6 +470,7 @@ export function Screen({
       )}
       {bottomNav && !desktopWeb && <BottomNav />}
     </SafeAreaView>
+    </Notebook.Provider>
   );
 }
 

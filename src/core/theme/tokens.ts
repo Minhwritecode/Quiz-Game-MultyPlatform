@@ -112,3 +112,24 @@ export const palettes: Record<ThemeMode, Palette> = {
     fireBorder: '#7A3B14',
   },
 };
+
+// Opt in per screen. Study and grading retain the original palette.
+export const notebookPalettes: Record<ThemeMode, Palette> = {
+  light: {
+    ...palettes.light,
+    paper: '#FAF7F0', paperRaised: '#FFFEFA', paperSoft: '#F2EEE5', paperMuted: '#E5DFD2',
+    indigo: '#2146A0', indigoDeep: '#142D68', indigoTint: '#E8EEFC',
+    ink: '#20232D', inkMuted: '#626572', mint: '#237A57', danger: '#B43738',
+  },
+  dark: {
+    ...palettes.dark,
+    paper: '#151A24', paperRaised: '#1D2431', paperSoft: '#252E3E',
+    ink: '#F2F0EA', indigo: '#9BB7FF', gold: '#EDBF6C',
+  },
+};
+
+export const notebookType = {
+  title: { ...typography.display, fontSize: 28, lineHeight: 35, letterSpacing: -0.8 },
+  section: { ...typography.heading, fontSize: 19, lineHeight: 26 },
+  note: { ...typography.caption, fontSize: 14, lineHeight: 21 },
+};
