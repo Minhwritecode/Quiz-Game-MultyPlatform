@@ -207,8 +207,7 @@ function mapChatMessage(m: ChatRow, profileMap?: Map<string, SocialUserProfile>)
         : {},
     isEdited: Boolean(m.is_edited),
     isRecalled: Boolean(m.is_recalled),
-    deliveryStatus:
-      (m.delivery_status as DirectOrGroupMessage['deliveryStatus']) || 'delivered',
+    deliveryStatus: 'sent',
     readByIds: [senderId],
     createdAt: String(m.created_at || new Date().toISOString()),
     updatedAt: m.updated_at ? String(m.updated_at) : undefined,
@@ -225,7 +224,7 @@ function mapConversation(
   const peerId =
     c.kind === 'direct' ? memberIds.find((id) => id !== uid) : undefined;
   const peerProf = peerId ? profileMap?.get(peerId) : undefined;
-  if (!myMember) return null;
+  if (!myMember || (c.kind === 'direct' && (!peerId || memberIds.length !== 2))) return null;
   return {
     id: cid,
     kind: (c.kind as MessagingConversation['kind']) || 'direct',
@@ -948,11 +947,12 @@ export async function persistChatMessageToSupabase(
   if (!supabase || !isValidUuid(msg.conversationId)) return false;
   try {
     const uid = await getAuthenticatedUserId();
-    if (!uid || uid !== msg.senderId || !conv?.memberIds.includes(uid)) return false;
+    if (!uid || uid !== msg.senderId || !isValidUuid(msg.id) || conv?.id !== msg.conversationId || !conv.memberIds.includes(uid)) return false;
     if (conv.adminIds[0] === uid && !await persistConversationToSupabase(conv)) return false;
     const cleanAttachments = await storeChatMedia(conv.id, uid, msg.id, msg.mediaAttachments);
+    if (await getAuthenticatedUserId() !== uid) return false;
     const fullRow: Record<string, unknown> = {
-      id: isValidUuid(msg.id) ? msg.id : undefined,
+      id: msg.id,
       conversation_id: msg.conversationId,
       sender_id: uid,
       content: msg.text,
@@ -967,7 +967,7 @@ export async function persistChatMessageToSupabase(
       attachments: cleanAttachments,
       is_edited: msg.isEdited,
       is_recalled: msg.isRecalled,
-      delivery_status: 'delivered',
+      delivery_status: 'sent',
     };
     if (msg.isEdited || msg.isRecalled) {
       const { error } = await supabase.from('chat_messages').update({

@@ -51,7 +51,7 @@ import type {
   UserRelationType,
   YourAlgoConfig,
 } from '../domain/models';
-import { areUsersFriends } from '../domain/rankingAndPermissions';
+import { areUsersBlocked, areUsersFriends } from '../domain/rankingAndPermissions';
 
 const LEGACY_FAKE_USER_IDS = new Set([
   'scholar-khanh',
@@ -2323,8 +2323,11 @@ export const useSocialStore = create<SocialStoreState>()(
         receiveChatDelivery: (uid, { conversation, message, inserted }) => {
           const state = get();
           if (uid === 'guest' || state.activeScopeUserId !== uid ||
-              message.conversationId !== conversation.id || !conversation.memberIds.includes(uid)) return false;
+              message.conversationId !== conversation.id || !conversation.memberIds.includes(uid) ||
+              !conversation.memberIds.includes(message.senderId) || areUsersBlocked(uid, message.senderId, state) ||
+              (conversation.kind === 'direct' && new Set(conversation.memberIds).size !== 2)) return false;
           const prior = state.chatMessages.find(m => m.id === message.id);
+          if (prior && (prior.conversationId !== conversation.id || prior.senderId !== message.senderId)) return false;
           const previous = state.conversations.find(c => c.id === conversation.id);
           const preferences = previous ?? conversation;
           const notify = inserted && message.senderId !== uid && !preferences.isMuted &&
@@ -2334,7 +2337,7 @@ export const useSocialStore = create<SocialStoreState>()(
             if (alertedMessageIds.size > 500) alertedMessageIds.delete(alertedMessageIds.values().next().value!);
           }
           // Hydration can load a message before its INSERT arrives. Only live inserts consume an alert.
-          if (prior && Date.parse(prior.updatedAt ?? prior.createdAt) >= Date.parse(message.updatedAt ?? message.createdAt)) return notify;
+          if (prior && prior.deliveryStatus !== 'sending' && prior.deliveryStatus !== 'failed' && Date.parse(prior.updatedAt ?? prior.createdAt) >= Date.parse(message.updatedAt ?? message.createdAt)) return notify;
           const latest = previous && Date.parse(previous.lastMessageAt) > Date.parse(message.createdAt)
             ? previous : conversation;
           const next = {
@@ -2344,10 +2347,14 @@ export const useSocialStore = create<SocialStoreState>()(
             isPinned: previous?.isPinned ?? conversation.isPinned,
             isMuted: previous?.isMuted ?? conversation.isMuted,
             requestState: previous?.requestState ?? conversation.requestState,
-            unreadByUserIds: previous?.unreadByUserIds ?? {},
+            unreadByUserIds: {
+              ...previous?.unreadByUserIds,
+              [uid]: Math.max(0, previous?.unreadByUserIds[uid] ?? 0) +
+                (!prior && message.senderId !== uid && !message.readByIds.includes(uid) ? 1 : 0),
+            },
           };
           const messages = state.chatMessages.filter(m => m.id !== message.id);
-          messages.push({ ...message, readByIds: prior?.readByIds ?? message.readByIds });
+          messages.push({ ...message, deliveryStatus:'sent', readByIds:[...new Set([...(prior?.readByIds ?? []), ...message.readByIds])] });
           set({
             conversations: [next, ...state.conversations.filter(c => c.id !== next.id)],
             chatMessages: messages.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)).slice(-500),
@@ -2356,7 +2363,7 @@ export const useSocialStore = create<SocialStoreState>()(
         },
 
         openOrCreateDirectConversation: (me, peer) => {
-          if (!me.id || me.id === 'guest' || me.id !== get().activeScopeUserId || !peer.id || peer.id === 'guest') return null;
+          if (!me.id || me.id === 'guest' || me.id !== get().activeScopeUserId || !peer.id || me.id === peer.id || areUsersBlocked(me.id, peer.id, get()) || peer.id === 'guest') return null;
           const state = get();
           const existing = state.conversations.find(
             (c) =>
@@ -2458,8 +2465,10 @@ export const useSocialStore = create<SocialStoreState>()(
 
         sendChatMessage: (input) => {
           const state = get();
+          if (!input.text.trim() && !input.mediaAttachments?.length && !input.poll && !input.quizCard && !input.sharedPost) return null;
           if (input.senderId !== state.activeScopeUserId || input.senderId === 'guest' ||
-              !state.conversations.some(c => c.id === input.conversationId && c.memberIds.includes(input.senderId))) return null;
+              !state.conversations.some(c => c.id === input.conversationId && c.memberIds.includes(input.senderId) &&
+                (c.kind !== 'direct' || (new Set(c.memberIds).size === 2 && !c.memberIds.some(id => areUsersBlocked(id, input.senderId, state)))))) return null;
           const nowIso = new Date().toISOString();
           const msg: DirectOrGroupMessage = {
             id: generateClientUuid(),
@@ -2477,7 +2486,7 @@ export const useSocialStore = create<SocialStoreState>()(
             reactions: {},
             isEdited: false,
             isRecalled: false,
-            deliveryStatus: 'sent',
+            deliveryStatus: 'sending',
             readByIds: [input.senderId],
             createdAt: nowIso,
           };
@@ -2507,11 +2516,11 @@ export const useSocialStore = create<SocialStoreState>()(
             };
           });
 
-          void persistChatMessageToSupabase(activeConv, msg).then(delivered => {
+          void persistChatMessageToSupabase(activeConv, msg).catch(() => false).then(delivered => {
             if (get().activeScopeUserId !== input.senderId) return;
             set(s => ({
-              chatMessages: s.chatMessages.map(m => m.id === msg.id && m.deliveryStatus === 'sent'
-                ? { ...m, deliveryStatus: delivered ? 'delivered' : 'failed' } : m),
+              chatMessages: s.chatMessages.map(m => m.id === msg.id && m.deliveryStatus === 'sending'
+                ? { ...m, deliveryStatus: delivered ? 'sent' : 'failed' } : m),
             }));
           });
 
@@ -2524,17 +2533,18 @@ export const useSocialStore = create<SocialStoreState>()(
           const message = state.chatMessages.find((item) => item.id === messageId);
           const conversation = state.conversations.find((item) => item.id === message?.conversationId);
           if (!message || message.senderId !== senderId || message.deliveryStatus !== 'failed' ||
-              !conversation?.memberIds.includes(senderId)) return;
+              !conversation?.memberIds.includes(senderId) || (conversation.kind === 'direct' &&
+              conversation.memberIds.some(id => areUsersBlocked(id,senderId,state)))) return;
           set((current) => ({
             chatMessages: current.chatMessages.map((item) => item.id === messageId
-              ? { ...item, deliveryStatus: 'sent' } : item),
+              ? { ...item, deliveryStatus: 'sending' } : item),
           }));
-          void persistChatMessageToSupabase(conversation, { ...message, deliveryStatus: 'sent' })
+          void persistChatMessageToSupabase(conversation, { ...message, deliveryStatus: 'sending' }).catch(() => false)
             .then((delivered) => {
               if (get().activeScopeUserId !== senderId) return;
               set((current) => ({
-                chatMessages: current.chatMessages.map((item) => item.id === messageId
-                  ? { ...item, deliveryStatus: delivered ? 'delivered' : 'failed' } : item),
+                chatMessages: current.chatMessages.map((item) => item.id === messageId && item.deliveryStatus === 'sending'
+                  ? { ...item, deliveryStatus: delivered ? 'sent' : 'failed' } : item),
               }));
             });
         },

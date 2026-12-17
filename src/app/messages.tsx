@@ -1,5 +1,7 @@
+import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AppState,
   FlatList,
   Image,
   Linking,
@@ -163,7 +165,7 @@ export default function DedicatedMessagesScreen() {
   const [editingText, setEditingText] = useState('');
   const [forwardingMessage, setForwardingMessage] = useState<DirectOrGroupMessage | null>(null);
   const [activeMessageMenu, setActiveMessageMenu] = useState<DirectOrGroupMessage | null>(null);
-  const [recordingVoice, setRecordingVoice] = useState(false);
+  const recordingVoice = false;
 
   // Modals
   const [stickerOpen, setStickerOpen] = useState(false);
@@ -222,12 +224,6 @@ export default function DedicatedMessagesScreen() {
     viewerName,
   ]);
 
-  // Mark active conversation as read
-  useEffect(() => {
-    if (!selectedConvId || !viewerId) return;
-    markConversationRead(selectedConvId, viewerId);
-  }, [markConversationRead, selectedConvId, viewerId]);
-
   const requestCount = useMemo(
     () => conversations.filter((c) => c.requestState === 'pending').length,
     [conversations]
@@ -259,10 +255,7 @@ export default function DedicatedMessagesScreen() {
 
   const activeConversation = useMemo(
     () =>
-      conversations.find((c) => c.id === selectedConvId) ??
-      filteredConversations[0] ??
-      conversations[0] ??
-      null,
+      selectedConvId ? conversations.find((c) => c.id === selectedConvId) ?? null : filteredConversations[0] ?? null,
     [conversations, filteredConversations, selectedConvId]
   );
 
@@ -301,36 +294,7 @@ export default function DedicatedMessagesScreen() {
     }
   };
 
-  const handleToggleVoiceNote = () => {
-    if (isGuest) {
-      showToast('Vui lòng đăng nhập để gửi tin nhắn.');
-      return;
-    }
-    if (!recordingVoice) {
-      setRecordingVoice(true);
-      return;
-    }
-    setRecordingVoice(false);
-    if (!activeConversation) return;
-    sendChatMessage({
-      conversationId: activeConversation.id,
-      senderId: viewerId,
-      senderName: viewerName,
-      senderAvatar: viewerAvatar,
-      text: 'Tin nhắn thoại (0:08)',
-      mediaAttachments: [
-        {
-          id: `voice-${Date.now()}`,
-          kind: 'audio',
-          uri: 'voice-note://08s',
-          durationSec: 8,
-          fileName: 'tin-nhan-thoai.m4a',
-        },
-      ],
-      replyTo: replyTarget,
-    });
-    setReplyTarget(null);
-  };
+  const handleToggleVoiceNote = () => showToast('Ghi âm chưa khả dụng. Hãy gửi tin nhắn văn bản.');
 
   const handleSend = () => {
     if (isGuest) {
@@ -340,7 +304,7 @@ export default function DedicatedMessagesScreen() {
     if (!activeConversation) return;
     if (!draftText.trim() && pendingAttachments.length === 0) return;
 
-    sendChatMessage({
+    const pending = sendChatMessage({
       conversationId: activeConversation.id,
       senderId: viewerId,
       senderName: viewerName,
@@ -349,6 +313,7 @@ export default function DedicatedMessagesScreen() {
       mediaAttachments: pendingAttachments,
       replyTo: replyTarget,
     });
+    if (!pending) { showToast('Không thể gửi tin nhắn trong cuộc trò chuyện này.'); return; }
     setDraftText('');
     setPendingAttachments([]);
     setReplyTarget(null);
@@ -402,6 +367,15 @@ export default function DedicatedMessagesScreen() {
 
   const showConversationList = isSplitDesktop || !mobileRoomOpen;
   const showActiveChatPane = isSplitDesktop || mobileRoomOpen;
+  const unread = activeConversation?.unreadByUserIds[viewerId] ?? 0;
+  const activeId = activeConversation?.id;
+  useFocusEffect(useCallback(() => {
+    if (!showActiveChatPane || !activeId || !unread) return;
+    const read = () => { if (AppState.currentState === 'active') markConversationRead(activeId,viewerId); };
+    read();
+    const app = AppState.addEventListener('change', read);
+    return () => app.remove();
+  }, [activeId, unread, markConversationRead, showActiveChatPane, viewerId]));
 
   const renderMessage = useCallback(({ item: msg }: { item: DirectOrGroupMessage }) => {
     const isMine = msg.senderId === viewerId;
@@ -670,7 +644,7 @@ export default function DedicatedMessagesScreen() {
                   {isMine && msg.deliveryStatus !== 'failed'
                     ? msg.readByIds.length > 1 || msg.deliveryStatus === 'read'
                       ? ' · ✓✓ Đã xem'
-                      : msg.deliveryStatus === 'sent' ? ' · Đang gửi' : ' · ✓ Đã gửi'
+                      : msg.deliveryStatus === 'sending' ? ' · Đang gửi' : ' · ✓ Đã gửi'
                     : ''}
                 </Text>
                 {isMine && msg.deliveryStatus === 'failed' ? (
