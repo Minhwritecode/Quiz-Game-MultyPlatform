@@ -427,7 +427,11 @@ export default function CommunityScreen() {
     const t = setTimeout(() => {
       void executeLiveSearch(clean);
     }, clean.length < 2 ? 0 : 180);
-    return () => clearTimeout(t);
+    return () => {
+      clearTimeout(t);
+      searchAbortRef.current?.abort();
+      searchSeqRef.current++;
+    };
   }, [docSearchQuery, executeLiveSearch]);
 
   const handleResetSearchEngine = () => {
@@ -779,7 +783,7 @@ export default function CommunityScreen() {
         }}
         onReportTarget={(targetType, targetId, preview, ownerId) => {
           if (!requireSignedIn('báo cáo nội dung')) return;
-          submitModerationReport({
+          const report = submitModerationReport({
             reporterId: viewerId,
             reporterName: viewerName,
             targetType,
@@ -789,7 +793,9 @@ export default function CommunityScreen() {
             reason: 'Báo cáo nội dung từ Cộng đồng',
             details: 'Người dùng yêu cầu đội ngũ kiểm duyệt xem xét.',
           });
-          notifyToast('Đã gửi báo cáo tới bộ phận kiểm duyệt.');
+          if (!report) notifyToast('Báo cáo không hợp lệ hoặc đang chờ xử lý.');
+          else void useSocialStore.getState().reportSaved(report.id).then(ok=>
+            notifyToast(ok ? 'Đã gửi báo cáo tới bộ phận kiểm duyệt.' : 'Chưa gửi được báo cáo. Hãy thử lại.'));
         }}
       />
     );

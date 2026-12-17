@@ -677,6 +677,7 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
       threadParts: ['Lời giải chi tiết đề thi thử'],
     })!;
 
+    useSocialStore.setState({activeScopeUserId:'user-minhquan'});
     const modCase = store.submitModerationReport({
       reporterId: 'user-minhquan',
       reporterName: 'Minh Quân',
@@ -800,4 +801,9 @@ it('requires the pending receiver and prevents duplicate, cross and blocked requ
   expect(useSocialStore.getState().friendRequests).toHaveLength(0);
   s.toggleUserRelation('peer','requester','block');
   expect(useSocialStore.getState().friendRequests).toHaveLength(0);
+});
+
+it('normalizes Vietnamese, whitespace and short non-Latin search terms',()=>{
+  expect(matchesVietnameseSearch('Đa    nền tảng','  DA NEN  ')).toBe(true);
+  expect(matchesVietnameseSearch('日本語 入門','日本')).toBe(true);
 });

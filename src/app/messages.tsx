@@ -1422,7 +1422,7 @@ export default function DedicatedMessagesScreen() {
               ) : (
                 <Pressable
                   onPress={() => {
-                    submitModerationReport({
+                    const report = submitModerationReport({
                       reporterId: viewerId,
                       reporterName: viewerName,
                       targetType: 'message',
@@ -1432,7 +1432,9 @@ export default function DedicatedMessagesScreen() {
                       reason: 'Tin nhắn vi phạm tiêu chuẩn cộng đồng',
                       details: `Báo cáo từ hội thoại ${activeConversation?.title || ''}`,
                     });
-                    showToast('Đã gửi báo cáo tin nhắn tới bộ phận Kiểm duyệt!');
+                    if (!report) showToast('Báo cáo không hợp lệ hoặc đang chờ xử lý.');
+          else void useSocialStore.getState().reportSaved(report.id).then(ok=>
+            showToast(ok ? 'Đã gửi báo cáo tin nhắn tới bộ phận Kiểm duyệt!' : 'Chưa gửi được báo cáo. Hãy thử lại.'));
                     setActiveMessageMenu(null);
                   }}
                   style={styles.menuRow}

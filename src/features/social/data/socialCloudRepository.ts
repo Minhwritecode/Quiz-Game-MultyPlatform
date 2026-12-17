@@ -311,7 +311,9 @@ export async function fetchSocialHydrationSnapshot(targetProfileId?: string): Pr
         : targetProfileRes.value.data;
       if (row && typeof row === 'object') {
         const profile = mapProfileRow(row as Record<string, unknown>);
-        if (!profiles.some((item) => item.id === profile.id)) profiles.push(profile);
+        const index=profiles.findIndex(item=>item.id===profile.id);
+        if (index < 0) profiles.push(profile);
+        else profiles[index]=profile;
       }
     }
 
@@ -1091,8 +1093,10 @@ export async function persistModerationCaseToSupabase(
   if (!supabase) return false;
   try {
     const uid = await getAuthenticatedUserId();
-    if (!uid) return false;
+    if (!uid || uid!==item.reporterId) return false;
     const { error } = await supabase.from('social_moderation_cases').insert({
+      id:item.id,
+      target_owner_id:isValidUuid(item.targetOwnerId)?item.targetOwnerId:null,
       reporter_id: uid,
       target_type: item.targetType,
       target_id: item.targetId,

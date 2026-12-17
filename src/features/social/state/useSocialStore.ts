@@ -537,6 +537,7 @@ interface SocialStoreState {
   ) => void;
 
   // Trust, Safety, Moderation Queue, Appeals & Admin Document Gift Center
+  reportSaved: (id:string)=>Promise<boolean>;
   submitModerationReport: (input: {
     reporterId: string;
     reporterName: string;
@@ -591,6 +592,8 @@ export const useSocialStore = create<SocialStoreState>()(
   persist(
     (set, get) => {
       let hydration = 0;
+      const profileWrites = new Map<string,Promise<boolean>>();
+      const reports = new Map<string,Promise<boolean>>();
       const profileRequests = new Map<string,number>();
       const canInteract = (actor:string,target:string) => {
         const state=get();
@@ -922,7 +925,8 @@ export const useSocialStore = create<SocialStoreState>()(
         },
 
         propagateIdentityUpdate: async (userId, patch) => {
-          if (!userId || userId === 'guest') return false;
+          if (!userId || userId === 'guest' || get().activeScopeUserId!==userId) return false;
+          hydration++;
           set((state) => {
             const current = state.profilesById[userId];
             const updatedName =
@@ -995,10 +999,16 @@ export const useSocialStore = create<SocialStoreState>()(
             };
           });
 
-          return syncUnifiedProfileToSupabase({
-            id: userId,
-            ...patch,
-          } as Partial<SocialUserProfile> & { id: string });
+          const pending=(profileWrites.get(userId) ?? Promise.resolve(true)).then(()=>{
+            if (get().activeScopeUserId!==userId) return false;
+            return syncUnifiedProfileToSupabase({...patch,id:userId} as Partial<SocialUserProfile> & {id:string});
+          }).catch(()=>false);
+          profileWrites.set(userId,pending);
+          const saved=await pending;
+          if (profileWrites.get(userId)!==pending || get().activeScopeUserId!==userId) return false;
+          profileWrites.delete(userId);
+          if (saved) broadcastCommunityEvent({type:'new-post'});
+          return saved;
         },
 
         syncCloudDirectory: async () => {
@@ -1032,7 +1042,7 @@ export const useSocialStore = create<SocialStoreState>()(
             const mergedProfiles = Object.fromEntries(snap.profiles.map(profile => [profile.id, profile]));
             const own = state.profilesById[scope];
             if (own) {
-              mergedProfiles[scope] = snap.ownSettings?.id === scope && own.privacy === previousPrivacy
+              mergedProfiles[scope] = !profileWrites.has(scope) && snap.ownSettings?.id === scope && own.privacy === previousPrivacy
                 ? { ...own, privacy: { ...own.privacy, ...snap.ownSettings.privacy } }
                 : own;
             }
@@ -1433,7 +1443,7 @@ export const useSocialStore = create<SocialStoreState>()(
             ? get().communities.find((c) => c.id === input.communityId)
             : undefined;
           if (input.authorId !== get().activeScopeUserId ||
-             (input.communityId && !comm?.members.some(m=>m.userId===input.authorId)) ||
+             (input.communityId && !comm?.members.some(m=>m.userId===input.authorId && m.role!=='pending' && m.role!=='banned')) ||
              (!input.threadParts.some(t=>t.trim()) && !input.longFormBody?.trim() && !input.poll &&
                !input.attachedQuiz && !input.mediaItems?.length && !input.repostOfId && !input.codeSnippet?.trim())) return null;
           const isScheduledFuture =
@@ -2741,12 +2751,16 @@ export const useSocialStore = create<SocialStoreState>()(
           }
         },
 
+        reportSaved: id=>reports.get(id) ?? Promise.resolve(false),
         submitModerationReport: (input) => {
+          if (get().activeScopeUserId!==input.reporterId || !input.targetId || get().moderationCases.some(c=>
+              c.targetType===input.targetType && c.targetId===input.targetId && c.reporterId===input.reporterId &&
+              c.workflowStatus==='pending_review')) return null;
           if (!input.reporterId || input.reporterId === 'guest') return null;
           const lower = `${input.targetPreview} ${input.details}`.toLowerCase();
           const hasSpamSignal = /(lừa đảo|cá độ|18\+|hack|spam|chửi|xúc phạm)/i.test(lower);
           const item: SocialModerationCase = {
-            id: `mcase-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+            id: generateClientUuid(),
             reporterId: input.reporterId,
             reporterName: input.reporterName,
             targetType: input.targetType,
@@ -2764,7 +2778,13 @@ export const useSocialStore = create<SocialStoreState>()(
             updatedAt: new Date().toISOString(),
           };
           set((s) => ({ moderationCases: [item, ...s.moderationCases] }));
-          void persistModerationCaseToSupabase(item);
+          const pending=Promise.resolve(persistModerationCaseToSupabase(item)).catch(()=>false).then(ok=>{
+            reports.delete(item.id);
+            if (get().activeScopeUserId!==item.reporterId) return false;
+            if (!ok) set(s=>({moderationCases:s.moderationCases.filter(c=>c.id!==item.id || c.workflowStatus!=='pending_review')}));
+            return ok;
+          });
+          reports.set(item.id,pending);
           return item;
         },
 
