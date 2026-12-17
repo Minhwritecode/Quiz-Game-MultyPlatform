@@ -490,6 +490,7 @@ export const TopBar = memo(function TopBar({
   lightContent?: boolean;
 }) {
   const palette = usePalette();
+  const notebook = useContext(Notebook);
   const router = useRouter();
   const hapticsEnabled = usePapyrusStore((s) => s.haptics);
   const fg = lightContent ? '#F3EFE0' : palette.ink;
@@ -517,9 +518,9 @@ export const TopBar = memo(function TopBar({
     <View
       style={[
         styles.topBar,
-        shadows.card,
+        notebook ? {borderWidth:0, paddingHorizontal:0} : shadows.card,
         {
-          backgroundColor: surfaceBg,
+          backgroundColor: notebook ? 'transparent' : surfaceBg,
           borderColor: borderCol,
         },
         Platform.OS === 'web'
@@ -702,9 +703,10 @@ export function Card({
   onPress?: () => void;
 }>) {
   const palette = usePalette();
+  const notebook = useContext(Notebook);
   const baseVisual = [
     styles.card,
-    shadows.card,
+    notebook ? {borderWidth:1,borderBottomWidth:1,borderRadius:14} : shadows.card,
     { backgroundColor: color ?? palette.paperRaised, borderColor: palette.paperMuted },
   ];
 
@@ -753,7 +755,8 @@ export function Button({
   icon,
   disabled = false,
   fullWidth = false,
-  multiline = false,
+  multiline,
+  selected,
   testID,
 }: {
   children: ReactNode;
@@ -764,9 +767,12 @@ export function Button({
   disabled?: boolean;
   fullWidth?: boolean;
   multiline?: boolean;
+  selected?: boolean;
   testID?: string;
 }) {
   const palette = usePalette();
+  const notebook = useContext(Notebook);
+  const allowWrap = multiline ?? notebook;
   const configs = {
     primary: { bg: palette.indigo, border: palette.indigo, fg: palette.onPrimary, bbWidth: 2 },
     secondary: { bg: palette.indigoTint, border: palette.indigoBorder, fg: palette.indigoDeep, bbWidth: 1 },
@@ -782,12 +788,13 @@ export function Button({
     <Pressable
       testID={testID}
       disabled={disabled}
-      accessibilityState={{ disabled }}
+      accessibilityState={{ disabled, selected }}
       accessibilityRole="button"
       onPress={onPress}
       style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
         styles.button,
-        size === 'sm' ? { minHeight: 36, paddingVertical: 6, paddingHorizontal: 12 } : undefined,
+        notebook && {maxWidth:"100%",borderRadius:12},
+        size === 'sm' ? { minHeight: notebook ? 44 : 36, paddingVertical: 6, paddingHorizontal: 12 } : undefined,
         {
           backgroundColor: cfg.bg,
           borderColor: hovered && !disabled ? palette.indigo : cfg.border,
@@ -811,9 +818,9 @@ export function Button({
         style={[
           typography.body,
           { color: cfg.fg, fontWeight: '800', fontSize: size === 'sm' ? 12.5 : undefined },
-          multiline && { flexShrink: 1, textAlign: 'center' },
+          allowWrap && { flexShrink: 1, textAlign: 'center' },
         ]}
-        numberOfLines={multiline ? undefined : 1}
+        numberOfLines={allowWrap ? undefined : 1}
       >
         {children}
       </Text>
