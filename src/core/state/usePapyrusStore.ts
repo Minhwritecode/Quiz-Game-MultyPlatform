@@ -237,6 +237,7 @@ export const usePapyrusStore = create<PapyrusState>()(
         const snapshot = await fetchCloudProfileSnapshot();
         if (!snapshot) return;
         set((state) => {
+          if (snapshot.ownerId!==state.activeUserId) return state;
           const nextSlice: PerUserStatsSlice = {
             eloRating: snapshot.eloRating,
             eloPeak: Math.max(state.eloPeak, snapshot.eloPeak),

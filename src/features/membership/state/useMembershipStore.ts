@@ -3,7 +3,6 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import {
   fetchCloudProfileSnapshot,
   preferenceStorage,
-  syncUserProgressToCloud,
 } from '@/composition/preferences';
 import { UserTier, TIER_CONFIGS, TierPrivileges } from '../domain/models';
 import { getLocalDateString } from '@/features/streak/domain/models';
@@ -72,7 +71,7 @@ export const useMembershipStore = create<MembershipState>()(
         const state = get();
         if (state.activeUserId === 'guest') return;
         const snap = await fetchCloudProfileSnapshot();
-        if (!snap) return;
+        if (!snap || snap.ownerId!==state.activeUserId || get().activeUserId!==state.activeUserId) return;
         set((prev) => {
           const nextSlice: PerUserMembershipSlice = {
             tier: snap.membershipTier,
@@ -152,9 +151,6 @@ export const useMembershipStore = create<MembershipState>()(
             dailyBattlesCreated: prev.dailyBattlesCreated,
             lastResetDate: prev.lastResetDate,
           };
-          if (prev.activeUserId !== 'guest') {
-            void syncUserProgressToCloud({ membershipTier: 'archmage' });
-          }
           return {
             tier: 'archmage',
             byUser: { ...prev.byUser, [prev.activeUserId]: nextSlice },
@@ -170,9 +166,6 @@ export const useMembershipStore = create<MembershipState>()(
             dailyBattlesCreated: prev.dailyBattlesCreated,
             lastResetDate: prev.lastResetDate,
           };
-          if (prev.activeUserId !== 'guest') {
-            void syncUserProgressToCloud({ membershipTier: 'apprentice' });
-          }
           return {
             tier: 'apprentice',
             byUser: { ...prev.byUser, [prev.activeUserId]: nextSlice },
@@ -181,6 +174,7 @@ export const useMembershipStore = create<MembershipState>()(
       },
 
       toggleTier: () => {
+        if (get().activeUserId!=='guest') return;
         set((prev) => {
           const next = prev.tier === 'apprentice' ? 'archmage' : 'apprentice';
           const nextSlice: PerUserMembershipSlice = {
@@ -189,9 +183,6 @@ export const useMembershipStore = create<MembershipState>()(
             dailyBattlesCreated: prev.dailyBattlesCreated,
             lastResetDate: prev.lastResetDate,
           };
-          if (prev.activeUserId !== 'guest') {
-            void syncUserProgressToCloud({ membershipTier: next });
-          }
           return {
             tier: next,
             byUser: { ...prev.byUser, [prev.activeUserId]: nextSlice },

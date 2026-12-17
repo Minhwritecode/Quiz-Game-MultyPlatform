@@ -104,6 +104,7 @@ export default function LandingShowcaseScreen() {
   const [quickRoomCode, setQuickRoomCode] = useState('');
   const [interactive3D, setInteractive3D] = useState(false);
   const tier = useMembershipStore((s) => s.tier);
+  const demo = useMembershipStore(s=>s.activeUserId==='guest');
   const toggleTier = useMembershipStore((s) => s.toggleTier);
 
   const handleQuickJoin = () => {
@@ -409,8 +410,9 @@ export default function LandingShowcaseScreen() {
             <Badge tone={tier === 'archmage' ? 'reward' : 'neutral'}>
               {tier === 'archmage' ? '👑 Bạn đang dùng VIP Archmage' : '📜 Gói hiện tại: Học Giả Free'}
             </Badge>
-            <Button variant={tier === 'archmage' ? 'secondary' : 'reward'} icon="sparkles" onPress={toggleTier}>
-              {tier === 'archmage' ? 'Chuyển về Free (Demo)' : 'Trải nghiệm VIP ngay'}
+            <Button variant={tier === 'archmage' ? 'secondary' : 'reward'} icon="sparkles" onPress={()=>demo ? toggleTier() : router.push('/profile')}>
+              {!demo ? 'Xem gói tài khoản' :
+               tier === 'archmage' ? 'Chuyển về Free (Demo)' : 'Trải nghiệm VIP (Demo)'}
             </Button>
           </View>
         </Card>

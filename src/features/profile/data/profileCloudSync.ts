@@ -56,6 +56,7 @@ export async function recordKnownUserAccount(input: Partial<KnownAccountRecord> 
 }
 
 export interface CloudProfileSnapshot {
+  ownerId:string;
   eloRating: number;
   eloPeak: number;
   gamesPlayed: number;
@@ -206,21 +207,20 @@ export async function syncUserProgressToCloud(input: {
         .then(() => undefined, () => undefined);
     }
 
-    await supabase
+    if ((await supabase.auth.getSession()).data.session?.user.id!==authUser.id) return false;
+    const result=await supabase
       .rpc('sync_user_progress', {
         p_current_streak: input.currentStreak ?? null,
         p_longest_streak: input.longestStreak ?? null,
         p_streak_freeze_count: input.streakFreezeCount ?? null,
         p_last_active_date: input.lastActiveDate ?? null,
-        p_membership_tier: input.membershipTier ?? null,
+        p_membership_tier: null,
         p_games_played: input.gamesPlayed ?? null,
         p_total_score: input.totalScore ?? null,
         p_best_score: input.bestScore ?? null,
         p_wins: input.wins ?? null,
-      })
-      .then(() => undefined, () => undefined);
-
-    return true;
+      });
+    return !result.error;
   } catch {
     return false;
   }
@@ -260,8 +260,8 @@ export async function fetchCloudProfileSnapshot(): Promise<CloudProfileSnapshot 
       }
     }
 
-    const eloRating = Number(metaSync.eloRating ?? profile?.elo_rating ?? 1200);
-    const eloPeak = Math.max(eloRating, Number(metaSync.eloPeak ?? profile?.elo_peak ?? 1200));
+    const eloRating = Number(profile?.elo_rating ?? 1200);
+    const eloPeak = Math.max(eloRating, Number(profile?.elo_peak ?? 1200));
     const gamesPlayed = Math.max(
       Number(metaSync.gamesPlayed ?? 0),
       Number(profile?.games_played ?? 0)
@@ -299,7 +299,7 @@ export async function fetchCloudProfileSnapshot(): Promise<CloudProfileSnapshot 
       ? [lastActiveDate]
       : [];
     const membershipTier =
-      metaSync.membershipTier === 'archmage' || profile?.membership_tier === 'archmage'
+      profile?.membership_tier === 'archmage'
         ? 'archmage'
         : 'apprentice';
 
@@ -323,6 +323,7 @@ export async function fetchCloudProfileSnapshot(): Promise<CloudProfileSnapshot 
     });
 
     return {
+      ownerId:authUser.id,
       eloRating,
       eloPeak,
       gamesPlayed,
