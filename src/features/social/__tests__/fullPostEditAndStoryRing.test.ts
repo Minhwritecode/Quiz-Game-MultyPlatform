@@ -21,7 +21,7 @@ describe('Full Post Editing & Story Video Cloud Persistence', () => {
 
   beforeEach(() => {
     useSocialStore.setState({ activeScopeUserId:editorId, posts: [] });
-    useCommunityStore.setState({ stories: [] });
+    useCommunityStore.setState({ owner:editorId, stories: [] });
   });
 
   it('edits all post fields including media, poll, quiz, code, debate, spoiler, and audience', async () => {

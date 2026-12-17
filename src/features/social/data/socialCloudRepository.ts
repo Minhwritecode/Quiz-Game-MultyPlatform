@@ -660,7 +660,7 @@ export async function persistStoryToSupabase(story: ScholarStory): Promise<boole
   if (!supabase) return false;
   try {
     const uid = await getAuthenticatedUserId();
-    if (!uid) return false;
+    if (!uid || uid!==story.authorId || !isValidUuid(story.id)) return false;
     const safeImage =
       story.imageUri &&
       !story.imageUri.startsWith('blob:') &&
@@ -680,6 +680,7 @@ export async function persistStoryToSupabase(story: ScholarStory): Promise<boole
         ? story.thumbnailUri
         : safeImage;
 
+    if ((story.mediaType==='video' && !safeVideo) || (story.mediaType==='image' && !safeImage)) return false;
     const { error } = await supabase.from('social_stories').upsert({
       id: isValidUuid(story.id) ? story.id : undefined,
       author_id: uid,

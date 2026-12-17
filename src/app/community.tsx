@@ -2328,7 +2328,7 @@ export default function CommunityScreen() {
         visible={storyComposerOpen}
         initialDraft={storyDraft}
         onClose={() => setStoryComposerOpen(false)}
-        onPublish={(data) => {
+        onPublish={async (data) => {
           if (!requireSignedIn('đăng tin 24 giờ')) return;
           const created = addStory({
             authorId: viewerId,
@@ -2347,7 +2347,9 @@ export default function CommunityScreen() {
             isHighlight: data.isHighlight,
             pinnedOnProfile: data.pinnedOnProfile,
           });
-          if (!created) return;
+          if (!created || !await useCommunityStore.getState().waitForStory(created.id)) {
+            throw new Error('Chưa đăng được tin. Hãy kiểm tra kết nối và thử lại.');
+          }
           addBonusXp(20);
           notifyToast('Đã đăng tin 24 giờ.');
         }}

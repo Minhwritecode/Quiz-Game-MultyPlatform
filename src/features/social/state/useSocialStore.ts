@@ -1016,8 +1016,8 @@ export const useSocialStore = create<SocialStoreState>()(
             return;
           }
 
-          if (snap.stories.length > 0) {
-            useCommunityStore.getState().mergeCloudStories(snap.stories);
+          if (useCommunityStore.getState().owner===scope) {
+            useCommunityStore.getState().mergeCloudStories(snap.stories.filter(story=>!areUsersBlocked(scope,story.authorId,get())));
           }
 
           set((state) => {

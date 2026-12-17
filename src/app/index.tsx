@@ -1024,7 +1024,7 @@ export default function HomeScreen() {
       <StoryComposerModal
         visible={homeStoryComposerOpen}
         onClose={() => setHomeStoryComposerOpen(false)}
-        onPublish={(data) => {
+        onPublish={async (data) => {
           if (!user) return;
           const created = addStory({
             authorId: user.id,
@@ -1034,7 +1034,9 @@ export default function HomeScreen() {
             badgeLabel: rankInfo.titleVi,
             ...data,
           });
-          if (!created) return;
+          if (!created || !await useCommunityStore.getState().waitForStory(created.id)) {
+            throw new Error('Chưa đăng được tin. Hãy kiểm tra kết nối và thử lại.');
+          }
           addBonusXp(20);
           sfx.playLevelUp();
         }}

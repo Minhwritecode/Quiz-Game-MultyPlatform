@@ -228,6 +228,7 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
     const comm = useCommunityStore.getState();
     const now = Date.now();
 
+    useCommunityStore.setState({owner:'user-minh'});
     const st1 = comm.addStory({
       authorId: 'user-minh',
       authorName: 'Minh',
@@ -247,6 +248,7 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
       durationSec: 60,
       gradient: ['#065F46', '#0284C7'],
     })!;
+    useCommunityStore.setState({owner:'user-lan'});
     const stOther = comm.addStory({
       authorId: 'user-lan',
       authorName: 'Lan',
@@ -276,6 +278,7 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
 
     // Owner pins `st2` onto their Profile -> only `user-minh` sees/owns it, never leaking to `user-lan`
     expect(comm.togglePinStoryOnProfile(st2.id, 'user-lan')).toBe(false);
+    useCommunityStore.setState({owner:'user-minh'});
     expect(comm.togglePinStoryOnProfile(st2.id, 'user-minh')).toBe(true);
     const updatedSt2 = useCommunityStore.getState().stories.find((s) => s.id === st2.id)!;
     expect(updatedSt2.pinnedOnProfile).toBe(true);
@@ -284,6 +287,7 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
     const refBefore = useCommunityStore.getState().stories;
     comm.markStoryViewed(st1.id, 'user-minh');
     expect(useCommunityStore.getState().stories).toBe(refBefore);
+    useCommunityStore.setState({owner:'user-lan'});
     comm.markStoryViewed(st1.id, 'user-lan');
     expect(
       useCommunityStore.getState().stories.find((s) => s.id === st1.id)!.viewedByIds
