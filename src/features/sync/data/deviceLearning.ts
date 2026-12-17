@@ -13,6 +13,8 @@ export const deviceLearning = {
   progress(owner: string) { return ordered(() => read<StudyProgress>(progressKey(owner))); },
   saveProgress(owner: string, progress: StudyProgress) { return ordered(async () => {
     const all = await read<StudyProgress>(progressKey(owner));
+    const current = all.find(p => p.questionSetId === progress.questionSetId);
+    if (current && current.attemptId === progress.attemptId && Date.parse(current.updatedAt) > Date.parse(progress.updatedAt)) return;
     await AsyncStorage.setItem(progressKey(owner), JSON.stringify([progress, ...all.filter(p => p.questionSetId !== progress.questionSetId)]));
   }); },
   clearProgress(owner: string, id: string) { return ordered(async () => {
