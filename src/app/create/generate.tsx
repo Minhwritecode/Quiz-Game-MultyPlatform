@@ -1,5 +1,6 @@
 import { useAuthStore } from '@/core/state/useAuthStore';
 import { randomUUID } from 'expo-crypto';
+import { hasUnverifiedQuote } from '@/features/quiz-generation/domain/quality';
 import { errorMessage } from '@/core/domain/failure';
 import { AppIcon } from '@/shared/AppIcon';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -372,8 +373,7 @@ function GenerationEditor() {
   const activeJob = queueJobs.find(job => job.id === selectedJobId);
   const running = busy && Boolean(generation.current || activeJob?.status === 'running');
   const failed = activeJob?.status === 'failed';
-  const receivedCount = validCount;
-  const received = `${receivedCount}/${count}`;
+  const received = `${validCount}/${count}`;
   const status = running
     ? (vi ? `Đang nhận câu hỏi · ${received}` : `Receiving questions · ${received}`)
     : failed
@@ -462,7 +462,7 @@ function GenerationEditor() {
         </View>
         <View style={[styles.receipt, { backgroundColor: palette.paper, borderColor: palette.paperMuted }]}>
           <Text accessibilityLiveRegion="polite" style={[typography.title, { color: failed ? palette.danger : palette.indigoDeep }]}>{status}</Text>
-          <ProgressBar progress={receivedCount / Math.max(count, 1)} tone="reward" />
+          <ProgressBar progress={Math.min(1, validCount / Math.max(count, 1))} tone="reward" />
           {(message || activeJob?.error) ? (
             <Text accessibilityLiveRegion="polite" accessibilityRole={failed ? 'alert' : undefined} style={[typography.caption, { color: failed ? palette.danger : palette.inkMuted }]}>{message || activeJob?.error}</Text>
           ) : null}
@@ -472,6 +472,11 @@ function GenerationEditor() {
             {vi ? 'Hủy tạo câu hỏi' : 'Cancel generation'}
           </Button>
         )}
+        {activeJob?.attempt && activeJob.request.method !== 'local' && !busy && (failed || activeJob.status === 'queued') ? (
+          <Text style={[typography.caption, { color: palette.inkMuted }]}>
+            {vi ? 'Thử lại có thể tính thêm một lượt AI.' : 'Retrying may use another AI request.'}
+          </Text>
+        ) : null}
         {activeJob && !busy && (failed || activeJob.status === 'queued') && (
           <Button testID="retry-generation" variant="secondary" onPress={() => void openJob(activeJob.id, true)} multiline>
             {vi ? 'Thử tạo tiếp' : 'Retry generation'}
@@ -630,6 +635,11 @@ function GenerationEditor() {
       {question.origin && <Text style={[typography.caption, { color: palette.inkMuted }]}>
         {question.origin === 'ai' ? 'AI' : question.origin === 'local' ? (vi ? 'Trên thiết bị' : 'On device') : (vi ? 'Thủ công' : 'Manual')}
       </Text>}
+      {question.origin === 'ai' && sourceText && hasUnverifiedQuote(question.explanation, sourceText) ? (
+        <Text style={[typography.caption, { color: palette.danger }]}>
+          {vi ? 'Không tìm thấy trích dẫn trong tài liệu. Hãy kiểm tra lời giải.' : 'Quote not found in your source. Review the explanation.'}
+        </Text>
+      ) : null}
       <TextInput testID={`question-${index}-content`} editable={!busy} accessibilityLabel={`${t.home.questionLabel} ${index + 1}`} placeholder={t.home.questionLabel} value={question.content} onChangeText={(content) => updateQuestion(question.id, (current) => ({ ...current, content }))} multiline textAlignVertical="top" style={[styles.questionInput, { color: palette.ink, borderColor: palette.paperMuted }]} />
       <View style={styles.typeWrap}>
         {(

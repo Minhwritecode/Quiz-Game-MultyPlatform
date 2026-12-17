@@ -20,3 +20,12 @@ export function duplicatePrompt(a: string, b: string) {
   const union = new Set([...x, ...y]);
   return (new Set(x).size + new Set(y).size - union.size) / union.size >= 0.93;
 }
+
+// A missing quotation is a review signal, never a verdict on correctness.
+export function hasUnverifiedQuote(explanation: string, source: string) {
+  const quotes = explanation.matchAll(/[“"]([^”"\n]{12,})[”"]/gu);
+  for (const match of quotes) {
+    if (match[1] && !normalize(source).includes(normalize(match[1]))) return true;
+  }
+  return false;
+}
