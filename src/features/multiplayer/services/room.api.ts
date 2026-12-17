@@ -12,6 +12,7 @@ const KAHOOT_ROOM_STORAGE_PREFIX = 'papyrus.kahoot.room.';
 export interface LiveKahootRoomState extends RoomData {
   sessionId: string;
   roundClosed?: boolean;
+  acceptedIds?: string[];
   pausedAt?: number;
   revision: number;
   secondsPerQuestion: number;
@@ -40,7 +41,7 @@ function makeShortId(prefix: string): string {
 export async function persistKahootRoomSnapshot(room: LiveKahootRoomState): Promise<void> {
   try {
     await preferenceStorage.setItem(
-      `${KAHOOT_ROOM_STORAGE_PREFIX}${room.roomCode}`,
+      `${KAHOOT_ROOM_STORAGE_PREFIX}${usePapyrusStore.getState().activeUserId}.${room.roomCode}`,
       JSON.stringify(room)
     );
   } catch {
@@ -50,7 +51,7 @@ export async function persistKahootRoomSnapshot(room: LiveKahootRoomState): Prom
 
 async function loadPersistedKahootRoom(code: string): Promise<LiveKahootRoomState | null> {
   try {
-    const raw = await preferenceStorage.getItem(`${KAHOOT_ROOM_STORAGE_PREFIX}${code}`);
+    const raw = await preferenceStorage.getItem(`${KAHOOT_ROOM_STORAGE_PREFIX}${usePapyrusStore.getState().activeUserId}.${code}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as LiveKahootRoomState;
     if (parsed?.sessionId && parsed.roomCode === code && parsed.quizId?.questions?.length && Date.now() - parsed.questionStartedAt < 21600000) {
@@ -119,6 +120,7 @@ function wireRealtimeRoomSync() {
       || (existing && (existing.sessionId !== incoming.sessionId || existing.revision > incoming.revision))) return;
     const synced: LiveKahootRoomState = { ...incoming, isHostInstance: false };
     liveRooms.set(code, synced);
+    socket.bind(synced);
     useMultiplayerStore.getState().setCurrentRoom(synced);
     void persistKahootRoomSnapshot(synced);
     socket.dispatchLocal(SOCKET_EVENTS.PARTICIPANTS_UPDATED, { players: incoming.players });
@@ -143,7 +145,7 @@ export const roomApi = {
     wireRealtimeRoomSync();
     const mergedPool = getMergedQuestionSetPool();
     const chosen = options?.questionSet ?? mergedPool.find(s => s.id === quizId);
-    if (!chosen || !chosen.questions.length || !quizId) throw new Error('Không tìm thấy bộ đề có thể thi đấu.');
+    if (!chosen || chosen.id !== quizId || !chosen.questions.length || !quizId) throw new Error('Không tìm thấy bộ đề có thể thi đấu.');
     const requested = options?.questionCount ?? chosen.questions.length;
     const secs = options?.secondsPerQuestion ?? 20;
     const maxP = options?.maxPlayers ?? 6;
@@ -195,6 +197,8 @@ export const roomApi = {
     };
 
     liveRooms.set(code, room);
+    socket.ensureChannel(code);
+    socket.bind(room);
     useMultiplayerStore.getState().setPlayerInfo(code, cleanHost, room.players[0]!.playerId);
     useMultiplayerStore.getState().setCurrentRoom(room);
     await persistKahootRoomSnapshot(room);
@@ -298,8 +302,10 @@ export const roomApi = {
     const found = liveRooms.get(code);
     if (found) return found;
 
+    const scope = usePapyrusStore.getState().activeUserId;
     const persisted = await loadPersistedKahootRoom(code);
-    if (persisted) {
+    if (scope !== usePapyrusStore.getState().activeUserId) throw new Error("Session changed");
+    if (persisted?.status === 'ended') {
       liveRooms.set(code, persisted);
       useMultiplayerStore.getState().setCurrentRoom(persisted);
       return persisted;

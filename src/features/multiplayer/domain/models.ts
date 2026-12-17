@@ -33,6 +33,8 @@ export interface RoomData {
 }
 
 export interface CurrentQuestionData {
+  confirmed?: boolean;
+  deadline?: number;
   paused?: boolean;
   submittedAnswer?: number;
   index: number;

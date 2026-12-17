@@ -38,7 +38,7 @@ export const OPTION_SHAPES: OptionShape[] = [
 ];
 
 export function calculateSpeedPoints(isCorrect: boolean, elapsedSeconds: number, timeLimit = 20): number {
-  if (!isCorrect) return 0;
+  if (!isCorrect || !Number.isFinite(elapsedSeconds) || !Number.isFinite(timeLimit) || timeLimit <= 0) return 0;
   const fractionRemaining = Math.max(0, Math.min(1, 1 - elapsedSeconds / timeLimit));
   const MIN_POINTS = 500;
   const BASE_POINTS = 1000;

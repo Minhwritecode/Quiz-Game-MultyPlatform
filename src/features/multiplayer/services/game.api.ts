@@ -113,6 +113,7 @@ function ensureHostAnswerListener() {
       if (existing?.isHostInstance || (existing && (existing.sessionId !== incoming.sessionId || existing.revision > incoming.revision))) return;
       const synced: LiveKahootRoomState = { ...incoming, isHostInstance: false };
       liveRooms.set(code, synced);
+      socket.bind(synced);
       useMultiplayerStore.getState().setCurrentRoom(synced);
     }
   );
@@ -127,6 +128,7 @@ function ensureHostAnswerListener() {
       if (existing?.isHostInstance || (existing && (existing.sessionId !== incoming.sessionId || existing.revision > incoming.revision))) return;
       const synced: LiveKahootRoomState = { ...incoming, isHostInstance: false };
       liveRooms.set(code, synced);
+      socket.bind(synced);
       useMultiplayerStore.getState().setCurrentRoom(synced);
     }
   );
@@ -168,6 +170,13 @@ function ensureHostAnswerListener() {
 }
 
 export const gameApi = {
+  resetSession() {
+    activeTimers.forEach(clearTimeout);
+    activeTimers.clear();
+    liveRooms.clear();
+    socket.disconnect();
+    useMultiplayerStore.getState().reset();
+  },
   async getCurrentQuestion(roomCode: string): Promise<CurrentQuestionData> {
     ensureHostAnswerListener();
     const code = (roomCode || '').trim().toUpperCase();
@@ -193,6 +202,9 @@ export const gameApi = {
         totalQuestions: questions.length,
         question: item.question,
         options: item.options,
+        confirmed: room.acceptedIds?.includes(useMultiplayerStore.getState().playerId) ||
+          !!room.answersByPlayer[useMultiplayerStore.getState().playerId],
+        deadline: room.questionStartedAt + secLimit * 1000,
         paused: room.status === 'paused',
         submittedAnswer: room.answersByPlayer[useMultiplayerStore.getState().playerId]?.answer,
         remainingTime: room.roundClosed ? 0 : Math.max(0, Math.min(secLimit, secLimit - Math.max(0, elapsed))),

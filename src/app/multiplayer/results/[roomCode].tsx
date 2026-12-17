@@ -7,24 +7,22 @@ import { useMultiplayerStore } from '@/features/multiplayer/state/useMultiplayer
 import type { LeaderboardPlayer } from '@/features/multiplayer/domain/models';
 import { LiveReactionsBar } from '@/features/room-battle/components/LiveReactionsBar';
 import { buildLeaderboardCsv } from '@/features/study/domain/sessionReport';
-import { exportBattlePdfReport, roomApi } from '@/composition/platform';
+import { exportBattlePdfReport, gameApi, roomApi } from '@/composition/platform';
 
 export default function MultiplayerResultsScreen() {
   const router = useRouter();
   const palette = usePalette();
   const { roomCode } = useLocalSearchParams<{ roomCode: string }>();
   const finalResults = useMultiplayerStore((state) => state.finalResults);
-  const currentRoom = useMultiplayerStore((state) => state.currentRoom);
-  const reset = useMultiplayerStore((state) => state.reset);
   const [fallbackRoomPlayers, setFallbackRoomPlayers] = useState<LeaderboardPlayer[]>([]);
 
   useEffect(() => {
     if (finalResults.length > 0 || !roomCode) return;
     let active = true;
     void roomApi.get(roomCode).then((data) => {
-      if (!active || !data?.players?.length) return;
+      if (!active || data?.status !== 'ended' || !data.players?.length) return;
       const sorted = [...data.players]
-        .sort((a, b) => b.score - a.score)
+        .sort((a, b) => b.score - a.score || a.playerId.localeCompare(b.playerId, 'en'))
         .map((p, idx) => ({
           playerId: p.playerId,
           nickname: p.nickname,
@@ -41,17 +39,10 @@ export default function MultiplayerResultsScreen() {
   const displayResults: LeaderboardPlayer[] =
     finalResults.length > 0
       ? finalResults
-      : fallbackRoomPlayers.length > 0
-      ? fallbackRoomPlayers
-      : (currentRoom?.roomCode === roomCode ? currentRoom.players : []).map((p, idx) => ({
-          playerId: p.playerId,
-          nickname: p.nickname,
-          score: p.score,
-          rank: idx + 1,
-        }));
+      : fallbackRoomPlayers;
 
   const handleFinish = () => {
-    reset();
+    gameApi.resetSession();
     router.replace('/');
   };
 
@@ -156,7 +147,7 @@ export default function MultiplayerResultsScreen() {
           <Button
             variant="secondary"
             icon="people-outline"
-            onPress={() => router.replace('/multiplayer/join')}
+            onPress={() => { gameApi.resetSession(); router.replace('/multiplayer/join'); }}
           >
             Vào phòng đấu khác
           </Button>

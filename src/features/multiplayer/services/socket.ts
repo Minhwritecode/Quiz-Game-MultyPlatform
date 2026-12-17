@@ -38,6 +38,21 @@ export const SOCKET_EVENTS = {
   QUIZ_ERROR: 'quiz-error',
 } as const;
 
+import type { LiveKahootRoomState } from './room.api';
+
+// Only publish the open question. Keys, explanations and individual responses stay on the host.
+export function publicRoom(room: LiveKahootRoomState) {
+  return {
+    ...room, isHostInstance: false,
+    quizId: { ...room.quizId, questions: room.quizId.questions.map((q, i) =>
+      i === room.currentQuestionIndex && room.status !== 'waiting'
+        ? { question: q.question, options: q.options, codeSnippet: q.codeSnippet }
+        : { question: '', options: [] }) },
+    answersByPlayer: {},
+    acceptedIds: Object.keys(room.answersByPlayer),
+  };
+}
+
 type Listener = (...args: any[]) => void;
 
 /**
@@ -53,6 +68,21 @@ class SupabaseRealtimeSocket {
   private listeners = new Map<string, Set<Listener>>();
   private channels = new Map<string, RealtimeBroadcastChannel>();
   private activeRoomCode: string | null = null;
+
+  private session?: LiveKahootRoomState;
+
+  bind(room: LiveKahootRoomState) {
+    if (room.roomCode === this.activeRoomCode) this.session = room;
+  }
+
+  reconnect() {
+    const code = this.activeRoomCode;
+    const session = this.session;
+    if (!code || session?.status === 'ended') return;
+    this.disconnect();
+    this.session = session;
+    this.ensureChannel(code);
+  }
 
   connect() {
     if (!this.connected && this.activeRoomCode) this.ensureChannel(this.activeRoomCode);
@@ -70,6 +100,7 @@ class SupabaseRealtimeSocket {
     });
     this.channels.clear();
     this.activeRoomCode = null;
+    this.session = undefined;
     return this;
   }
 
@@ -115,6 +146,18 @@ class SupabaseRealtimeSocket {
       if (!current() || !data || typeof data !== 'object') return;
       if ('roomCode' in data && data.roomCode !== code) return;
       if ('room' in data && (data.room as {roomCode?:string})?.roomCode !== code) return;
+      const packet = data as Partial<LiveKahootRoomState> & {room?: LiveKahootRoomState};
+      const session = this.session;
+      if (type !== SOCKET_EVENTS.ROOM_SYNC_REQUEST) {
+        if (session?.isHostInstance && type !== SOCKET_EVENTS.SUBMIT_ANSWER) return;
+        if (!session && !packet.room) return;
+        if (session && (session.status === 'ended' || packet.sessionId !== session.sessionId ||
+          !Number.isInteger(packet.revision) || packet.revision! < session.revision && type !== SOCKET_EVENTS.SUBMIT_ANSWER)) return;
+        if (packet.room && (packet.room.sessionId !== packet.sessionId || packet.room.revision !== packet.revision ||
+          !Array.isArray(packet.room.players) || !Array.isArray(packet.room.quizId?.questions))) return;
+        if (session && !packet.room && packet.currentQuestionIndex !== session.currentQuestionIndex &&
+          type !== SOCKET_EVENTS.QUIZ_FINISHED) return;
+      }
       if (type !== SOCKET_EVENTS.CONNECT && type !== SOCKET_EVENTS.DISCONNECT) this.dispatchLocal(type, data);
     }, online => {
       if (!current()) return;
@@ -149,10 +192,16 @@ class SupabaseRealtimeSocket {
     if (!code) return;
     const ch = this.ensureChannel(code);
     if (ch) {
+      const session = this.session;
+      const envelope = {
+        sessionId: session?.sessionId, revision: session?.revision,
+        currentQuestionIndex: session?.currentQuestionIndex, sentAt: Date.now(),
+        ...data, roomCode: code, ...(data?.room ? { room: publicRoom(data.room) } : {}),
+      };
       void ch.send({
         type: 'broadcast',
         event: 'kahoot-msg',
-        payload: { type, data: { ...data, roomCode: code } },
+        payload: { type, data: envelope },
       }).catch(() => this.dispatchLocal(SOCKET_EVENTS.QUIZ_ERROR));
     }
   }

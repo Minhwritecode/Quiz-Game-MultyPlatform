@@ -33,6 +33,7 @@ import {
   subscribeRealtimeAdminGifts,
   subscribeRealtimeUserNotifications,
   touchCurrentDeviceSession,
+  gameApi,
 } from '@/composition/platform';
 import { useNotificationStore } from '@/features/notifications/state/useNotificationStore';
 import { palettes, spacing } from '@/core/theme/tokens';
@@ -75,6 +76,7 @@ function RootLayout() {
   const authUser = useAuthStore((s) => s.user);
   const authStatus = useAuthStore((s) => s.status);
   const guestEntered = useAuthStore((s) => s.guestEntered);
+  useEffect(() => () => gameApi.resetSession(), [authUser?.id]);
   const authScope = authUser?.id ?? 'guest';
   const onboardingVisible = useOnboardingStore((s) => s.visible);
   const checkOnboardingForUser = useOnboardingStore((s) => s.checkAndTriggerForUser);
