@@ -1,3 +1,5 @@
+import { QuizSteps } from '@/shared/QuizSteps';
+import { useI18n } from '@/core/i18n';
 import { useAuthStore } from '@/core/state/useAuthStore';
 import { randomUUID } from 'expo-crypto';
 import { AppError, errorMessage } from '@/core/domain/failure';
@@ -6,7 +8,7 @@ import { useMemo, useState } from 'react';
 import { Alert, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { AppIcon } from '@/shared/AppIcon';
 import { Badge, Button, Card, ProgressBar, Screen, TopBar, usePalette } from '@/shared/ui';
-import { radii, spacing, typography } from '@/core/theme/tokens';
+import { notebookType, radii, spacing, typography } from '@/core/theme/tokens';
 import { usePapyrusStore } from '@/core/state/usePapyrusStore';
 import { createSourceDocument } from '@/features/scan-ocr/domain/sourceDocument';
 import { sanitizeOcrAndDocumentText } from '@/features/scan-ocr/domain/ocrCleaner';
@@ -49,7 +51,11 @@ export default function ScanScreen() {
 function ScanSession() {
   const router = useRouter();
   const signedIn = useAuthStore((state) => Boolean(state.user));
-  const palette = usePalette();
+  const palette = usePalette(true);
+  const vi = useI18n().language === 'vi';
+  const [focused,setFocused] = useState(false);
+  const ocrLabel = !vi && ocrLanguage === 'vie+eng' ? 'Vietnamese + English' :
+    OCR_LANGUAGES.find(item => item.code === ocrLanguage)?.label;
   const saveSourceDocument = usePapyrusStore((state) => state.saveSourceDocument);
   const [text, setText] = useState('');
   const [pages, setPages] = useState<ScanPage[]>([]);
@@ -93,7 +99,7 @@ function ScanSession() {
         img.src = page.uri!;
       });
 
-      setScanProgress({ current: 1, total: 1, ratio: 0.2, stage: 'Đang nhận diện lại sau khi xoay 90°...' });
+      setScanProgress({ current: 1, total: 1, ratio: 0, stage: 'Đang nhận diện lại sau khi xoay 90°...' });
       const reOcr = (
         await recognizeLocalImage(rotatedUri, {
           language: ocrLanguage,
@@ -142,7 +148,7 @@ function ScanSession() {
 
       const newlyScanned: ScanPage[] = [];
       for (let i = 0; i < images.length; i++) {
-        setScanProgress({ current: i + 1, total: images.length, ratio: 0.08, stage: 'Đang chuẩn bị ảnh...' });
+        setScanProgress({ current: i + 1, total: images.length, ratio: 0, stage: 'Đang chuẩn bị ảnh...' });
         const uri = images[i]!;
         const rawText = sanitizeOcrAndDocumentText(
           await recognizeLocalImage(uri, {
@@ -230,18 +236,12 @@ function ScanSession() {
   const reviewCount = pages.filter((p) => p.selected && p.needsReview).length;
 
   return (
-    <Screen contentStyle={styles.screen}>
-      <TopBar
-        title="Tạo bộ câu hỏi"
-        right={<Text style={[typography.caption, { color: palette.inkMuted }]}>Bước 1 / 3</Text>}
-      />
-
+    <Screen notebook maxWidth={640}>
+      <TopBar title={vi ? 'Tạo Quiz' : 'Create a quiz'} right={<AppIcon name="book-outline" size={20} color={palette.indigo} />} />
+      <QuizSteps step={1}/>
       <View style={styles.intro}>
-        <Text accessibilityRole="header" style={[typography.heading, styles.heading, { color: palette.ink }]}>
-          Nhập tài liệu
-        </Text>
-        <Text style={[typography.body, { color: palette.inkMuted }]}>
-          Chọn tệp, chụp trang sách hoặc dán đoạn bạn muốn ôn.
+        <Text accessibilityRole="header" style={[notebookType.title,{color:palette.ink}]}>
+          {vi ? 'Thêm tài liệu' : 'Add study material'}
         </Text>
       </View>
 
@@ -252,25 +252,25 @@ function ScanSession() {
           onPress={() => void chooseDocument()}
           style={({ pressed }) => [
             styles.fileButton,
-            { backgroundColor: palette.paperRaised, borderColor: pressed ? palette.indigo : palette.paperMuted },
+            { backgroundColor: pressed ? palette.paperRaised : palette.indigoTint, borderColor: palette.indigoBorder },
           ]}
         >
           <AppIcon name="document-outline" size={23} color={palette.indigo} />
           <View style={styles.sourceCopy}>
-            <Text style={[typography.title, { color: palette.ink }]}>Chọn tệp</Text>
-            <Text style={[typography.caption, { color: palette.inkMuted }]}>PDF, DOCX, Markdown, TXT · tối đa 20 MB</Text>
+            <Text style={[typography.title, { color: palette.ink }]}>{vi ? 'Chọn tệp' : 'Choose a file'}</Text>
+            <Text style={[typography.caption, { color: palette.inkMuted }]}>PDF, DOCX, MD, TXT · 20 MB</Text>
           </View>
           <AppIcon name="add" size={20} color={palette.indigo} />
         </Pressable>
         <View style={styles.captureRow}>
           <View style={styles.captureAction}>
             <Button disabled={busy} variant="ghost" icon="camera-outline" onPress={() => void chooseImage(true)} fullWidth>
-              Chụp ảnh
+              {vi ? 'Chụp ảnh' : 'Camera'}
             </Button>
           </View>
           <View style={styles.captureAction}>
             <Button disabled={busy} variant="ghost" icon="images-outline" onPress={() => void chooseImage(false)} fullWidth>
-              Chọn ảnh
+              {vi ? 'Chọn ảnh' : 'Photos'}
             </Button>
           </View>
         </View>
@@ -282,7 +282,7 @@ function ScanSession() {
         >
           <AppIcon name="options-outline" size={16} color={palette.inkMuted} />
           <Text style={[typography.caption, styles.sourceCopy, { color: palette.inkMuted }]}>
-            Ngôn ngữ ảnh · {OCR_LANGUAGES.find((item) => item.code === ocrLanguage)?.label}
+            {vi ? 'Ngôn ngữ ảnh' : 'Image language'} · {ocrLabel}
           </Text>
           <AppIcon name={showOcrSettings ? 'chevron-up' : 'chevron-down'} size={14} color={palette.inkMuted} />
         </Pressable>
@@ -306,7 +306,7 @@ function ScanSession() {
                   ]}
                 >
                   <Text style={[typography.caption, { color: active ? palette.indigoDeep : palette.ink }]}>
-                    {item.label}
+                    {!vi && item.code === 'vie+eng' ? 'Vietnamese + English' : item.label}
                   </Text>
                 </Pressable>
               );
@@ -315,7 +315,7 @@ function ScanSession() {
         )}
         {Platform.OS === 'web' && (
           <Text style={[typography.caption, { color: palette.inkMuted }]}>
-            Khi đăng nhập trên web, ảnh có thể được gửi đi để nhận diện chữ.
+            {vi ? 'Khi đăng nhập trên web, ảnh có thể được gửi đi để nhận diện chữ.' : 'When signed in on the web, images may be sent for text recognition.'}
           </Text>
         )}
       </View>
@@ -324,7 +324,7 @@ function ScanSession() {
         <Card style={{ marginTop: spacing.md }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
             <Text style={[typography.caption, { color: palette.indigo, fontWeight: '800', flex: 1 }]} numberOfLines={1}>
-              Ảnh {scanProgress.current}/{scanProgress.total} · {scanProgress.stage}
+              {vi ? 'Ảnh' : 'Image'} {scanProgress.current}/{scanProgress.total} · {scanProgress.stage}
             </Text>
             <Text style={[typography.caption, { color: palette.indigo, fontWeight: '800', fontVariant: ['tabular-nums'] }]}>
               {Math.round(scanProgress.ratio * 100)}%
@@ -339,9 +339,9 @@ function ScanSession() {
         <View style={{ marginTop: spacing.lg }}>
           <View style={styles.sessionHeader}>
             <Text style={[typography.title, { color: palette.ink }]}>
-              Nội dung đã nhập
+              {vi ? 'Nội dung đã nhập' : 'Imported content'}
             </Text>
-            {reviewCount > 0 && <Badge tone="reward">{reviewCount} mục cần rà soát</Badge>}
+            {reviewCount > 0 && <Badge tone="reward">{reviewCount} {vi ? 'mục cần rà soát' : 'to review'}</Badge>}
           </View>
 
           {pages.map((pg, idx) => (
@@ -377,7 +377,7 @@ function ScanSession() {
                 <View style={styles.pageTools}>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="Đưa lên"
+                    accessibilityLabel={vi ? 'Đưa lên' : 'Move up'}
                     disabled={busy || idx === 0}
                     onPress={() => setPages(reorderScanPages(pages, idx, idx - 1))}
                     style={[styles.miniBtn, { opacity: idx === 0 ? 0.35 : 1 }]}
@@ -386,7 +386,7 @@ function ScanSession() {
                   </Pressable>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="Đưa xuống"
+                    accessibilityLabel={vi ? 'Đưa xuống' : 'Move down'}
                     disabled={busy || idx === pages.length - 1}
                     onPress={() => setPages(reorderScanPages(pages, idx, idx + 1))}
                     style={[styles.miniBtn, { opacity: idx === pages.length - 1 ? 0.35 : 1 }]}
@@ -396,7 +396,7 @@ function ScanSession() {
                   {pg.uri ? (
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel="Xoay trang 90 độ"
+                      accessibilityLabel={vi ? 'Xoay trang 90 độ' : 'Rotate 90 degrees'}
                       disabled={busy}
                       onPress={() => void rotatePage90(pg)}
                       style={styles.miniBtn}
@@ -404,7 +404,7 @@ function ScanSession() {
                       <AppIcon name="refresh-circle-outline" size={17} color={palette.indigo} />
                     </Pressable>
                   ) : null}
-                  <Pressable accessibilityRole="button" accessibilityLabel="Chụp lại" disabled={busy} onPress={() => void chooseImage(true, pg.id)} style={styles.miniBtn}>
+                  <Pressable accessibilityRole="button" accessibilityLabel={vi ? 'Chụp lại' : 'Retake'} disabled={busy} onPress={() => void chooseImage(true, pg.id)} style={styles.miniBtn}>
                     <AppIcon name="camera-reverse-outline" size={15} color={palette.indigo} />
                   </Pressable>
                   <Pressable
@@ -416,7 +416,7 @@ function ScanSession() {
                   >
                     <AppIcon name="flag-outline" size={15} color={pg.needsReview ? '#D97706' : palette.inkMuted} />
                   </Pressable>
-                  <Pressable accessibilityRole="button" accessibilityLabel="Xóa mục" disabled={busy} onPress={() => setPages(removeScanPage(pages, pg.id))} style={styles.miniBtn}>
+                  <Pressable accessibilityRole="button" accessibilityLabel={vi ? 'Xóa mục' : 'Remove item'} disabled={busy} onPress={() => setPages(removeScanPage(pages, pg.id))} style={styles.miniBtn}>
                     <AppIcon name="trash-outline" size={15} color={palette.danger} />
                   </Pressable>
                 </View>
@@ -439,24 +439,26 @@ function ScanSession() {
 
       <View style={styles.review}>
         <Text style={[typography.title, { color: palette.ink }]}>
-          {pages.length ? 'Văn bản bổ sung' : 'Dán văn bản'}
+          {pages.length ? (vi ? 'Văn bản bổ sung' : 'Additional notes') : (vi ? 'Dán văn bản' : 'Paste text')}
         </Text>
         <TextInput
-          accessibilityLabel={pages.length ? 'Văn bản bổ sung' : 'Văn bản tài liệu'}
+          accessibilityLabel={vi ? (pages.length ? 'Văn bản bổ sung' : 'Văn bản tài liệu') : 'Document text'}
           value={text}
           onChangeText={setText}
           editable={!busy}
           multiline
           testID="source-text"
           textAlignVertical="top"
-          placeholder={pages.length ? 'Thêm đoạn ghi chú nếu cần…' : 'Dán ghi chú hoặc đoạn trích ở đây…'}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          placeholder={!vi ? 'Paste notes or an excerpt here…' : pages.length ? 'Thêm đoạn ghi chú nếu cần…' : 'Dán ghi chú hoặc đoạn trích ở đây…'}
           placeholderTextColor={palette.inkMuted}
-          style={[styles.textArea, { color: palette.ink, borderColor: palette.paperMuted, backgroundColor: palette.paperRaised }]}
+          style={[styles.textArea, { color: palette.ink, borderColor: focused ? palette.indigo : palette.paperMuted, backgroundColor: palette.paperRaised }]}
         />
         <Text style={[typography.caption, { color: sourceTooLong ? palette.danger : palette.inkMuted }]}>
-          {sourceTooLong
+          {!vi ? (sourceTooLong ? 'Over 30,000 characters. Shorten the text or deselect a page.' : tooShort ? 'Add at least 24 characters to continue.' : sourceText.length.toLocaleString('en-US') + ' / 30,000 characters') : sourceTooLong
             ? 'Nội dung vượt 30.000 ký tự. Hãy rút ngắn văn bản hoặc bỏ chọn một mục.'
-            : tooShort && sourceText ? 'Cần ít nhất 24 ký tự nội dung. Hãy thêm tài liệu.'
+            : tooShort ? 'Cần ít nhất 24 ký tự để tiếp tục.'
             : `${sourceText.length.toLocaleString('vi-VN')} / 30.000 ký tự`}
         </Text>
       </View>
@@ -464,10 +466,10 @@ function ScanSession() {
       {message ? <Text accessibilityRole="alert" style={[typography.body, { color: palette.danger }]}>{message}</Text> : null}
       <View style={styles.footer}>
         <Button testID="source-continue" disabled={busy || !sourceText || sourceTooLong || tooShort} icon="arrow-forward" fullWidth onPress={() => void continueToShape()}>
-          {busy ? 'Đang xử lý…' : 'Tiếp tục'}
+          {busy ? (vi ? 'Đang xử lý…' : 'Working…') : vi ? 'Thiết lập Quiz' : 'Quiz settings'}
         </Button>
         <Text style={[typography.caption, { color: palette.inkMuted }]}>
-          {signedIn
+          {!vi ? (signedIn ? 'Reviewed text is used to create questions and synced to your account.' : 'Review the content first. Sign in to use AI.') : signedIn
             ? 'Văn bản đã duyệt dùng để tạo câu hỏi và được đồng bộ với tài khoản.'
             : 'Bạn có thể duyệt nội dung trước. Khi muốn tạo bằng AI, hãy đăng nhập để tiếp tục với tài liệu này.'}
         </Text>
@@ -477,10 +479,8 @@ function ScanSession() {
 }
 
 const styles = StyleSheet.create({
-  screen: { maxWidth: 640 },
   intro: { gap: spacing.xs, marginTop: spacing.xs, marginBottom: spacing.lg },
-  heading: { fontSize: 28, lineHeight: 34 },
-  sources: { gap: spacing.xs },
+  sources: { gap: spacing.sm },
   fileButton: {
     minHeight: 68,
     flexDirection: 'row',
@@ -493,10 +493,10 @@ const styles = StyleSheet.create({
   },
   sourceCopy: { flex: 1, minWidth: 0 },
   captureRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
-  captureAction: { flex: 1, minWidth: 116 },
+  captureAction: { flex: 1, minWidth: 138 },
   ocrToggle: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minHeight: 44 },
   langWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
-  langChip: { paddingHorizontal: spacing.sm, minHeight: 38, justifyContent: 'center', borderRadius: radii.sm, borderWidth: 1 },
+  langChip: { paddingHorizontal: spacing.sm, minHeight: 44, justifyContent: 'center', borderRadius: radii.sm, borderWidth: 1 },
   review: { gap: spacing.xs, marginTop: spacing.lg, marginBottom: spacing.sm },
   footer: { gap: spacing.sm, marginTop: spacing.sm },
   sessionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, marginBottom: spacing.xs },
@@ -504,7 +504,7 @@ const styles = StyleSheet.create({
   pageTopRow: { gap: spacing.xs, marginBottom: spacing.xs },
   pageTitle: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minHeight: 36 },
   pageTools: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
-  miniBtn: { width: 36, height: 36, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  miniBtn: { width: 44, height: 44, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   pageEditor: { borderWidth: 1, borderRadius: radii.sm, padding: 8, minHeight: 54, maxHeight: 120, fontSize: 13 },
-  textArea: { minHeight: 110, borderWidth: 1, borderRadius: radii.sm, padding: spacing.md, fontSize: 15, lineHeight: 22 },
+  textArea: { minHeight: 128, borderWidth: 1, borderRadius: radii.sm, padding: spacing.md, fontSize: 15, lineHeight: 22 },
 });
