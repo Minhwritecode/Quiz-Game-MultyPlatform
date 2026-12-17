@@ -1,7 +1,8 @@
 import { randomUUID } from 'expo-crypto';
 import { AppIcon } from '@/shared/AppIcon';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { AnswerGate, canAdvance, keepsProgress } from '@/features/study/domain/sessionPolicy';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Badge, Button, Card, ProgressBar, Screen, TopBar, usePalette } from '@/shared/ui';
 import { useAssistantUiStore } from '@/core/state/useAssistantUiStore';
@@ -51,6 +52,8 @@ export default function StudyScreen() {
   const [sessionStartedAt, setSessionStartedAt] = useState(() => new Date().toISOString());
   const [questionStartedAt, setQuestionStartedAt] = useState(() => Date.now());
   const [attemptId,setAttemptId]=useState(randomUUID);
+  const gate = useRef(new AnswerGate());
+  useEffect(() => { gate.current.reset(revealed); }, [index, studyMode, revealed, attemptId]);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [progressLoaded, setProgressLoaded] = useState(false);
@@ -74,7 +77,7 @@ export default function StudyScreen() {
           setActiveQuestions(built.questions);
           setMissedCount(built.missedCount);
         }
-        if (rawProgress && questionSet && studyMode === 'sequential') {
+        if (rawProgress && questionSet && keepsProgress(studyMode) && !pastAttempts.some(a => a.id === rawProgress.attemptId)) {
           const safe = sanitizeStudyProgress(restoreSeedOptionOrder(rawProgress, questionSet), questionSet);
           setIndex(safe.currentIndex);
           setSelected(safe.selectedIndex);
@@ -89,6 +92,9 @@ export default function StudyScreen() {
           setAttemptId(restoredId);
         } else {
           const now = new Date().toISOString();
+          const freshId = randomUUID();
+          setAttemptId(freshId);
+          setQuestionStartedAt(Date.now());
           setIndex(0);
           setSelected(null);
           setRevealed(false);
@@ -96,7 +102,7 @@ export default function StudyScreen() {
           setSessionStartedAt(now);
           setTimeLeft(TIMED_SECONDS);
           if (studyMode === 'sequential') {
-            const initial: StudyProgress = { optionOrderVersion: 2, attemptId, questionSetId: setId, currentIndex: 0, selectedIndex: null, revealed: false, answers: [], startedAt: now, updatedAt: now };
+            const initial: StudyProgress = { optionOrderVersion: 2, attemptId: freshId, questionSetId: setId, currentIndex: 0, selectedIndex: null, revealed: false, answers: [], startedAt: now, updatedAt: now };
             await dependencies.study.saveProgress(initial).catch(() => undefined);
           }
         }
@@ -113,6 +119,7 @@ export default function StudyScreen() {
     if (studyMode !== 'timed' || !progressLoaded || revealed || !question) return;
     if (timeLeft <= 0) {
       const tid = setTimeout(() => {
+        if (!gate.current.reveal()) return;
         const timeoutAns: AttemptAnswer = {
           questionId: question.id,
           chosenIndex: null,
@@ -130,6 +137,7 @@ export default function StudyScreen() {
   }, [studyMode, progressLoaded, revealed, timeLeft, question]);
 
   const persistProgress = (progress: Omit<StudyProgress, 'updatedAt'>) => {
+    if (!keepsProgress(studyMode)) return;
     void dependencies.study.saveProgress({ ...progress, optionOrderVersion: 2, attemptId, updatedAt: new Date().toISOString() })
       .then(() => setSaveError(''))
       .catch(() => setSaveError(t.study.progressSaveError));
@@ -199,9 +207,10 @@ export default function StudyScreen() {
     try {
       setSaveError('');
       await dependencies.study.saveAttempt(attempt);
-      await dependencies.study.clearProgress(questionSet.id).catch(() => setSaveError(t.study.progressCleanupError));
+      if (keepsProgress(studyMode)) await dependencies.study.clearProgress(questionSet.id).catch(() => setSaveError(t.study.progressCleanupError));
       router.replace({ pathname: '/study/result', params: { setId: questionSet.id, attemptId: attempt.id } });
     } catch {
+      gate.current.reset(true);
       setSaveError('Không lưu được kết quả. Câu trả lời vẫn được giữ trên màn hình; hãy thử lại.');
     } finally {setSaving(false);}
   };
@@ -209,7 +218,7 @@ export default function StudyScreen() {
   const next = async () => {
     if (!revealed) {
       const answer = recordCurrentAnswer();
-      if (!answer) return;
+      if (!answer || !gate.current.reveal()) return;
       const updatedAnswers = [...answers.filter((item) => item.questionId !== question.id), answer];
       setAnswers(updatedAnswers);
       setRevealed(true);
@@ -234,6 +243,7 @@ export default function StudyScreen() {
       persistProgress({ questionSetId: questionSet.id, currentIndex: index, selectedIndex: selected, revealed: true, answers: updatedAnswers, startedAt: sessionStartedAt });
       return;
     }
+    if (!gate.current.advance()) return;
     const lastAnswer = answers.find((item) => item.questionId === question.id);
     if (index >= effectiveQuestions.length - 1) {
       if (!lastAnswer) return;
@@ -298,7 +308,13 @@ export default function StudyScreen() {
             return (
               <Pressable
                 key={m.id}
-                onPress={() => setStudyMode(m.id)}
+                testID={`study-mode-${m.id}`}
+                disabled={saving}
+                onPress={() => {
+                  if (active || saving) return;
+                  setProgressLoaded(false);
+                  setStudyMode(m.id);
+                }}
                 style={{
                   flexDirection: 'row',
                 alignItems: 'center',
@@ -392,6 +408,7 @@ export default function StudyScreen() {
             question={question}
             revealed={revealed}
             onComplete={(isCorrect, chosenIdx) => {
+              if (revealed || !gate.current.reveal()) return;
               const answer: AttemptAnswer = {
                 questionId: question.id,
                 chosenIndex: chosenIdx,
@@ -524,14 +541,14 @@ export default function StudyScreen() {
         <View style={{ marginTop: spacing.md, marginBottom: spacing.xxl }}>
           <Button
             testID="study-next"
-            disabled={selected === null || saving}
+            disabled={!canAdvance(selected, revealed, saving)}
             onPress={() => void next()}
             multiline
             fullWidth
             variant={revealed ? (currentAnsweredCorrect ? 'success' : 'primary') : 'primary'}
             icon={
               revealed
-                ? index === questionSet.questions.length - 1
+                ? index === effectiveQuestions.length - 1
                   ? 'trophy'
                   : 'arrow-forward'
                 : 'checkmark'
@@ -541,7 +558,7 @@ export default function StudyScreen() {
               ? t.study.savingAttempt
               : !revealed
               ? t.study.checkAnswer
-              : index === questionSet.questions.length - 1
+              : index === effectiveQuestions.length - 1
               ? t.study.finishStudy
               : t.study.nextQuestion}
           </Button>
