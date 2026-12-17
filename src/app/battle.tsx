@@ -678,6 +678,8 @@ export default function BattleScreen() {
                   onPress={async () => {
                     const firstSet = mergedLocalPool[0];
                     if (!firstSet) return;
+                    setBusy(true);
+                    try {
                     const created = await roomApi.create(
                       firstSet.id,
                       user?.displayName || 'Chủ phòng',
@@ -689,6 +691,9 @@ export default function BattleScreen() {
                       }
                     );
                     router.push({ pathname: '/multiplayer/host/[roomCode]', params: { roomCode: created.roomCode } });
+                    } catch {
+                      setError('Không thể mở phòng. Kiểm tra bộ đề và kết nối.');
+                    } finally { setBusy(false); }
                   }}
                 >
                   Mở Kahoot 1 Chạm
@@ -985,8 +990,7 @@ export default function BattleScreen() {
                                   try {
                                     const localMatch = mergedLocalPool.find(
                                       (item) =>
-                                        item.id === set.id ||
-                                        item.title.trim().toLowerCase() === set.title.trim().toLowerCase()
+                                        item.id === set.id
                                     );
                                     const resolvedSet =
                                       localMatch ??
@@ -1057,8 +1061,7 @@ export default function BattleScreen() {
                                   try {
                                     const localMatch = mergedLocalPool.find(
                                       (item) =>
-                                        item.id === set.id ||
-                                        item.title.trim().toLowerCase() === set.title.trim().toLowerCase()
+                                        item.id === set.id
                                     );
                                     const fullSet =
                                       localMatch ??

@@ -90,7 +90,7 @@ function wireRealtimeRoomSync() {
             p.playerId === payload.joinPlayer!.playerId ||
             p.nickname.toLowerCase() === payload.joinPlayer!.nickname.toLowerCase()
         );
-        if (!exists && room.players.length < cap) {
+        if (!exists && room.status === 'waiting' && room.players.length < cap && payload.joinPlayer.nickname.trim()) {
           room.players = [...room.players, { ...payload.joinPlayer, score: 0, isHost: false }];
           void persistKahootRoomSnapshot(room);
         }
@@ -135,34 +135,28 @@ export const roomApi = {
   ): Promise<{ roomCode: string; room: RoomData }> {
     wireRealtimeRoomSync();
     const mergedPool = getMergedQuestionSetPool();
-    const chosen =
-      options?.questionSet ??
-      mergedPool.find((s) => s.id === quizId || s.title === quizId) ??
-      mergedPool[0] ??
-      seedQuestionSets[0]!;
-
-    const code = generatePin();
-    const maxQuestions = Math.max(
-      1,
-      Math.min(chosen.questions.length, options?.questionCount ?? chosen.questions.length)
-    );
-    const secs = Math.max(5, options?.secondsPerQuestion ?? 20);
-    const maxP = Math.min(10, Math.max(2, options?.maxPlayers ?? 6));
-
-    const mappedQuestions = chosen.questions.slice(0, maxQuestions).map((q, idx) => {
-      const cleanOpts = (q.options ?? []).map((o) => String(o).trim()).filter(Boolean);
-      const opts =
-        cleanOpts.length >= 2
-          ? cleanOpts.slice(0, 4)
-          : ['Đáp án A', 'Đáp án B', 'Đáp án C', 'Đáp án D'];
-      return {
-        question: q.content?.trim() || `Câu hỏi ${idx + 1}`,
-        options: opts,
-        correctAnswer: Math.max(0, Math.min(opts.length - 1, q.correctIndex ?? 0)),
-        explanation: q.explanation,
-        codeSnippet: q.codeSnippet,
-      };
+    const chosen = options?.questionSet ?? mergedPool.find(s => s.id === quizId);
+    if (!chosen || !chosen.questions.length || !quizId) throw new Error('Không tìm thấy bộ đề có thể thi đấu.');
+    const requested = options?.questionCount ?? chosen.questions.length;
+    const secs = options?.secondsPerQuestion ?? 20;
+    const maxP = options?.maxPlayers ?? 6;
+    if (![requested, secs, maxP].every(Number.isSafeInteger) || requested < 1 || secs < 5 || secs > 300 || maxP < 2 || maxP > 10) {
+      throw new Error('Cấu hình phòng không hợp lệ.');
+    }
+    const mappedQuestions = chosen.questions.slice(0, requested).map(q => {
+      const answers = q.options.map(o => o.trim());
+      if (!q.content.trim() || answers.length < 2 || answers.length > 4 || answers.some(o => !o)
+        || new Set(answers.map(o => o.normalize('NFC').toLowerCase())).size !== answers.length
+        || !Number.isInteger(q.correctIndex) || !answers[q.correctIndex] || q.multiSelect
+        || (q.questionType && !['true_false','multiple_choice'].includes(q.questionType))) {
+        throw new Error('Hãy chọn bộ câu hỏi trắc nghiệm có một đáp án đúng.');
+      }
+      return { question: q.content.trim(), options: answers, correctAnswer: q.correctIndex,
+        explanation: q.explanation, codeSnippet: q.codeSnippet };
     });
+    let code = generatePin();
+    for (let n = 0; n < 8 && liveRooms.has(code); n++) code = generatePin();
+    if (liveRooms.has(code)) throw new Error('Chưa tạo được mã phòng. Hãy thử lại.');
 
     const cleanHost = hostName.trim() || 'Chủ phòng';
     const room: LiveKahootRoomState = {
@@ -213,9 +207,9 @@ export const roomApi = {
     wireRealtimeRoomSync();
     const code = (roomCode || '').trim().toUpperCase();
     const room = liveRooms.get(code);
-    if (!room) return null;
+    if (!room?.isHostInstance || room.status !== 'waiting') return null;
     if (typeof patch.maxPlayers === 'number') {
-      room.maxPlayers = Math.min(10, Math.max(2, patch.maxPlayers));
+      room.maxPlayers = Math.min(10, Math.max(2, room.players.length, patch.maxPlayers));
     }
     if (typeof patch.secondsPerQuestion === 'number') {
       room.secondsPerQuestion = Math.max(5, patch.secondsPerQuestion);
@@ -238,7 +232,8 @@ export const roomApi = {
   kickPlayer(roomCode: string, playerId: string): RoomData | null {
     const code = (roomCode || '').trim().toUpperCase();
     const room = liveRooms.get(code);
-    if (!room) return null;
+    if (!room?.isHostInstance || room.status !== 'waiting') return null;
+    if (room.players.some(p => p.playerId === playerId && p.isHost)) return null;
     room.players = room.players.filter((p) => p.playerId !== playerId);
     useMultiplayerStore.getState().setCurrentRoom({ ...room });
     void persistKahootRoomSnapshot(room);

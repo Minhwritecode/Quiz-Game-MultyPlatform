@@ -2,6 +2,7 @@ import { AppIcon } from '@/shared/AppIcon';
 import { useRouter } from 'expo-router';
 import { memo, useEffect, useMemo, useState } from 'react';
 import {
+  Alert,
   Image,
   Platform,
   Pressable,
@@ -184,11 +185,17 @@ export default function HomeScreen() {
     router.push({ pathname: '/multiplayer/join', params: { room: code } });
   };
 
+  const [creatingRoom, setCreatingRoom] = useState(false);
   const quickHostKahoot = async () => {
     const first = sets[0];
-    if (!first) return;
-    const created = await roomApi.create(first.id, user?.displayName || 'Chủ phòng');
-    router.push({ pathname: '/multiplayer/host/[roomCode]', params: { roomCode: created.roomCode } });
+    if (!first || creatingRoom) return;
+    setCreatingRoom(true);
+    try {
+      const created = await roomApi.create(first.id, user?.displayName || 'Chủ phòng', { questionSet: first });
+      router.push({ pathname: '/multiplayer/host/[roomCode]', params: { roomCode: created.roomCode } });
+    } catch {
+      Alert.alert('Không thể tạo phòng', 'Hãy kiểm tra kết nối và chọn bộ đề trắc nghiệm có một đáp án đúng.');
+    } finally { setCreatingRoom(false); }
   };
 
   useEffect(() => {
@@ -803,7 +810,7 @@ export default function HomeScreen() {
                 Vào phòng
               </Button>
             </View>
-            <Button variant="secondary" icon="add-circle-outline" onPress={() => void quickHostKahoot()} fullWidth>
+            <Button variant="secondary" icon="add-circle-outline" disabled={creatingRoom} onPress={() => void quickHostKahoot()} fullWidth>
               Mở phòng đấu mới
             </Button>
           </Card>
