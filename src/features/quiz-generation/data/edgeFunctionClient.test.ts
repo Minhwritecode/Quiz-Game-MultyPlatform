@@ -51,3 +51,24 @@ test('quota responses are shown as a safe actionable error', async () => {
     signal: new AbortController().signal, onQuestion: () => undefined,
   })).rejects.toMatchObject({ userMessage: 'Daily generation limit reached.' });
 });
+
+test.each([400,401,403,429,500,502,503])('HTTP %d never silently synthesizes questions or echoes a server body', async status => {
+  (fetch as jest.Mock).mockResolvedValue({ ok: false, status, json: async () => ({ error: 'PRIVATE' }) });
+  const onQuestion = jest.fn();
+  await expect(requestGeneratedQuestions(request, { requestId: 'x', signal: new AbortController().signal, onQuestion }))
+    .rejects.toMatchObject({ userMessage: expect.not.stringContaining('PRIVATE') });
+  expect(onQuestion).not.toHaveBeenCalled();
+});
+
+test('counts accepted questions instead of trusting the server count', async () => {
+  (fetch as jest.Mock).mockResolvedValue(streamResponse(event('question',{question}) + event('done',{ count: 2, complete: true })));
+  await expect(requestGeneratedQuestions(request, { requestId: 'x', signal: new AbortController().signal, onQuestion: jest.fn() }))
+    .resolves.toEqual({ count: 1, complete: false });
+});
+
+test('interruption retains delivered questions', async () => {
+  (fetch as jest.Mock).mockResolvedValue(streamResponse(event('question',{question})));
+  const onQuestion = jest.fn();
+  await expect(requestGeneratedQuestions(request, { requestId: 'x', signal: new AbortController().signal, onQuestion })).rejects.toThrow(/interrupted/);
+  expect(onQuestion).toHaveBeenCalledWith(expect.objectContaining({origin:'ai'}));
+});

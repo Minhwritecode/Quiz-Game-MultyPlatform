@@ -9,6 +9,7 @@ export type QuestionType =
   | 'open_text';
 
 export type Question = {
+  origin?: 'ai' | 'local' | 'manual';
   id: string;
   content: string;
   options: string[];
