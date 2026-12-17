@@ -32,7 +32,7 @@ export default function MultiplayerResultsScreen() {
           rank: idx + 1,
         }));
       setFallbackRoomPlayers(sorted);
-    });
+    }).catch(() => { if (active) setFallbackRoomPlayers([]); });
     return () => {
       active = false;
     };
@@ -43,7 +43,7 @@ export default function MultiplayerResultsScreen() {
       ? finalResults
       : fallbackRoomPlayers.length > 0
       ? fallbackRoomPlayers
-      : (currentRoom?.players ?? []).map((p, idx) => ({
+      : (currentRoom?.roomCode === roomCode ? currentRoom.players : []).map((p, idx) => ({
           playerId: p.playerId,
           nickname: p.nickname,
           score: p.score,
@@ -80,6 +80,7 @@ export default function MultiplayerResultsScreen() {
       <View style={styles.container}>
         <FlatList
           data={displayResults}
+          ListEmptyComponent={<Text>Chưa nhận được kết quả từ phòng.</Text>}
           keyExtractor={(item) => item.playerId}
           contentContainerStyle={{ paddingBottom: 60 }}
           ListHeaderComponent={

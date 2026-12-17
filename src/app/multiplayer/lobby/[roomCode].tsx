@@ -29,10 +29,10 @@ export default function LobbyRoomScreen() {
     }
     socket.emit(SOCKET_EVENTS.JOIN_ROOM, roomCode);
 
-    void roomApi.get(roomCode).then(setRoom);
+    void roomApi.get(roomCode).then(setRoom).catch(() => setRoom(null));
 
     const onParticipantsUpdated = () => {
-      void roomApi.get(roomCode).then(setRoom);
+      void roomApi.get(roomCode).then(setRoom).catch(() => setRoom(null));
     };
 
     const onQuizStarted = () => {
@@ -57,7 +57,8 @@ export default function LobbyRoomScreen() {
 
       <View style={styles.container}>
         <FlatList
-          data={room?.players || [{ playerId: 'me', nickname: nickname || 'Bạn', score: 0 }]}
+          data={room?.players ?? []}
+          ListEmptyComponent={<Text>Chưa nhận được danh sách người chơi.</Text>}
           keyExtractor={(item) => item.playerId}
           contentContainerStyle={{ paddingBottom: 60 }}
           ListHeaderComponent={

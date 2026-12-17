@@ -57,6 +57,8 @@ class SupabaseRealtimeSocket {
   }
 
   disconnect() {
+    this.connected = false;
+    this.dispatchLocal(SOCKET_EVENTS.DISCONNECT);
     this.channels.forEach((ch) => {
       removeRealtimeKahootChannel(ch);
     });
@@ -101,7 +103,7 @@ class SupabaseRealtimeSocket {
     if (this.channels.has(code)) return this.channels.get(code)!;
 
     const ch = createRealtimeKahootChannel(code, (type, data) => {
-      this.dispatchLocal(type, data);
+      if (this.activeRoomCode === code) this.dispatchLocal(type, data);
     });
     if (ch) {
       this.channels.set(code, ch);
@@ -112,7 +114,7 @@ class SupabaseRealtimeSocket {
   broadcast(roomCode: string, type: string, data?: any, includeSelf = true) {
     const code = (roomCode || this.activeRoomCode || '').trim().toUpperCase();
     if (includeSelf) {
-      this.dispatchLocal(type, data);
+      if (this.activeRoomCode === code) this.dispatchLocal(type, data);
     }
     if (!code) return;
     const ch = this.ensureChannel(code);

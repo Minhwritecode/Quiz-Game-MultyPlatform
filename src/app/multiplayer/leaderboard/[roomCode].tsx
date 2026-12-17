@@ -30,24 +30,14 @@ export default function MultiplayerLeaderboardScreen() {
   }, [roomCode, router]);
 
   useEffect(() => {
-    if (!autoAdvance) return;
+    if (!autoAdvance || !leaderboard.length) return;
     if (countdown <= 0) {
       const tid = setTimeout(() => handleNextQuestion(), 0);
       return () => clearTimeout(tid);
     }
     const timer = setInterval(() => setCountdown((c) => Math.max(0, c - 1)), 1000);
     return () => clearInterval(timer);
-  }, [autoAdvance, countdown, handleNextQuestion]);
-
-  // Fallback demo players if none provided yet
-  const displayList: LeaderboardPlayer[] =
-    leaderboard.length > 0
-      ? leaderboard
-      : [
-          { playerId: 'p1', nickname: 'Anh Minh', score: 240 },
-          { playerId: 'p2', nickname: 'Lan Chi', score: 180 },
-          { playerId: 'p3', nickname: 'Tuấn Khang', score: 120 },
-        ];
+  }, [autoAdvance, leaderboard.length, countdown, handleNextQuestion]);
 
   useEffect(() => {
     if (!roomCode) return;
@@ -82,7 +72,13 @@ export default function MultiplayerLeaderboardScreen() {
 
       <View style={styles.container}>
         <FlatList
-          data={displayList}
+          data={leaderboard}
+          ListEmptyComponent={<View>
+            <Text accessibilityLiveRegion="polite" style={{color: palette.inkMuted}}>
+              {socket.connected ? 'Đang chờ bảng điểm từ chủ phòng…' : 'Kết nối bị gián đoạn.'}
+            </Text>
+            <Button onPress={() => { socket.connect(); socket.emit(SOCKET_EVENTS.JOIN_ROOM, roomCode); }}>Kết nối lại</Button>
+          </View>}
           keyExtractor={(item) => item.playerId}
           contentContainerStyle={{ paddingBottom: 60 }}
           ListHeaderComponent={
@@ -142,7 +138,7 @@ export default function MultiplayerLeaderboardScreen() {
           <Button
             variant="reward"
             icon="arrow-forward-outline"
-            onPress={handleNextQuestion}
+            disabled={!leaderboard.length} onPress={handleNextQuestion}
           >
             {autoAdvance ? `Tiếp tục câu kế tiếp (${countdown}s) →` : 'Tiếp tục câu kế tiếp →'}
           </Button>

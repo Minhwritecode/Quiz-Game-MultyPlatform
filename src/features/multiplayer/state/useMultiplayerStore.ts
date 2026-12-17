@@ -28,10 +28,10 @@ export const useMultiplayerStore = create<MultiplayerState>((set) => ({
   autoAdvanceDelaySec: 5,
 
   setCurrentRoom: (room) => set({ currentRoom: room }),
-  setPlayerInfo: (roomCode, nickname) => set({ roomCode, nickname }),
-  setLeaderboard: (leaderboard) => set({ leaderboard }),
+  setPlayerInfo: (roomCode, nickname) => set(state => ({ roomCode, nickname, ...(state.roomCode !== roomCode ? { leaderboard: [], finalResults: [], currentRoom: null } : {}) })),
+  setLeaderboard: (leaderboard) => set({ leaderboard: [...new Map(leaderboard.map(p => [p.playerId, p])).values()] }),
   setFinalResults: (finalResults) => set({ finalResults }),
   setAutoAdvance: (autoAdvance) => set({ autoAdvance }),
   setAutoAdvanceDelaySec: (autoAdvanceDelaySec) => set({ autoAdvanceDelaySec }),
-  reset: () => set({ currentRoom: null, leaderboard: [], finalResults: [] }),
+  reset: () => set({ roomCode: '', nickname: 'Người chơi', currentRoom: null, leaderboard: [], finalResults: [] }),
 }));

@@ -91,7 +91,7 @@ function wireRealtimeRoomSync() {
             p.nickname.toLowerCase() === payload.joinPlayer!.nickname.toLowerCase()
         );
         if (!exists && room.players.length < cap) {
-          room.players = [...room.players, payload.joinPlayer];
+          room.players = [...room.players, { ...payload.joinPlayer, score: 0, isHost: false }];
           void persistKahootRoomSnapshot(room);
         }
       }
@@ -109,7 +109,7 @@ function wireRealtimeRoomSync() {
     if (!incoming?.roomCode) return;
     const code = incoming.roomCode.toUpperCase();
     const existing = liveRooms.get(code);
-    if (existing?.isHostInstance) return;
+    if (existing?.isHostInstance || (existing && existing.questionStartedAt > incoming.questionStartedAt)) return;
     const synced: LiveKahootRoomState = { ...incoming, isHostInstance: false };
     liveRooms.set(code, synced);
     useMultiplayerStore.getState().setCurrentRoom(synced);
@@ -271,7 +271,9 @@ export const roomApi = {
         socket.off(SOCKET_EVENTS.ROOM_SYNC_STATE, onSync);
         resolve();
       };
-      const onSync = () => finish();
+      const onSync = (event?: { room?: RoomData }) => {
+        if (event?.room?.roomCode.toUpperCase() === code) finish();
+      };
       socket.on(SOCKET_EVENTS.ROOM_SYNC_STATE, onSync);
       socket.broadcast(
         code,
@@ -279,48 +281,12 @@ export const roomApi = {
         { roomCode: code, joinPlayer: player },
         true
       );
-      setTimeout(finish, 900);
+      setTimeout(finish, 4000);
     });
 
-    let room = liveRooms.get(code);
-    if (!room) {
-      const defaultSet = getMergedQuestionSetPool()[0] ?? seedQuestionSets[0]!;
-      room = {
-        roomCode: code,
-        quizId: {
-          id: defaultSet.id,
-          title: defaultSet.title,
-          description: defaultSet.subject || 'Phòng Kahoot Nhanh',
-          questions: defaultSet.questions.map((q) => ({
-            question: q.content,
-            options: q.options.slice(0, 4),
-            correctAnswer: q.correctIndex,
-            explanation: q.explanation,
-            codeSnippet: q.codeSnippet,
-          })),
-        },
-        status: 'waiting',
-        currentQuestionIndex: 0,
-        secondsPerQuestion: 20,
-        timeLimit: 20,
-        maxPlayers: 6,
-        questionStartedAt: Date.now(),
-        answersByPlayer: {},
-        isHostInstance: true,
-        players: [
-          { playerId: 'host-auto', nickname: 'Chủ phòng Papyrus', score: 0, isHost: true },
-          player,
-        ],
-      };
-      liveRooms.set(code, room);
-    } else if (
-      !room.players.some(
-        (p) =>
-          p.playerId === playerId ||
-          p.nickname.toLowerCase() === player.nickname.toLowerCase()
-      )
-    ) {
-      room.players = [...room.players, player];
+    const room = liveRooms.get(code);
+    if (!room || room.status === 'ended' || !room.players.some(p => p.playerId === playerId)) {
+      throw new Error('Room did not confirm this player');
     }
 
     useMultiplayerStore.getState().setPlayerInfo(code, player.nickname);
@@ -352,7 +318,9 @@ export const roomApi = {
         socket.off(SOCKET_EVENTS.ROOM_SYNC_STATE, onSync);
         resolve();
       };
-      const onSync = () => finish();
+      const onSync = (event?: { room?: RoomData }) => {
+        if (event?.room?.roomCode.toUpperCase() === code) finish();
+      };
       socket.on(SOCKET_EVENTS.ROOM_SYNC_STATE, onSync);
       socket.broadcast(code, SOCKET_EVENTS.ROOM_SYNC_REQUEST, { roomCode: code }, false);
       setTimeout(finish, 650);
@@ -366,24 +334,6 @@ export const roomApi = {
       return storeCurrent;
     }
 
-    const fallbackSet = getMergedQuestionSetPool()[0] ?? seedQuestionSets[0]!;
-    return {
-      roomCode: code,
-      quizId: {
-        id: fallbackSet.id,
-        title: fallbackSet.title,
-        description: fallbackSet.subject || 'Phòng Quiz Trực tiếp',
-        questions: fallbackSet.questions.map((q) => ({
-          question: q.content,
-          options: q.options.slice(0, 4),
-          correctAnswer: q.correctIndex,
-          explanation: q.explanation,
-          codeSnippet: q.codeSnippet,
-        })),
-      },
-      status: 'waiting',
-      currentQuestionIndex: 0,
-      players: [],
-    };
+    throw new Error('Room unavailable');
   },
 };

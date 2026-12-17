@@ -87,7 +87,7 @@ export default function HostRoomScreen() {
         if (typeof data.reactionsEnabled === 'boolean') setReactionsEnabled(data.reactionsEnabled);
         setIsLoading(false);
       }
-    });
+    }).catch(() => { if (mounted) setIsLoading(false); });
 
     if (!socket.connected) {
       socket.connect();
