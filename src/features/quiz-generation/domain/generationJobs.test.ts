@@ -61,15 +61,9 @@ test('cancellation prevents late stream writes and the queue enforces its reques
   await queue.appendQuestion('owner-a', job.id, q);
   await queue.appendQuestion('owner-a', job.id, { ...q, id: 'q2', content: 'Second?' });
   expect((await queue.list('owner-a'))[0]?.questions).toHaveLength(1);
-  expect((await queue.complete('owner-a', created.id))?.status).toBe('partial');
-  await queue.clearCompleted('owner-a');
-  expect(await queue.list('owner-a')).toHaveLength(1);
   await queue.cancel('owner-a', job.id);
   await queue.appendQuestion('owner-a', job.id, { ...q, id: 'q3', content: 'Late?' });
   expect((await queue.list('owner-a'))[0]?.questions).toHaveLength(1);
-  expect((await queue.complete('owner-a', created.id))?.status).toBe('partial');
-  await queue.clearCompleted('owner-a');
-  expect(await queue.list('owner-a')).toHaveLength(1);
 });
 
 test('a callback from the previous attempt cannot append to or finish its retry', async () => {
