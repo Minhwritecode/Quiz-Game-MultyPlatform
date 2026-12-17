@@ -19,7 +19,7 @@ const job = z.object({
   metadata,
   request: z.object({ method: z.enum(['ai','local']).optional(), sourceText: z.string().min(1).max(30000), questionCount: z.number().int().min(1).max(30),
     difficulty: z.enum(['easy', 'medium', 'hard']), languageCode: z.enum(['vi', 'en']), excludeQuestions: z.array(z.string()).max(30).optional() }),
-  status: z.enum(['queued', 'running', 'failed', 'completed', 'cancelled']),
+  status: z.enum(['queued', 'running', 'failed', 'partial', 'completed', 'cancelled']),
   attempt: z.number().int().nonnegative(), retryAt: z.number().nonnegative(), createdAt: z.number(),
   updatedAt: z.number(), questions: z.array(question), initialQuestions: z.array(question).default([]),
   replaceQuestionId: z.string().optional(), error: z.string().optional(),

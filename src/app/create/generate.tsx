@@ -370,6 +370,9 @@ function GenerationEditor() {
   const partial = !manualMode && validCount > 0 && validCount < count && validCount === questions.length;
   const canGenerate = !busy && Boolean(account && dependencies.generation.configured && sourceText.trim());
   const vi = language === 'vi';
+  const jobLabels = vi
+    ? { queued: 'Đang chờ', running: 'Đang tạo', partial: 'Chưa đủ câu', failed: 'Gián đoạn', completed: 'Hoàn tất', cancelled: 'Đã hủy' }
+    : { queued: 'Queued', running: 'Generating', partial: 'Partial', failed: 'Interrupted', completed: 'Complete', cancelled: 'Cancelled' };
   const activeJob = queueJobs.find(job => job.id === selectedJobId);
   const running = busy && Boolean(generation.current || activeJob?.status === 'running');
   const failed = activeJob?.status === 'failed';
@@ -432,7 +435,7 @@ function GenerationEditor() {
         <View style={{ flex: 1 }}>
           <Text style={[typography.label, { color: palette.ink }]}>{job.metadata.title || (language === 'vi' ? 'Bộ đề chưa đặt tên' : 'Untitled question set')}</Text>
           <Text style={[typography.caption, { color: palette.inkMuted }]}>
-            {job.metadata.sourceDocumentTitle} · {job.status} · {job.questions.length}/{job.request.questionCount}
+            {job.metadata.sourceDocumentTitle} · {jobLabels[job.status]} · {job.questions.length}/{job.request.questionCount}
           </Text>
         </View>
         {job.id !== selectedJobId && <Button variant="ghost" disabled={busy} onPress={() => void openJob(job.id)}>

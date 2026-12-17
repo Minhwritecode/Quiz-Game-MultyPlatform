@@ -2,7 +2,7 @@ import { duplicatePrompt } from './quality';
 import { AppError } from '@/core/domain/failure';
 import { isValidQuestion, type GenerationRequest, type Question } from '@/core/domain/models';
 
-export type GenerationJobStatus = 'queued' | 'running' | 'failed' | 'completed' | 'cancelled';
+export type GenerationJobStatus = 'queued' | 'running' | 'failed' | 'partial' | 'completed' | 'cancelled';
 export type GenerationSetMetadata = { title: string; subject: string; tags: string[]; sourceDocumentId: string | null; sourceDocumentTitle: string };
 export type GenerationReview = { metadata: GenerationSetMetadata; questions: Question[]; count: number };
 export type GenerationJob = {
@@ -132,7 +132,7 @@ export class GenerationJobs {
 
   complete(owner: string, id: string, requestId?: string): Promise<GenerationJob | null> {
     return this.update(owner, id, job => job.status !== 'running' || (requestId && job.requestId !== requestId)
-      ? job : { ...job, status: 'completed', retryAt: 0, error: undefined });
+      ? job : { ...job, status: job.questions.length < job.request.questionCount ? 'partial' : 'completed', retryAt: 0, error: undefined });
   }
 
   retry(owner: string, id: string): Promise<GenerationJob | null> {
