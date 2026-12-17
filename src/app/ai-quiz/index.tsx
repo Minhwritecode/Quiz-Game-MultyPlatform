@@ -22,7 +22,7 @@ import { useKnowledgeSpacesStore } from '@/features/ai-quiz/state/useKnowledgeSp
 
 export default function AiQuizScreen() {
   const router = useRouter();
-  const palette = usePalette();
+  const palette = usePalette(true);
   const {
     generatedQuiz,
     history,
@@ -177,7 +177,7 @@ export default function AiQuizScreen() {
   };
 
   return (
-    <Screen scroll={false}>
+    <Screen notebook maxWidth={760} scroll={false}>
       <TopBar
         title="AI Quiz Generator"
         action={tokenBalance !== null ? <Badge tone="reward">⚡ {tokenBalance} AI Token</Badge> : undefined}

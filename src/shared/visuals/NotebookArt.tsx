@@ -35,7 +35,7 @@ export const NotebookArt = memo(function NotebookArt({ size }: { size: number })
 const bindings = ['#24478A', '#9B4632', '#21675F', '#554480', '#814E18'];
 
 export function BookSpine({ subject }: { subject: string }) {
-  const hash = Array.from(subject.normalize('NFC')).reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 0);
+  const hash = Array.from(subject.normalize('NFC')).reduce((h, ch) => (h * 37 + ch.charCodeAt(0)) >>> 0, 0);
   return (
     <Svg width={45} height={56} viewBox="0 0 45 56" accessible={false} aria-hidden>
       <Rect x={2} y={4} width={40} height={50} rx={4} fill={ink}/>
