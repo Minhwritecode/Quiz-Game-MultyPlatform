@@ -15,7 +15,7 @@ import {
 } from 'react-native';
 import { AppIcon } from '@/shared/AppIcon';
 import { useRouter } from 'expo-router';
-import { isStoryActive24h, formatStoryElapsedVi, STORY_GRADIENTS, type ScholarStory } from '../domain/models';
+import { isStoryActive24h, STORY_TTL_MS, formatStoryElapsedVi, STORY_GRADIENTS, type ScholarStory } from '../domain/models';
 import { useCommunityStore } from '../state/useCommunityStore';
 import { useAuthStore } from '@/core/state/useAuthStore';
 import { useSocialStore } from '@/features/social/state/useSocialStore';
@@ -57,7 +57,24 @@ export function StoryViewerModal({
   onReact: (storyId: string, emoji: string) => void;
   onDirectMessage?: (author: { id: string; name: string; replyText?: string }) => void;
 }) {
-  const slideList = stories && stories.length > 0 ? stories : story ? [story] : [];
+  const current = useCommunityStore(s => s.stories);
+  const [, refresh] = useState(0);
+  const requested = stories?.length ? stories : story ? [story] : [];
+  const slideList = requested.flatMap(({ id }) => {
+    const item = current.find(s => s.id === id);
+    return item && (item.pinnedOnProfile || isStoryActive24h(item)) ? [item] : [];
+  });
+  const expires = slideList.reduce((next, item) => {
+    if (item.pinnedOnProfile) return next;
+    const expiry = Date.parse(item.expiresAt ?? '');
+    return Math.min(next, Number.isFinite(expiry) ? expiry : Date.parse(item.createdAt) + STORY_TTL_MS);
+  }, Infinity);
+  useEffect(() => {
+    if (!slideList.length && requested.length) onClose();
+    if (!Number.isFinite(expires)) return;
+    const timer = setTimeout(() => refresh(n => n + 1), Math.max(1, expires - Date.now()));
+    return () => clearTimeout(timer);
+  }, [expires, onClose, slideList.length, requested.length]);
   if (slideList.length === 0) return null;
   const firstUnreadIdx = slideList.findIndex(
     (s) => s.authorId !== viewerId && (!Array.isArray(s.viewedByIds) || !s.viewedByIds.includes(viewerId))
@@ -70,7 +87,7 @@ export function StoryViewerModal({
         : slideList[0]?.authorId === viewerId
           ? slideList.length - 1
           : 0;
-  const groupKey = `${slideList.map((s) => s.id).join('|')}::${defaultIdx}`;
+  const groupKey = `${slideList.map((s) => s.id).join('|')}::${viewerId}`;
   return (
     <StoryViewerModalInner
       key={groupKey}
@@ -129,8 +146,7 @@ function StoryViewerModalInner({
     onMarkViewedRef.current = onMarkViewed;
   }, [onMarkViewed]);
 
-  const rawSlide = slides[activeIndex] ?? slides[0]!;
-  const story = storeStories.find((s) => s.id === rawSlide.id) ?? rawSlide;
+  const story = slides[activeIndex] ?? slides[0]!;
   const isOwnStory = Boolean(viewerId && viewerId !== 'guest' && story.authorId === viewerId);
   const safeAuthorName = story.authorName?.trim() || 'Thành viên Papyrus';
   const safeGrad: [string, string] =
