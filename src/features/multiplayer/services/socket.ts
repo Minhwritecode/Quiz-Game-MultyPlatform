@@ -24,6 +24,7 @@ export const SOCKET_EVENTS = {
   END_QUIZ: 'end-quiz',
 
   // Game Play
+  ANSWER_ACCEPTED: 'answer-accepted',
   SUBMIT_ANSWER: 'submit-answer',
   NEXT_QUESTION: 'next-question',
   QUESTION_ENDED: 'question-ended',

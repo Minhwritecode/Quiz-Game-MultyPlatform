@@ -133,11 +133,8 @@ export default function HostRoomScreen() {
       readTimeSec,
       reactionsEnabled,
     });
+    // QUIZ_STARTED owns navigation on both the host and guest.
     gameApi.startQuiz(roomCode);
-    router.push({
-      pathname: '/multiplayer/question/[roomCode]',
-      params: { roomCode },
-    });
   };
 
   const handlePause = () => {

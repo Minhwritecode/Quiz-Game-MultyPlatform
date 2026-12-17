@@ -275,7 +275,7 @@ export const roomApi = {
       const onSync = (event?: { room?: RoomData }) => {
         if (event?.room?.roomCode === code && event.room.players.some(p => p.playerId === playerId)) finish();
       };
-      const timeout = setTimeout(finish, 4500);
+      const timeout = setTimeout(finish, 4000);
       const retry = setInterval(request, 1250);
       socket.on(SOCKET_EVENTS.ROOM_SYNC_STATE, onSync);
       request();
