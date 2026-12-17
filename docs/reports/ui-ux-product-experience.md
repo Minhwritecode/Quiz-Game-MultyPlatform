@@ -135,3 +135,22 @@ Danh sách đến trước commit báo cáo. Dùng git log --reverse --oneline d
 - src/shared/visuals/NotebookArt.tsx
 - src/shared/visuals/showcaseAvailable.ts
 - src/shared/visuals/showcaseAvailable.web.ts
+
+## Bổ sung 3.1 · Đồng bộ giao diện sau f843553
+
+Notebook trở thành mặc định của Screen và usePalette. Hai màn hình câu hỏi cá nhân và phòng đấu dùng ClassicStudyTheme để giữ nguyên giao diện cũ. Đăng nhập và quản trị giữ nền tối, thêm lưới giấy. Các màn tự vẽ hoặc dùng màu cố định vẫn cần rà riêng.
+
+- [x] Xếp hạng toàn ứng dụng ở 320, 390 và 1440 px. Nới giới hạn danh sách lên 1024 px, phân nhóm bộ lọc, đánh dấu ba hạng đầu. Khi nguồn toàn cầu offline, hiện nhãn minh họa, bỏ dòng điểm cá nhân mô phỏng trước phân trang và khóa hồ sơ mẫu.
+- [x] Chụp web ở 320 và 1440 px cho Home, đăng nhập, bạn bè, cài đặt, pháp lý, đồng bộ, PDF chưa cấu hình, giới thiệu, cổng quản trị và lịch sử.
+- [x] Chụp web ở 390 và 1280 px cho cộng đồng, hồ sơ, tin nhắn, thi đấu và vào phòng. Nội dung chữ câu đầu trước và sau chấm trùng bản đối chứng 375 px.
+- [x] TypeScript, ESLint, Jest 60 suite và 208 test, release 4/4, kiến trúc 5/5, export web offline và git diff --check.
+- [ ] Kiểm tra bảng điểm thật, tài khoản có quyền, nội dung PDF nhúng, các modal, game và route động với dữ liệu phù hợp. Chưa xác minh thiết bị thật. Ảnh khách không chứng minh các thao tác backend hoạt động.
+
+Ảnh ngoài Git trong consistency/index.html. Các commit triển khai gồm
+
+- b4fcd4b feat(theme): default shared screens to notebook and isolate classic question views
+- 05db1e7 feat(leaderboard): widen standings and group score, streak and medal rows
+- 9749554 fix(rankings): label offline standings and omit the simulated personal score
+- 40fa004 feat(auth): align entry and admin surfaces with dark paper and fit narrow tabs
+- c996284 feat(layout): constrain reading widths and simplify PDF and landing states
+- 44295cb fix(leaderboard): remove synthetic personal rows before pagination
