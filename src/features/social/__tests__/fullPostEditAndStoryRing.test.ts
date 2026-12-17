@@ -20,11 +20,11 @@ describe('Full Post Editing & Story Video Cloud Persistence', () => {
   const editorId = '616852d7-99dd-4e04-9e94-c4e362e61222';
 
   beforeEach(() => {
-    useSocialStore.setState({ posts: [] });
+    useSocialStore.setState({ activeScopeUserId:editorId, posts: [] });
     useCommunityStore.setState({ stories: [] });
   });
 
-  it('edits all post fields including media, poll, quiz, code, debate, spoiler, and audience', () => {
+  it('edits all post fields including media, poll, quiz, code, debate, spoiler, and audience', async () => {
     const created = useSocialStore.getState().createSocialPost({
       authorId: editorId,
       authorName: 'Minh Michael',
@@ -40,6 +40,7 @@ describe('Full Post Editing & Story Video Cloud Persistence', () => {
 
     expect(created).not.toBeNull();
     const postId = created!.id;
+    await useSocialStore.getState().waitForPost(postId);
 
     const ok = useSocialStore.getState().editSocialPost(postId, editorId, {
       postKind: 'debate',

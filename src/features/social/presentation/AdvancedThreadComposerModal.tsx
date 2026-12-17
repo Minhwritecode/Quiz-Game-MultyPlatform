@@ -93,8 +93,8 @@ export function AdvancedThreadComposerModal({
     mentionedUserIds: string[];
     locationLabel: string | null;
     scheduledFor: string | null;
-  }) => void;
-  onSaveEditedPost?: (postId: string, patch: EditSocialPostPatch) => void;
+  }) => void | Promise<boolean | void>;
+  onSaveEditedPost?: (postId: string, patch: EditSocialPostPatch) => void | Promise<boolean | void>;
 }) {
   if (!visible) return null;
   const modalKey = `${viewerId}-${editingPost?.id ?? quotedPost?.id ?? 'new'}-${initialPrefill?.text?.slice(0, 24) ?? ''}`;
@@ -145,7 +145,7 @@ function ComposerInner({
   onSaveDraft: (draft: ComposerDraftPayload | null) => void;
   onClose: () => void;
   onPublish: Parameters<typeof AdvancedThreadComposerModal>[0]['onPublish'];
-  onSaveEditedPost?: (postId: string, patch: EditSocialPostPatch) => void;
+  onSaveEditedPost?: (postId: string, patch: EditSocialPostPatch) => void | Promise<boolean | void>;
 }) {
   const palette = usePalette();
   const isEditing = Boolean(editingPost);
@@ -372,7 +372,11 @@ function ComposerInner({
     }
   };
 
-  const handlePublishClick = () => {
+  const [publishing,setPublishing] = useState(false);
+  const handlePublishClick = async () => {
+    if (publishing) return;
+    setPublishing(true);
+    try {
     const cleanedParts = threadParts.map((p) => p.trim()).filter(Boolean);
     if (cleanedParts.length === 0 && mediaItems.length > 0) {
       cleanedParts.push('');
@@ -440,7 +444,7 @@ function ComposerInner({
       cleanedParts.filter(Boolean).length > 0 ? cleanedParts.filter(Boolean) : ['Chia sẻ mới'];
 
     if (editingPost && onSaveEditedPost) {
-      onSaveEditedPost(editingPost.id, {
+      const saved = await onSaveEditedPost(editingPost.id, {
         postKind: isAnonymous ? 'anonymous' : postKind,
         threadParts: resolvedThreadParts,
         longFormBody: showLongForm && longFormBody.trim() ? longFormBody.trim() : undefined,
@@ -460,7 +464,7 @@ function ComposerInner({
         mentionedUserIds: mentionedIds,
         locationLabel: locationLabel.trim() || null,
       });
-      onClose();
+      if (saved !== false) onClose();
       return;
     }
 
@@ -469,7 +473,7 @@ function ComposerInner({
         ? new Date(Date.now() + Number(scheduleMinutesFromNow) * 60_000).toISOString()
         : null;
 
-    onPublish({
+    const saved = await onPublish({
       postKind: isAnonymous ? 'anonymous' : postKind,
       threadParts: resolvedThreadParts,
       longFormBody: showLongForm && longFormBody.trim() ? longFormBody.trim() : undefined,
@@ -493,10 +497,12 @@ function ComposerInner({
       scheduledFor,
     });
 
+    if (saved === false) return;
     if (!quotedPost && !initialPrefill) {
       onSaveDraft(null);
     }
     onClose();
+    } finally { setPublishing(false); }
   };
 
   return (

@@ -678,7 +678,10 @@ export default function CommunityScreen() {
         onDeleteOrArchive={(pid, mode) => {
           if (!requireSignedIn('quản lý bài viết')) return;
           deleteOrArchivePost(pid, viewerId, mode);
-          notifyToast(mode === 'archive' ? 'Đã lưu trữ bài viết.' : 'Đã xóa bài viết.');
+          void useSocialStore.getState().waitForPost(pid).then(saved=> {
+            if (!saved) { notifyToast('Không cập nhật được bài viết.'); return; }
+            notifyToast(mode === 'archive' ? 'Đã lưu trữ bài viết.' : 'Đã xóa bài viết.');
+          });
         }}
         onSummarizeAi={(pid) => summarizePostWithAi(pid)}
         onVotePoll={(pid, optId) => {
@@ -708,13 +711,16 @@ export default function CommunityScreen() {
         }}
         onAddReply={(input) => {
           if (!requireSignedIn('bình luận')) return;
-          addThreadedReply({
+          const comment = addThreadedReply({
             ...input,
             authorId: viewerId,
             authorName: viewerName,
             authorAvatar: viewerAvatar,
           });
-          addBonusXp(5);
+          if (comment) void useSocialStore.getState().waitForPost(input.postId).then(ok=>{
+            if (ok) addBonusXp(5);
+            else notifyToast('Không gửi được bình luận.');
+          });
         }}
         onEditOrDeleteComment={(pid, cid, newContent) =>
           editOrDeleteComment(pid, cid, viewerId, newContent)
@@ -2367,13 +2373,16 @@ export default function CommunityScreen() {
           setEditingPost(null);
           setComposerPrefill(null);
         }}
-        onSaveEditedPost={(pid, patch) => {
+        onSaveEditedPost={async (pid, patch) => {
           if (!requireSignedIn('chỉnh sửa bài viết')) return;
-          editSocialPost(pid, viewerId, patch);
+          if (!editSocialPost(pid, viewerId, patch) || !await useSocialStore.getState().waitForPost(pid)) {
+            notifyToast('Không lưu được thay đổi. Hãy thử lại.');
+            return false;
+          }
           setEditingPost(null);
           notifyToast('Đã cập nhật toàn bộ bài viết.');
         }}
-        onPublish={(payload) => {
+        onPublish={async (payload) => {
           if (!requireSignedIn('đăng bài viết')) return;
           const created = createSocialPost({
             authorId: viewerId,
@@ -2402,7 +2411,10 @@ export default function CommunityScreen() {
             scheduledFor: payload.scheduledFor,
             ghostHours: payload.postKind === 'ghost' ? 24 : undefined,
           });
-          if (!created) return;
+          if (!created || !await useSocialStore.getState().waitForPost(created.id)) {
+            notifyToast('Chưa đăng được bài. Nội dung vẫn còn trong trình soạn thảo.');
+            return false;
+          }
           addBonusXp(15);
           setQuotedPost(null);
           setComposerPrefill(null);

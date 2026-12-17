@@ -1,4 +1,4 @@
-import { persistChatMessageToSupabase, fetchSocialHydrationSnapshot } from '@/composition/social';
+import { persistSocialPostToSupabase, persistChatMessageToSupabase, fetchSocialHydrationSnapshot } from '@/composition/social';
 import { answerLocally } from '@/features/assistant/data/localTutor';
 import {
   groupStoriesByAuthor,
@@ -364,6 +364,11 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
     expect(u1.id).not.toBe(u2.id);
     expect(u1.major).not.toBe(u2.major);
 
+    store.joinOrLeaveCommunity('comm-software-ai', {
+      id: 'user-khanh-1',
+      name: 'Khánh Linh',
+      avatar: null,
+    });
     const post = store.createSocialPost({
       authorId: 'user-khanh-1',
       authorName: 'Khánh Linh',
@@ -371,11 +376,6 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
       communityId: 'comm-software-ai',
       threadParts: ['Kiến trúc hệ thống phân tán'],
     })!;
-    store.joinOrLeaveCommunity('comm-software-ai', {
-      id: 'user-khanh-1',
-      name: 'Khánh Linh',
-      avatar: null,
-    });
     store.addThreadedReply({
       postId: post.id,
       parentCommentId: null,
@@ -426,6 +426,7 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
       isPrivateAccount: true,
     });
 
+    useSocialStore.setState({activeScopeUserId:'user-bob'});
     const bobPost = store.createSocialPost({
       authorId: 'user-bob',
       authorName: 'Bob Lê',
@@ -473,7 +474,7 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
     expect(canViewerReplyToPost(bobPost, 'user-alice', graphAfterBlock)).toBe(false);
   });
 
-  it('Section 5 & 16.5: Draft auto-save isolation, Edit History, Scheduled publish, Ghost expiry & Anonymous masking', () => {
+  it('Section 5 & 16.5: Draft auto-save isolation, Edit History, Scheduled publish, Ghost expiry & Anonymous masking', async () => {
     const store = useSocialStore.getState();
 
     store.switchAccountScope('user-a');
@@ -507,6 +508,8 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
     expect(guestSlice.favouritePostIds).toHaveLength(0);
 
     const futureSchedule = new Date(Date.now() + 60_000).toISOString();
+    useSocialStore.setState({activeScopeUserId:'user-a'});
+    jest.mocked(persistSocialPostToSupabase).mockResolvedValueOnce(true);
     const scheduled = store.createSocialPost({
       authorId: 'user-a',
       authorName: 'User A',
@@ -553,6 +556,7 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
     const modView = projectSafePostForViewer(anon, 'admin-1', true);
     expect(modView.authorName).toContain('User A Thật');
 
+    await store.waitForPost(scheduled.id);
     expect(store.editSocialPost(scheduled.id, 'user-a', ['Nội dung cập nhật v2'])).toBe(true);
     const edited = useSocialStore.getState().posts.find((p) => p.id === scheduled.id)!;
     expect(edited.threadParts[0]).toBe('Nội dung cập nhật v2');
@@ -570,6 +574,7 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
     store.ensureUserProfile({ id: 'author-1', displayName: 'Minh Quân', major: 'CNTT' });
     store.ensureUserProfile({ id: 'voter-1', displayName: 'Hải Anh', major: 'CNTT' });
 
+    useSocialStore.setState({activeScopeUserId:'author-1'});
     const pollPost = store.createSocialPost({
       authorId: 'author-1',
       authorName: 'Minh Quân',
@@ -653,6 +658,7 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
 
   it('Section 13 & 14.8: Moderation workflow + Appeals restoration + Admin Document Gift distribution & Audit Logs', async () => {
     const store = useSocialStore.getState();
+    useSocialStore.setState({activeScopeUserId:'user-haianh'});
     const targetPost = store.createSocialPost({
       authorId: 'user-haianh',
       authorName: 'Hải Anh',
@@ -743,4 +749,22 @@ it('rejects forged messages and retries a failed send with the original ID', asy
   expect(messages()).toHaveLength(1);
   expect(messages()[0]?.deliveryStatus).toBe('sent');
   expect(api.mock.calls.map(([,m])=>m.id)).toEqual([msg.id,msg.id]);
+});
+
+it('checks active author and rolls back rejected edits and deletes', async () => {
+  const s = useSocialStore.getState();
+  s.switchAccountScope('author-test');
+  const input = {authorId:'author-test',authorName:'Author',authorAvatar:null,threadParts:['original']};
+  expect(s.createSocialPost({...input,authorId:'forged'})).toBeNull();
+  expect(s.createSocialPost({...input,threadParts:['  ']})).toBeNull();
+  jest.mocked(persistSocialPostToSupabase).mockResolvedValueOnce(true);
+  const post = s.createSocialPost(input)!;
+  expect(await s.waitForPost(post.id)).toBe(true);
+  expect(s.editSocialPost(post.id,'other',['hijack'])).toBe(false);
+  expect(s.editSocialPost(post.id,input.authorId,['edited'])).toBe(true);
+  expect(await s.waitForPost(post.id)).toBe(false);
+  expect(useSocialStore.getState().posts[0]?.threadParts).toEqual(['original']);
+  s.deleteOrArchivePost(post.id,input.authorId,'delete');
+  expect(await s.waitForPost(post.id)).toBe(false);
+  expect(useSocialStore.getState().posts[0]?.lifecycleStatus).toBe('published');
 });

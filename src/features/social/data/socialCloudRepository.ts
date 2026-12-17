@@ -587,7 +587,8 @@ export async function persistSocialPostToSupabase(post: SocialPostItem): Promise
   if (!supabase) return false;
   try {
     const uid = await getAuthenticatedUserId();
-    if (!uid) return false;
+    if (!uid || (post.internalAuthorId || post.authorId) !== uid || !isValidUuid(post.id) ||
+        post.mediaItems.some(m => /^(blob:|file:|data:|content:|idb-video:)/.test(m.uri))) return false;
 
     const cleanMedia = post.mediaItems.filter((m) => !m.uri.startsWith('blob:'));
     const fullRow: Record<string, unknown> = {
@@ -625,57 +626,31 @@ export async function persistSocialPostToSupabase(post: SocialPostItem): Promise
       attached_quiz: post.attachedQuiz ?? null,
       code_snippet: post.codeSnippet ?? null,
       link_preview: post.linkPreview ?? null,
-      reactions_map: post.reactions ?? {},
-      reposted_by_ids: post.repostedByIds ?? [],
-      comments_snapshot: post.comments ?? [],
+
     };
 
     const { error } = await supabase.from('social_posts').upsert(fullRow);
     if (!error) return true;
 
-    // Graceful fallback if optional snapshot columns are not yet applied remotely
-    const minimalRow = {
-      id: isValidUuid(post.id) ? post.id : undefined,
-      author_id: uid,
-      community_id: isValidUuid(post.communityId) ? post.communityId : null,
-      post_kind: post.postKind,
-      content: post.threadParts.join('\n\n'),
-      thread_parts: post.threadParts,
-      long_form_body: post.longFormBody ?? null,
-      media_items: cleanMedia,
-      is_spoiler: post.isSpoiler,
-      spoiler_warning: post.spoilerWarning ?? '',
-      is_anonymous: post.isAnonymous,
-      audience: post.audience,
-      selected_audience_ids: post.selectedAudienceIds.filter(isValidUuid),
-      reply_permission: post.replyPermission,
-      topics: post.topics,
-      hashtags: post.hashtags,
-      location_label: post.locationLabel ?? null,
-      lifecycle_status: post.lifecycleStatus,
-      scheduled_for: post.scheduledFor ?? null,
-      expires_at: post.expiresAt ?? null,
-    };
-    const retry = await supabase.from('social_posts').upsert(minimalRow);
-    return !retry.error;
+    return false;
   } catch {
     return false;
   }
 }
 
-export async function syncPostEngagementToSupabase(post: SocialPostItem): Promise<boolean> {
+export async function syncPostEngagementToSupabase(post: SocialPostItem, removedId?:string): Promise<boolean> {
   if (!supabase || !isValidUuid(post.id)) return false;
   try {
     const uid = await getAuthenticatedUserId();
     if (!uid) return false;
-    const { error } = await supabase.rpc('sync_social_post_engagement', {
+    const { data, error } = await supabase.rpc('sync_social_post_engagement', {
       p_post_id: post.id,
       p_reactions_map: post.reactions ?? {},
-      p_comments_snapshot: post.comments ?? [],
+      p_comments_snapshot: removedId ? [...post.comments,{postId:post.id,id:removedId,remove:true}] : post.comments ?? [],
       p_poll_snapshot: post.poll ?? null,
       p_reposted_by_ids: post.repostedByIds ?? [],
     });
-    return !error;
+    return !error && data === true;
   } catch {
     return false;
   }

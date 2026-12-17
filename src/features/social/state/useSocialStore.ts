@@ -52,7 +52,7 @@ import type {
   UserRelationType,
   YourAlgoConfig,
 } from '../domain/models';
-import { areUsersBlocked, areUsersFriends } from '../domain/rankingAndPermissions';
+import { canViewerAccessPost, canViewerReplyToPost, areUsersBlocked, areUsersFriends } from '../domain/rankingAndPermissions';
 
 const LEGACY_FAKE_USER_IDS = new Set([
   'scholar-khanh',
@@ -337,6 +337,7 @@ interface SocialStoreState {
   // Composer Drafts & Post Lifecycle
   saveComposerDraft: (userId: string, draft: ComposerDraftPayload | null) => void;
   runScheduledAndGhostSweep: () => void;
+  waitForPost: (id:string)=>Promise<boolean>;
   createSocialPost: (input: {
     authorId: string;
     authorName: string;
@@ -589,11 +590,29 @@ export const useSocialStore = create<SocialStoreState>()(
   persist(
     (set, get) => {
       let hydration = 0;
+      const writes = new Map<string,Promise<boolean>>();
+      const save = (post:SocialPostItem, before?:SocialPostItem, engagement=false) => {
+        const scope = get().activeScopeUserId;
+        const request = engagement ? syncPostEngagementToSupabase : persistSocialPostToSupabase;
+        const pending = Promise.resolve(request(post)).catch(()=>false).then(ok=>{
+          if (writes.get(post.id) === pending) writes.delete(post.id);
+          if (get().activeScopeUserId !== scope) return false;
+          if (!ok) {
+            set(s=>({posts:s.posts.flatMap(p=>p!==post ? [p] : before ? [before] : [])}));
+            return false;
+          }
+          hydration++;
+          broadcastCommunityEvent({type:'new-post'});
+          return true;
+        });
+        writes.set(post.id,pending);
+      };
       const alertedMessageIds = new Set<string>();
       const getSlice = (state: SocialStoreState, uid: string): ScopedUserSlice =>
         state.userSlices[uid] ?? emptyScopedSlice(uid);
 
       return {
+        waitForPost: id => writes.get(id) ?? Promise.resolve(false),
         activeScopeUserId: 'guest',
         profilesById: {},
         follows: [],
@@ -1013,11 +1032,12 @@ export const useSocialStore = create<SocialStoreState>()(
             // Merge posts by id (remote wins metadata while keeping any unsynced local posts)
             const postMap = new Map<string, SocialPostItem>();
             for (const lp of state.posts) {
-              if (!LEGACY_FAKE_POST_IDS.has(lp.id) && !LEGACY_FAKE_USER_IDS.has(lp.authorId)) {
+              if ((writes.has(lp.id) || lp.authorId === scope) && !LEGACY_FAKE_POST_IDS.has(lp.id) && !LEGACY_FAKE_USER_IDS.has(lp.authorId)) {
                 postMap.set(lp.id, lp);
               }
             }
             for (const rp of snap.posts) {
+              if (writes.has(rp.id) || areUsersBlocked(scope, rp.authorId, state)) continue;
               const prev = postMap.get(rp.id);
               postMap.set(
                 rp.id,
@@ -1381,6 +1401,10 @@ export const useSocialStore = create<SocialStoreState>()(
           const comm = input.communityId
             ? get().communities.find((c) => c.id === input.communityId)
             : undefined;
+          if (input.authorId !== get().activeScopeUserId ||
+             (input.communityId && !comm?.members.some(m=>m.userId===input.authorId)) ||
+             (!input.threadParts.some(t=>t.trim()) && !input.longFormBody?.trim() && !input.poll &&
+               !input.attachedQuiz && !input.mediaItems?.length && !input.repostOfId && !input.codeSnippet?.trim())) return null;
           const isScheduledFuture =
             Boolean(input.scheduledFor) && Date.parse(input.scheduledFor!) > Date.now() + 5000;
           const needsApproval = Boolean(
@@ -1461,9 +1485,7 @@ export const useSocialStore = create<SocialStoreState>()(
             ],
           }));
 
-          void Promise.resolve(persistSocialPostToSupabase(newPost)).then(saved => {
-            if (saved && status === 'published') broadcastCommunityEvent({ type: 'new-post' });
-          });
+          save(newPost);
 
           return newPost;
         },
@@ -1473,7 +1495,7 @@ export const useSocialStore = create<SocialStoreState>()(
           const target = get().posts.find((p) => p.id === postId);
           if (!target) return false;
           const realOwner = target.internalAuthorId || target.authorId;
-          if (realOwner !== editorId) return false;
+          if (realOwner !== editorId || editorId !== get().activeScopeUserId || writes.has(postId)) return false;
 
           const patch: EditSocialPostPatch = Array.isArray(nextPartsOrPatch)
             ? {
@@ -1541,18 +1563,20 @@ export const useSocialStore = create<SocialStoreState>()(
               return updatedPost;
             }),
           }));
-          if (updatedPost) void persistSocialPostToSupabase(updatedPost);
+          if (updatedPost) save(updatedPost,target);
           return true;
         },
 
         deleteOrArchivePost: (postId, actorId, mode) => {
+          const before = get().posts.find(p=>p.id===postId);
+          if (!before || actorId !== get().activeScopeUserId || writes.has(postId)) return;
           if (!actorId || actorId === 'guest') return;
           let updatedPost: SocialPostItem | null = null;
           set((s) => ({
             posts: s.posts.map((p) => {
               const realOwner = p.internalAuthorId || p.authorId;
               if (p.id !== postId) return p;
-              if (realOwner !== actorId && actorId !== 'admin') return p;
+              if (realOwner !== actorId) return p;
               const nextStatus =
                 mode === 'delete'
                   ? ('removed' as const)
@@ -1563,7 +1587,7 @@ export const useSocialStore = create<SocialStoreState>()(
               return updatedPost;
             }),
           }));
-          if (updatedPost) void persistSocialPostToSupabase(updatedPost);
+          if (updatedPost) save(updatedPost,before);
         },
 
         togglePinPost: (postId, scope) => {
@@ -1643,6 +1667,9 @@ export const useSocialStore = create<SocialStoreState>()(
         },
 
         togglePostEmojiReaction: (postId, reaction, userId) => {
+          const before = get().posts.find(p=>p.id===postId);
+          if (!before || userId!==get().activeScopeUserId || writes.has(postId) ||
+              !canViewerAccessPost(before,userId,get())) return;
           if (!userId || userId === 'guest') return;
           let updatedPost: SocialPostItem | null = null;
           set((s) => ({
@@ -1663,10 +1690,14 @@ export const useSocialStore = create<SocialStoreState>()(
               return updatedPost;
             }),
           }));
-          if (updatedPost) void syncPostEngagementToSupabase(updatedPost);
+          if (updatedPost) save(updatedPost,before,true);
         },
 
         addThreadedReply: (input) => {
+          const before = get().posts.find(p=>p.id===input.postId);
+          if (!before || before.lifecycleStatus !== 'published' || input.authorId!==get().activeScopeUserId ||
+              !canViewerReplyToPost(before,input.authorId,get()) ||
+              (input.parentCommentId && !before.comments.some(c=>c.id===input.parentCommentId))) return null;
           if (!input.authorId || input.authorId === 'guest') return null;
           const clean = input.content.trim();
           if (!clean && !input.mediaItem) return null;
@@ -1693,11 +1724,14 @@ export const useSocialStore = create<SocialStoreState>()(
               return updatedPost;
             }),
           }));
-          if (updatedPost) void syncPostEngagementToSupabase(updatedPost);
+          if (updatedPost) save(updatedPost,before,true);
           return reply;
         },
 
         editOrDeleteComment: (postId, commentId, actorId, newContent) => {
+          const before = get().posts.find(p=>p.id===postId);
+          if (actorId!==get().activeScopeUserId || !before?.comments.some(c=>c.id===commentId && c.authorId===actorId) ||
+            !canViewerAccessPost(before,actorId,get()) || newContent?.trim()==='') return;
           if (!actorId || actorId === 'guest') return;
           let updatedPost: SocialPostItem | null = null;
           set((s) => ({
@@ -1709,8 +1743,7 @@ export const useSocialStore = create<SocialStoreState>()(
                   comments: p.comments.filter(
                     (c) =>
                       !(
-                        (c.id === commentId || c.parentCommentId === commentId) &&
-                        (c.authorId === actorId || actorId === 'admin')
+                        c.id === commentId && c.authorId === actorId
                       )
                   ),
                 };
@@ -1732,7 +1765,14 @@ export const useSocialStore = create<SocialStoreState>()(
               return updatedPost;
             }),
           }));
-          if (updatedPost) void syncPostEngagementToSupabase(updatedPost);
+          if (updatedPost) {
+            const next = updatedPost;
+            void syncPostEngagementToSupabase(next, newContent == null ? commentId : undefined).then(ok=>{
+              if (get().activeScopeUserId!==actorId) return;
+              if (ok) broadcastCommunityEvent({type:'new-post'});
+              else set(s=>({posts:s.posts.map(p=>p===next?before:p)}));
+            });
+          }
         },
 
         toggleCommentReaction: (postId, commentId, reaction, userId) => {
