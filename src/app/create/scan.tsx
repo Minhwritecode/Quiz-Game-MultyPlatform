@@ -54,12 +54,12 @@ function ScanSession() {
   const palette = usePalette(true);
   const vi = useI18n().language === 'vi';
   const [focused,setFocused] = useState(false);
+  const [ocrLanguage, setOcrLanguage] = useState('vie+eng');
   const ocrLabel = !vi && ocrLanguage === 'vie+eng' ? 'Vietnamese + English' :
     OCR_LANGUAGES.find(item => item.code === ocrLanguage)?.label;
   const saveSourceDocument = usePapyrusStore((state) => state.saveSourceDocument);
   const [text, setText] = useState('');
   const [pages, setPages] = useState<ScanPage[]>([]);
-  const [ocrLanguage, setOcrLanguage] = useState('vie+eng');
   const [scanProgress, setScanProgress] = useState<{ current: number; total: number; ratio: number; stage: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -99,7 +99,7 @@ function ScanSession() {
         img.src = page.uri!;
       });
 
-      setScanProgress({ current: 1, total: 1, ratio: 0, stage: 'Đang nhận diện lại sau khi xoay 90°...' });
+      setScanProgress({ current: 1, total: 1, ratio: 0, stage: vi ? 'Đang nhận diện lại…' : 'Reading rotated page…' });
       const reOcr = (
         await recognizeLocalImage(rotatedUri, {
           language: ocrLanguage,
@@ -148,7 +148,7 @@ function ScanSession() {
 
       const newlyScanned: ScanPage[] = [];
       for (let i = 0; i < images.length; i++) {
-        setScanProgress({ current: i + 1, total: images.length, ratio: 0, stage: 'Đang chuẩn bị ảnh...' });
+        setScanProgress({ current: i + 1, total: images.length, ratio: 0, stage: vi ? 'Đang chuẩn bị ảnh…' : 'Preparing image…' });
         const uri = images[i]!;
         const rawText = sanitizeOcrAndDocumentText(
           await recognizeLocalImage(uri, {
