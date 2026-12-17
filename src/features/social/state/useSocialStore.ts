@@ -127,7 +127,18 @@ function chatForMember(chat: AccountChat, uid: string): AccountChat {
   return { conversations, chatMessages: chat.chatMessages.filter(m => ids.has(m.conversationId)) };
 }
 
+type SocialContent = Pick<SocialStoreState, 'posts' | 'follows' | 'friendRequests' | 'relations' | 'communities' | 'moderationCases' | 'adminDocuments' | 'auditLogs'>;
+function contentOf(state: SocialStoreState): SocialContent {
+  const { posts, follows, friendRequests, relations, communities, moderationCases, adminDocuments, auditLogs } = state;
+  return { posts, follows, friendRequests, relations, communities, moderationCases, adminDocuments, auditLogs };
+}
+const emptyContent = (): SocialContent => ({
+  posts: [], follows: [], friendRequests: [], relations: [], communities: STARTER_COMMUNITIES,
+  moderationCases: [], adminDocuments: [], auditLogs: [],
+});
+
 interface ScopedUserSlice {
+  content?: SocialContent;
   chat?: AccountChat;
   ownProfile?: SocialUserProfile;
   draft: ComposerDraftPayload | null;
@@ -576,6 +587,7 @@ interface SocialStoreState {
 export const useSocialStore = create<SocialStoreState>()(
   persist(
     (set, get) => {
+      let hydration = 0;
       const alertedMessageIds = new Set<string>();
       const getSlice = (state: SocialStoreState, uid: string): ScopedUserSlice =>
         state.userSlices[uid] ?? emptyScopedSlice(uid);
@@ -599,12 +611,14 @@ export const useSocialStore = create<SocialStoreState>()(
         switchAccountScope: (userId) => {
           const scope = userId || 'guest';
           if (get().activeScopeUserId === scope) return;
+          hydration++;
           alertedMessageIds.clear();
           set((state) => {
             const previous = state.activeScopeUserId;
             const ownProfile = state.profilesById[previous];
             const next = state.userSlices[scope] ?? emptyScopedSlice(scope);
             return {
+              ...next.content ?? emptyContent(),
               activeScopeUserId: scope,
               feedScrollOffset: 0,
               conversations: next.chat?.conversations ?? [],
@@ -612,7 +626,7 @@ export const useSocialStore = create<SocialStoreState>()(
               profilesById: next.ownProfile ? { [scope]: next.ownProfile } : {},
               userSlices: {
                 ...state.userSlices,
-                [previous]: { ...getSlice(state, previous), ownProfile, chat: chatForMember(state, previous) },
+                [previous]: { ...getSlice(state, previous), content: contentOf(state), ownProfile, chat: chatForMember(state, previous) },
                 [scope]: next,
               },
             };
@@ -962,17 +976,18 @@ export const useSocialStore = create<SocialStoreState>()(
 
         syncCloudDirectory: async () => {
           void triggerServerPostLifecycleSweep();
+          const revision = ++hydration;
           get().migrateLegacyUserContent();
 
           const scope = get().activeScopeUserId;
           if (scope === 'guest') return;
           const previousPrivacy = get().profilesById[scope]?.privacy;
           const snap = await fetchSocialHydrationSnapshot();
-          if (get().activeScopeUserId !== scope) return;
+          if (get().activeScopeUserId !== scope || hydration !== revision) return;
           if (snap && snap.viewerId !== scope) return;
           if (!snap) {
             const remote = await fetchRealProfilesDirectory(50);
-            if (get().activeScopeUserId !== scope) return;
+            if (get().activeScopeUserId !== scope || hydration !== revision) return;
             set((state) => {
               const merged = Object.fromEntries(remote.map(profile => [profile.id, profile]));
               if (state.profilesById[scope]) merged[scope] = state.profilesById[scope];
@@ -3006,19 +3021,23 @@ export const useSocialStore = create<SocialStoreState>()(
           (d) => !LEGACY_FAKE_DOC_IDS.has(d.id)
         );
 
+        if (savedId) {
+          userSlices[savedId] = { ...(userSlices[savedId] ?? emptyScopedSlice(savedId)), content: {
+            ...emptyContent(), ...contentOf({ ...currentState, ...persisted }),
+            follows: cleanFollows, friendRequests: cleanFriendRequests, posts: cleanPosts,
+            communities: cleanCommunities.length ? cleanCommunities : STARTER_COMMUNITIES,
+            adminDocuments: cleanDocs,
+          } };
+        }
         return {
           ...currentState,
           ...persisted,
           activeScopeUserId: scope,
           userSlices,
           profilesById: cleanProfiles,
-          follows: cleanFollows,
-          friendRequests: cleanFriendRequests,
-          posts: cleanPosts,
-          communities: cleanCommunities.length > 0 ? cleanCommunities : STARTER_COMMUNITIES,
+          ...(userSlices[scope]?.content ?? emptyContent()),
           conversations: accountChat?.conversations ?? [],
           chatMessages: accountChat?.chatMessages ?? [],
-          adminDocuments: cleanDocs,
         };
       },
     }

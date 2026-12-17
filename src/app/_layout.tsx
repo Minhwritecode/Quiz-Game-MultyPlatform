@@ -173,6 +173,7 @@ function RootLayout() {
     usePapyrusStore.getState().switchAccountScope(authScope);
     useStreakStore.getState().switchAccountScope(authScope);
     useMembershipStore.getState().switchAccountScope(authScope);
+    useCommunityStore.getState().switchAccountScope(authScope);
     useSocialStore.getState().switchAccountScope(authScope);
 
     if (authUser?.id) {
@@ -190,7 +191,7 @@ function RootLayout() {
       void useMembershipStore.getState().hydrateFromCloud();
       void useSocialStore.getState().syncCloudDirectory();
       void touchCurrentDeviceSession().then((res) => {
-        if (res.revoked) {
+        if (res.revoked && useAuthStore.getState().user?.id === authScope) {
           useAuthStore.getState().clear();
           void dependencies.auth.signOut();
           router.replace('/auth');

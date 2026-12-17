@@ -29,7 +29,16 @@ const LEGACY_FAKE_USER_IDS = new Set([
   'scholar-baonam',
 ]);
 
+type Content = Pick<CommunityState, 'stories' | 'posts' | 'channels' | 'messages' | 'followingAuthorIds'>;
+function contentOf(state: CommunityState): Content {
+  const { stories, posts, channels, messages, followingAuthorIds } = state;
+  return { stories, posts, channels, messages, followingAuthorIds };
+}
+const emptyContent = (): Content => ({ stories: [], posts: [], channels: DEFAULT_STUDY_GROUPS, messages: [], followingAuthorIds: [] });
 interface CommunityState {
+  owner: string;
+  caches: Record<string, Content>;
+  switchAccountScope: (owner: string) => void;
   stories: ScholarStory[];
   posts: ThreadPost[];
   channels: StudyGroupChannel[];
@@ -84,6 +93,12 @@ interface CommunityState {
 export const useCommunityStore = create<CommunityState>()(
   persist(
     (set, get) => ({
+      owner: 'guest',
+      caches: {},
+      switchAccountScope: owner => set(state => state.owner === owner ? state : ({
+        ...state.caches[owner] ?? emptyContent(), owner,
+        caches: { ...state.caches, [state.owner]: contentOf(state) },
+      })),
       stories: [],
       posts: [],
       channels: DEFAULT_STUDY_GROUPS,
@@ -522,14 +537,22 @@ export const useCommunityStore = create<CommunityState>()(
         const cleanFollows = (persisted.followingAuthorIds ?? []).filter(
           (id) => !LEGACY_FAKE_USER_IDS.has(id)
         );
-        return {
-          ...currentState,
-          ...persisted,
-          stories: cleanStories,
-          posts: cleanPosts,
-          messages: cleanMessages,
-          followingAuthorIds: cleanFollows,
-        };
+        const caches = { ...persisted.caches };
+        if (persisted.owner) {
+          caches[persisted.owner] = { stories: cleanStories, posts: cleanPosts, messages: cleanMessages,
+            followingAuthorIds: cleanFollows, channels: persisted.channels ?? DEFAULT_STUDY_GROUPS };
+        } else {
+          // Legacy snapshots have no viewer. Recover only authored content for each owner.
+          for (const item of [...cleanPosts, ...cleanStories]) {
+            const id = item.authorId;
+            if (!id || id === 'guest') continue;
+            const cache = caches[id] ??= emptyContent();
+            if ('threadParts' in item) cache.posts.push(item);
+            else cache.stories.push(item);
+          }
+          for (const message of cleanMessages) (caches[message.senderId] ??= emptyContent()).messages.push(message);
+        }
+        return { ...currentState, caches, ...(caches[currentState.owner] ?? emptyContent()) };
       },
     }
   )
