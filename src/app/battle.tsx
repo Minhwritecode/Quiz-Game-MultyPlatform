@@ -90,7 +90,7 @@ function ConfettiOverlay({ visible }: { visible: boolean }) {
 
 export default function BattleScreen() {
   const router = useRouter();
-  const palette = usePalette();
+  const palette = usePalette(true);
   const { language, t } = useI18n();
   const user = useAuthStore((s) => s.user);
   const localQuestionSets = usePapyrusStore((s) => s.questionSets);
@@ -1415,7 +1415,7 @@ export default function BattleScreen() {
   );
 
   return (
-    <Screen bottomNav>
+    <Screen notebook bottomNav>
       <TopBar title={t.battle.title} />
       {inActiveMatch ? (
         <GameEnvironment gameMode="battle" enable3DToggle={false}>

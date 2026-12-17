@@ -1,3 +1,4 @@
+import { useI18n } from '@/core/i18n';
 import { useRef, useState } from 'react';
 import {
   Alert,
@@ -17,7 +18,8 @@ import { useMultiplayerStore } from '@/features/multiplayer/state/useMultiplayer
 
 export default function JoinRoomScreen() {
   const router = useRouter();
-  const palette = usePalette();
+  const palette = usePalette(true);
+  const vi = useI18n().language === 'vi';
   const params = useLocalSearchParams<{ room?: string }>();
   const setPlayerInfo = useMultiplayerStore((state) => state.setPlayerInfo);
   const setCurrentRoom = useMultiplayerStore((state) => state.setCurrentRoom);
@@ -53,7 +55,7 @@ export default function JoinRoomScreen() {
         params: { roomCode: cleanCode, nickname: cleanNick },
       });
     } catch (error) {
-      Alert.alert('Lỗi', error instanceof Error && /^(Trận|Phòng|Biệt danh)/.test(error.message) ? error.message : 'Không tìm thấy phòng hoặc không thể tham gia lúc này.');
+      Alert.alert(vi ? 'Lỗi' : 'Unable to join', !vi ? 'Check your room code, nickname and connection.' : error instanceof Error && /^(Trận|Phòng|Biệt danh)/.test(error.message) ? error.message : 'Không tìm thấy phòng hoặc không thể tham gia lúc này.');
     } finally {
       joining.current = false;
       setIsLoading(false);
@@ -61,8 +63,8 @@ export default function JoinRoomScreen() {
   };
 
   return (
-    <Screen>
-      <TopBar title="Tham gia phòng Quiz" />
+    <Screen notebook maxWidth={520}>
+      <TopBar title={vi ? 'Vào phòng' : 'Join room'} />
 
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -70,28 +72,31 @@ export default function JoinRoomScreen() {
       >
         <View style={styles.headerBox}>
           <View style={[styles.iconWrap, { backgroundColor: palette.indigo }]}>
-            <AppIcon name="game-controller-outline" size={32} color={palette.white} />
+            <AppIcon name="game-controller-outline" size={32} color={palette.onPrimary} />
           </View>
           <Text style={[typography.heading, { color: palette.ink, marginTop: spacing.sm }]}>
-            Nhập mã phòng trực tiếp
+            {vi ? 'Tham gia thi đấu' : 'Join a game'}
           </Text>
           <Text style={[typography.body, { color: palette.inkMuted, textAlign: 'center', marginTop: 4 }]}>
-            Nhập mã phòng được chia sẻ bởi chủ phòng (Host) để vào thi đấu ngay.
+            {vi ? 'Nhập mã 6 ký tự do chủ phòng chia sẻ.' : 'Enter the 6-character code from your host.'}
           </Text>
         </View>
 
         <Card style={styles.card}>
           <View style={styles.inputWrap}>
             <Text style={[typography.caption, { color: palette.inkMuted, fontWeight: '700' }]}>
-              MÃ PHÒNG (ROOM CODE)
+              {vi ? 'Mã phòng' : 'Room code'}
             </Text>
             <TextInput
               value={roomCode}
               onChangeText={(text) => setRoomCode(text.toUpperCase())}
-              placeholder="VD: 8A2F9B"
+              accessibilityLabel={vi ? 'Mã phòng' : 'Room code'}
+              editable={!isLoading}
+              autoCorrect={false}
+              placeholder="8A2F9B"
               placeholderTextColor={palette.inkMuted}
               autoCapitalize="characters"
-              maxLength={8}
+              maxLength={6}
               style={[
                 styles.codeInput,
                 { color: palette.indigo, borderColor: palette.paperMuted, backgroundColor: palette.paperRaised },
@@ -101,12 +106,14 @@ export default function JoinRoomScreen() {
 
           <View style={styles.inputWrap}>
             <Text style={[typography.caption, { color: palette.inkMuted, fontWeight: '700' }]}>
-              BIỆT DANH CỦA BẠN (NICKNAME)
+              {vi ? 'Biệt danh' : 'Nickname'}
             </Text>
             <TextInput
               value={nickname}
               onChangeText={setNickname}
-              placeholder="VD: Phù Thủy Tri Thức..."
+              accessibilityLabel={vi ? 'Biệt danh' : 'Nickname'}
+              editable={!isLoading}
+              placeholder={vi ? 'Tên hiển thị trong phòng' : 'Name shown in the room'}
               placeholderTextColor={palette.inkMuted}
               maxLength={20}
               style={[
@@ -118,19 +125,19 @@ export default function JoinRoomScreen() {
 
           <View style={styles.joinBtn}>
             <Button
-              variant="reward"
+              variant="primary"
               icon="enter-outline"
               onPress={handleJoin}
-              disabled={isLoading}
+              disabled={isLoading || !/^[A-Z0-9]{6}$/.test(roomCode.trim()) || !nickname.trim()}
             >
-              {isLoading ? 'Đang kết nối vào phòng...' : 'Vào phòng ngay'}
+              {isLoading ? (vi ? 'Đang kết nối…' : 'Connecting…') : (vi ? 'Vào phòng' : 'Join room')}
             </Button>
           </View>
 
           <View style={styles.infoBox}>
             <AppIcon name="information-circle-outline" size={18} color={palette.indigo} />
             <Text style={[typography.caption, { color: palette.inkMuted, flex: 1 }]}>
-              Không cần đăng nhập! Người chơi chỉ cần mã phòng và biệt danh để tham gia ngay.
+              {vi ? 'Bạn có thể tham gia với tư cách khách.' : 'You can join as a guest.'}
             </Text>
           </View>
         </Card>
