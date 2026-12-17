@@ -57,13 +57,17 @@ function ChatPreview({ uri, message, attachmentId, ...props }: ChatPreviewProps)
   useEffect(() => {
     if (!needsLookup) return;
     let active = true;
-    const lookup = legacy && conversationId && messageId && attachmentId
-      ? resolveMessageAttachment(uri, conversationId, messageId, attachmentId, true)
-      : resolveChatMedia(uri);
-    void lookup.then(url => {
-      if (active && url) setResolved({ ref, url });
-    }).catch(() => undefined);
-    return () => { active = false; };
+    const refresh = async () => {
+      try {
+        const url = conversationId && messageId && attachmentId
+          ? await resolveMessageAttachment(uri, conversationId, messageId, attachmentId, true)
+          : await resolveChatMedia(uri);
+        if (active) setResolved(url ? {ref,url} : null);
+      } catch { if (active) setResolved(null); }
+    };
+    void refresh();
+    const timer = setInterval(refresh, 100000);
+    return () => { active = false; clearInterval(timer); };
   }, [uri, ref, needsLookup, legacy, conversationId, messageId, attachmentId]);
   const url = needsLookup ? (resolved?.ref === ref ? resolved.url : null) : uri;
   return <Image {...props} source={url ? { uri: url } : undefined} />;
@@ -191,40 +195,6 @@ export default function DedicatedMessagesScreen() {
     setTimeout(() => setToastMsg(null), 2600);
   };
 
-  // Handle deep-linked `?peerId=...&peerName=...` or `?convId=...`
-  useEffect(() => {
-    if (params.peerId && params.peerName && !isGuest) {
-      const conv = openOrCreateDirectConversation(
-        { id: viewerId, name: viewerName, avatar: viewerAvatar },
-        { id: params.peerId, name: params.peerName }
-      );
-      if (!conv) return undefined;
-      const t = setTimeout(() => {
-        selectChat(conv.id);
-        setInboxTab(conv.requestState === 'pending' ? 'requests' : 'inbox');
-        setMobileRoomOpen(true);
-      }, 0);
-      return () => clearTimeout(t);
-    }
-    if (params.convId) {
-      const t = setTimeout(() => {
-        selectChat(params.convId!);
-        setMobileRoomOpen(true);
-      }, 0);
-      return () => clearTimeout(t);
-    }
-    return undefined;
-  }, [
-    isGuest,
-    openOrCreateDirectConversation,
-    params.convId,
-    params.peerId,
-    params.peerName,
-    viewerAvatar,
-    viewerId,
-    viewerName,
-  ]);
-
   const requestCount = useMemo(
     () => conversations.filter((c) => c.requestState === 'pending').length,
     [conversations]
@@ -300,6 +270,40 @@ export default function DedicatedMessagesScreen() {
     }
     setSelectedConvId(id);
   };
+  // Handle deep-linked `?peerId=...&peerName=...` or `?convId=...`
+  useEffect(() => {
+    if (params.peerId && params.peerName && !isGuest) {
+      const conv = openOrCreateDirectConversation(
+        { id: viewerId, name: viewerName, avatar: viewerAvatar },
+        { id: params.peerId, name: params.peerName }
+      );
+      if (!conv) return undefined;
+      const t = setTimeout(() => {
+        selectChat(conv.id);
+        setInboxTab(conv.requestState === 'pending' ? 'requests' : 'inbox');
+        setMobileRoomOpen(true);
+      }, 0);
+      return () => clearTimeout(t);
+    }
+    if (params.convId) {
+      const t = setTimeout(() => {
+        selectChat(params.convId!);
+        setMobileRoomOpen(true);
+      }, 0);
+      return () => clearTimeout(t);
+    }
+    return undefined;
+  }, [
+    isGuest,
+    openOrCreateDirectConversation,
+    params.convId,
+    params.peerId,
+    params.peerName,
+    viewerAvatar,
+    viewerId,
+    viewerName,
+  ]);
+
   const loadHistory = async () => {
     const id = activeConversation?.id;
     if (!id || !rows[0] || loadingOlder) return;
