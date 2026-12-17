@@ -1,3 +1,12 @@
+// This suite exercises store edits, without booting Expo uploads or push registration.
+jest.mock('@/composition/social', () => ({
+  generateClientUuid: jest.fn(() => 'test-post'),
+  broadcastCommunityEvent: jest.fn(),
+  persistSocialPostToSupabase: jest.fn().mockResolvedValue(true),
+  persistStoryToSupabase: jest.fn().mockResolvedValue(true),
+  updateStoryPinInSupabase: jest.fn().mockResolvedValue(true),
+}));
+
 jest.mock('@/composition/platform', () => ({
   broadcastCommunityEvent: jest.fn(),
 }));
