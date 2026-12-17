@@ -72,3 +72,20 @@ test('interruption retains delivered questions', async () => {
   await expect(requestGeneratedQuestions(request, { requestId: 'x', signal: new AbortController().signal, onQuestion })).rejects.toThrow(/interrupted/);
   expect(onQuestion).toHaveBeenCalledWith(expect.objectContaining({origin:'ai'}));
 });
+
+test('explicit local mode makes no authenticated request and never reports false completion', async () => {
+  const result = await requestGeneratedQuestions({ ...request, method:'local' },
+    { requestId:'local', signal:new AbortController().signal, onQuestion: jest.fn() });
+  expect(fetch).not.toHaveBeenCalled();
+  expect(result).toEqual({count:0, complete:false});
+});
+
+test('cancelling mid-stream stops delivery of remaining frames', async () => {
+  const stop = new AbortController();
+  (fetch as jest.Mock).mockResolvedValue(streamResponse(event('question',{question})
+    + event('question',{question:{...question, id:'q2',content:'Second?'}}) + event('done',{count:2,complete:true})));
+  const onQuestion = jest.fn(() => stop.abort());
+  await expect(requestGeneratedQuestions(request, {requestId:'cancel',signal:stop.signal,onQuestion}))
+    .rejects.toMatchObject({code:'cancelled'});
+  expect(onQuestion).toHaveBeenCalledTimes(1);
+});
