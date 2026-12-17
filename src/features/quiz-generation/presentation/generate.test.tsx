@@ -82,7 +82,7 @@ async function generateThree() {
   await fireEvent.changeText(screen.getByTestId('set-subject'), 'Science');
   await fireEvent.press(screen.getByText('5'));
   await stream([question(1), question(2), question(3)]);
-  await fireEvent.press(screen.getByText('Generate AI Quiz Now'));
+  await fireEvent.press(screen.getByText('Generate with AI'));
   await screen.findByText('Save 3 reviewed questions');
   expect(screen.getByText('3/5 questions received')).toBeTruthy();
 }
@@ -170,7 +170,7 @@ test('concurrent save presses and a late provider callback cannot rewrite the sa
   await fireEvent.changeText(screen.getByTestId('set-title'), 'Water cycle');
   await fireEvent.changeText(screen.getByTestId('set-subject'), 'Science');
   await fireEvent.press(screen.getByText('5'));
-  await fireEvent.press(screen.getByText('Generate AI Quiz Now'));
+  await fireEvent.press(screen.getByText('Generate with AI'));
   await screen.findByText('Save 3 reviewed questions');
   await fireEvent.changeText(screen.getByTestId('question-0-content'), 'Reviewed answer');
   const saveButton = screen.getByTestId('save-question-set');
@@ -198,7 +198,7 @@ test('switching accounts during generation ignores late callbacks and preserves 
   });
   await render(<GenerateScreen />);
   await screen.findByText('Source: ' + source.title);
-  await fireEvent.press(screen.getByText('Generate AI Quiz Now'));
+  await fireEvent.press(screen.getByText('Generate with AI'));
   await released;
   await screen.findByText('Receiving questions · 1/10');
   listSources.mockResolvedValue([]);
@@ -215,7 +215,7 @@ test('an offline request shows its queued status and retry action next to the so
   jest.mocked(dependencies.generation.online).mockResolvedValueOnce(false);
   await render(<GenerateScreen />);
   await screen.findByText('Source: ' + source.title);
-  await fireEvent.press(screen.getByText('Generate AI Quiz Now'));
+  await fireEvent.press(screen.getByText('Generate with AI'));
   await screen.findByText('Waiting to generate');
   expect(screen.getByText('Draft saved. You can resume when back online.')).toBeTruthy();
   expect(screen.getByText('Retry generation')).toBeTruthy();
@@ -232,7 +232,7 @@ test('an interrupted draft can be opened explicitly and resumes from its reviewe
   const editor = await render(<GenerateScreen />);
   await screen.findByText('Source: ' + source.title);
   await fireEvent.press(screen.getByText('5'));
-  await fireEvent.press(screen.getByText('Generate AI Quiz Now'));
+  await fireEvent.press(screen.getByText('Generate with AI'));
   await screen.findByText('Save 2 reviewed questions');
   expect(screen.getByText('Generation interrupted · 2/5')).toBeTruthy();
   expect(screen.getByText('Retry generation')).toBeTruthy();
