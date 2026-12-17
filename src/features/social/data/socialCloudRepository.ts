@@ -780,6 +780,7 @@ export async function persistSocialRelation(actor:string,target:string,kind:stri
 }
 
 export async function persistFollowEdgeToSupabase(
+  actorId: string,
   targetId: string,
   action: 'upsert' | 'delete',
   status: 'pending' | 'accepted' = 'accepted',
@@ -788,7 +789,7 @@ export async function persistFollowEdgeToSupabase(
   if (!supabase || !isValidUuid(targetId)) return false;
   try {
     const uid = await getAuthenticatedUserId();
-    if (!uid || uid === targetId) return false;
+    if (!uid || uid !== actorId || uid === targetId) return false;
     if (action === 'delete') {
       const { error } = await supabase
         .from('social_follows')
@@ -829,9 +830,10 @@ export async function respondFollowRequestToSupabase(
     const request = supabase.from('social_follows').update({ status: 'accepted' })
       .eq('follower_id', followerId).eq('following_id', ownerId).eq('status', 'pending');
     const { error } = accept
-      ? await request
+      ? await request.select('follower_id').single()
       : await supabase.from('social_follows').delete()
-          .eq('follower_id', followerId).eq('following_id', ownerId).eq('status', 'pending');
+          .eq('follower_id', followerId).eq('following_id', ownerId).eq('status', 'pending')
+          .select('follower_id').single();
     if (error) return false;
     if (accept) void dispatchPendingNotificationPush();
     return true;

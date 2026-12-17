@@ -607,6 +607,30 @@ export const useSocialStore = create<SocialStoreState>()(
         return actor===state.activeScopeUserId && actor!=='guest' && actor!==target &&
           (!profile || profile.accountStatus==='active') && !areUsersBlocked(actor,target,state);
       };
+      // Restore only the edge that failed. Preserve unrelated writes and newer snapshots.
+      function confirmEdge<T>(
+        before: SocialStoreState, read: (state: SocialStoreState) => T[],
+        match: (row: T) => boolean, restore: (rows: T[]) => void, request: Promise<boolean>
+      ) {
+        const optimistic = read(get()).find(match);
+        const previous = read(before).filter(match);
+        void request.catch(() => false).then(ok => {
+          const current = get();
+          if (ok || current.activeScopeUserId !== before.activeScopeUserId) return;
+          const rows = read(current);
+          if (rows.find(match) !== optimistic) return;
+          restore([...rows.filter(row => !match(row)), ...previous]);
+        });
+      }
+      function confirmFollow(before: SocialStoreState, from: string, to: string, request: Promise<boolean>) {
+        confirmEdge(before, s => s.follows, f => f.followerId === from && f.followingId === to,
+          follows => { if (!areUsersBlocked(from, to, get())) set({ follows }); }, request);
+      }
+      function confirmFriend(before: SocialStoreState, edge: FriendRequestRecord, action: 'upsert' | 'delete') {
+        confirmEdge(before, s => s.friendRequests, f => f.id === edge.id,
+          friendRequests => { if (!areUsersBlocked(edge.senderId, edge.receiverId, get())) set({ friendRequests }); },
+          persistFriendRequestToSupabase(edge, action));
+      }
       const writes = new Map<string,Promise<boolean>>();
       const save = (post:SocialPostItem, before?:SocialPostItem, engagement=false) => {
         const scope = get().activeScopeUserId;
@@ -1214,7 +1238,7 @@ export const useSocialStore = create<SocialStoreState>()(
                 (f) => !(f.followerId === followerId && f.followingId === targetId)
               ),
             }));
-            void persistFollowEdgeToSupabase(targetId, 'delete');
+            confirmFollow(state, followerId, targetId, persistFollowEdgeToSupabase(followerId, targetId, 'delete'));
             return 'unfollowed';
           }
           const targetProf = state.profilesById[targetId];
@@ -1233,11 +1257,12 @@ export const useSocialStore = create<SocialStoreState>()(
               },
             ],
           }));
-          void persistFollowEdgeToSupabase(targetId, 'upsert', nextStatus, false);
+          confirmFollow(state, followerId, targetId, persistFollowEdgeToSupabase(followerId, targetId, 'upsert', nextStatus, false));
           return nextStatus === 'pending' ? 'requested' : 'followed';
         },
 
         respondFollowRequest: (ownerId, followerId, accept) => {
+          const before = get();
           if (!canInteract(ownerId,followerId) || !get().follows.some(f=>f.followingId===ownerId && f.followerId===followerId && f.status==='pending')) return;
           if (!ownerId || ownerId === 'guest') return;
           set((s) => ({
@@ -1251,10 +1276,11 @@ export const useSocialStore = create<SocialStoreState>()(
                   (f) => !(f.followingId === ownerId && f.followerId === followerId)
                 ),
           }));
-          void respondFollowRequestToSupabase(ownerId, followerId, accept);
+          confirmFollow(before, followerId, ownerId, respondFollowRequestToSupabase(ownerId, followerId, accept));
         },
 
         toggleCloseFriend: (userId, targetId) => {
+          const before = get();
           if (!canInteract(userId,targetId) || !get().follows.some(f=>f.followerId===userId && f.followingId===targetId && f.status==="accepted")) return;
           if (!userId || userId === 'guest') return;
           let nextClose = false;
@@ -1267,10 +1293,11 @@ export const useSocialStore = create<SocialStoreState>()(
               return f;
             }),
           }));
-          void persistFollowEdgeToSupabase(targetId, 'upsert', 'accepted', nextClose);
+          confirmFollow(before, userId, targetId, persistFollowEdgeToSupabase(userId, targetId, 'upsert', 'accepted', nextClose));
         },
 
         sendFriendRequest: (senderId, receiverId) => {
+          const before = get();
           if (!canInteract(senderId,receiverId)) return;
           if (!senderId || senderId === 'guest' || !receiverId || senderId === receiverId) return;
           let createdReq: FriendRequestRecord | null = null;
@@ -1282,23 +1309,25 @@ export const useSocialStore = create<SocialStoreState>()(
                 (r.status === 'pending' || r.status === 'accepted')
             );
             if (exists) return s;
+            const prior = s.friendRequests.find(r => r.senderId === senderId && r.receiverId === receiverId);
             createdReq = {
-              id: generateClientUuid(),
+              id: prior?.id ?? generateClientUuid(),
               senderId,
               receiverId,
               status: 'pending',
               createdAt: new Date().toISOString(),
             };
             return {
-              friendRequests: [createdReq, ...s.friendRequests],
+              friendRequests: [createdReq, ...s.friendRequests.filter(r => r !== prior)],
             };
           });
           if (createdReq) {
-            void persistFriendRequestToSupabase(createdReq, 'upsert');
+            confirmFriend(before, createdReq, 'upsert');
           }
         },
 
         respondFriendRequest: (requestId, accept) => {
+          const before = get();
           let updatedReq: FriendRequestRecord | null = null;
           set((s) => ({
             friendRequests: s.friendRequests.map((r) => {
@@ -1308,11 +1337,12 @@ export const useSocialStore = create<SocialStoreState>()(
             }),
           }));
           if (updatedReq) {
-            void persistFriendRequestToSupabase(updatedReq, 'upsert');
+            confirmFriend(before, updatedReq, 'upsert');
           }
         },
 
         cancelOrUnfriend: (userId, otherUserId) => {
+          const before = get();
           if (get().activeScopeUserId!==userId) return;
           if (!userId || userId === 'guest') return;
           const existing = get().friendRequests.find(
@@ -1330,7 +1360,7 @@ export const useSocialStore = create<SocialStoreState>()(
             ),
           }));
           if (existing) {
-            void persistFriendRequestToSupabase(existing, 'delete');
+            confirmFriend(before, existing, 'delete');
           }
         },
 

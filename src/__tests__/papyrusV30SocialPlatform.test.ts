@@ -815,3 +815,15 @@ it('normalizes Vietnamese, whitespace and short non-Latin search terms',()=>{
   expect(matchesVietnameseSearch('Đa    nền tảng','  DA NEN  ')).toBe(true);
   expect(matchesVietnameseSearch('日本語 入門','日本')).toBe(true);
 });
+
+it('rolls back rejected follow and friendship without dropping other peers', async () => {
+  const s = useSocialStore.getState();
+  s.switchAccountScope('rollback-actor');
+  s.sendFriendRequest('rollback-actor','peer');
+  s.toggleFollowUser('rollback-actor','peer');
+  expect(useSocialStore.getState().follows).toHaveLength(1);
+  expect(useSocialStore.getState().friendRequests).toHaveLength(1);
+  await Promise.resolve(); await Promise.resolve();
+  expect(useSocialStore.getState().follows).toHaveLength(0);
+  expect(useSocialStore.getState().friendRequests).toHaveLength(0);
+});
