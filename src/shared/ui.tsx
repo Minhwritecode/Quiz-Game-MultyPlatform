@@ -967,7 +967,9 @@ export const BottomNav = memo(function BottomNav() {
   const palette = usePalette();
   const isDark = useIsDarkTheme();
   const insets = useSafeAreaInsets();
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  const {width, fontScale} = useWindowDimensions();
+  const compact = width / fontScale < 365;
   const items = useMemo<
     Array<{
       route: '/' | '/sets' | '/community' | '/battle' | '/leaderboard' | '/settings';
@@ -1056,7 +1058,9 @@ export const BottomNav = memo(function BottomNav() {
                 },
               ]}
             >
-              {item.label}
+              {compact ? (language === 'vi'
+                ? ({'/':'Nhà','/sets':'Bộ đề','/community':'Nhóm','/battle':'Đấu','/leaderboard':'Hạng','/settings':'Cài đặt'})
+                : ({'/':'Home','/sets':'Sets','/community':'Social','/battle':'Play','/leaderboard':'Rank','/settings':'Setup'}))[item.route] : item.label}
             </Text>
           </Pressable>
         );
@@ -1070,6 +1074,7 @@ export const DesktopNav = memo(function DesktopNav() {
   const pathname = usePathname();
   const palette = usePalette();
   const { language, toggleLanguage, t } = useI18n();
+  const {width} = useWindowDimensions();
   const openAssistant = useAssistantUiStore((s) => s.openAssistant);
 
   const reduceMotion = usePapyrusStore((s) => s.reduceMotion);
@@ -1096,12 +1101,12 @@ export const DesktopNav = memo(function DesktopNav() {
           style={styles.desktopBrand}
         >
           <BrandMark size={38} />
-          <View>
+          {width >= 1130 && <View>
             <Text style={[typography.title, { color: palette.ink }]}>Papyrus</Text>
             <Text style={[typography.caption, { color: palette.inkMuted, fontSize: 11 }]}>
               From Ancient Scroll to AI Power
             </Text>
-          </View>
+          </View>}
         </Pressable>
 
         <View style={styles.desktopNavLinks}>
@@ -1179,7 +1184,7 @@ export const DesktopNav = memo(function DesktopNav() {
           >
             <AppIcon name="settings-outline" size={19} color={palette.inkMuted} />
           </Pressable>
-          <Pressable
+          {pathname !== '/' && width >= 1130 && <Pressable
             accessibilityRole="link"
             onPress={() => router.push('/create/scan')}
             style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [
@@ -1191,7 +1196,7 @@ export const DesktopNav = memo(function DesktopNav() {
             <Text style={[typography.caption, { color: palette.onPrimary, fontWeight: '800' }]}>
               {t.home.createAiBtn}
             </Text>
-          </Pressable>
+          </Pressable>}
         </View>
       </View>
     </View>
@@ -1391,6 +1396,7 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   navItem: {
+    minWidth: 0, minHeight: 48,
     flex: 1,
     maxWidth: 84,
     alignItems: 'center',
