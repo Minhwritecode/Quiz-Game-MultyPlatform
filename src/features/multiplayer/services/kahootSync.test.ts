@@ -166,3 +166,11 @@ describe('host authority', () => {
     expect(room.status).toBe('ended');
   });
 });
+
+it('settles a battle only once for its owner', () => {
+  usePapyrusStore.setState({ activeUserId:'lan', gamesPlayed:0 });
+  const record = usePapyrusStore.getState().recordGameResult;
+  for (const owner of ['other','lan','lan']) record(300,true,undefined,{owner,id:'battle-1'});
+  record(Number.NaN,true);
+  expect(usePapyrusStore.getState().gamesPlayed).toBe(1);
+});

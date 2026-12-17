@@ -35,6 +35,7 @@ const DEFAULT_USER_STATS: PerUserStatsSlice = {
 type PapyrusState = {
   activeUserId: string;
   statsByUser: Record<string, PerUserStatsSlice>;
+  settledBattleIds?: Record<string,string[]>;
   questionSets: QuestionSet[];
   deletedSetIds: string[];
   sourceDocument: SourceDocument | null;
@@ -60,7 +61,7 @@ type PapyrusState = {
   eloPeak: number;
   lastEloDelta: number;
   categoryElos: Record<string, number>;
-  recordGameResult: (score: number, isWin: boolean, opponentElo?: number) => void;
+  recordGameResult: (score: number, isWin: boolean, opponentElo?: number, battle?: {owner:string; id:string}) => void;
   addBonusXp: (xp: number) => void;
   recordCategoryElo: (categoryId: string, outcome: EloMatchOutcome, opponentElo: number, rated: boolean) => number;
   hydrateCloudProfile: () => Promise<void>;
@@ -127,8 +128,11 @@ export const usePapyrusStore = create<PapyrusState>()(
       render3DMode: false,
       bgmMuted: false,
       ...DEFAULT_USER_STATS,
-      recordGameResult: (score, isWin, opponentElo) => {
+      recordGameResult: (score, isWin, opponentElo, battle) => {
+        if (!Number.isFinite(score) || score < 0) return;
         set((state) => {
+          const history = state.settledBattleIds?.[state.activeUserId] ?? [];
+          if (battle && (!battle.id || state.activeUserId !== battle.owner || history.includes(battle.id))) return state;
           const opp = opponentElo ?? state.eloRating;
           const { nextRating, delta } = computeNextElo(
             state.eloRating,
@@ -165,6 +169,7 @@ export const usePapyrusStore = create<PapyrusState>()(
           }
 
           return {
+            ...(battle && {settledBattleIds:{...state.settledBattleIds, [state.activeUserId]:[...history,battle.id]}}),
             ...nextSlice,
             statsByUser: {
               ...state.statsByUser,
@@ -293,6 +298,7 @@ export const usePapyrusStore = create<PapyrusState>()(
       name: 'papyrus.preferences.v2',
       storage: createJSONStorage(() => preferenceStorage),
       partialize: (state) => ({
+        settledBattleIds: state.settledBattleIds,
         activeUserId: state.activeUserId,
         statsByUser: state.statsByUser,
         deletedSetIds: state.deletedSetIds,

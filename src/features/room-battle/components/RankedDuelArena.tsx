@@ -17,7 +17,6 @@ import {
   cancelLiveDuelQueue,
   enqueueLiveDuelQueue,
   pollLiveDuelQueue,
-  syncDuelResultToCloud,
 } from '@/composition/platform';
 import { sfx } from '@/core/audio/sfx';
 import { ReportQuestionButton } from '@/shared/ReportQuestionButton';
@@ -127,11 +126,12 @@ export function RankedDuelArena({
   const palette = usePalette();
   const globalElo = usePapyrusStore((s) => s.eloRating);
   const categoryElos = usePapyrusStore((s) => s.categoryElos);
-  const recordCategoryElo = usePapyrusStore((s) => s.recordCategoryElo);
+  const settling = useRef(false);
+  const advance = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const questionSets = usePapyrusStore((s) => s.questionSets);
 
   const [category, setCategory] = useState<DuelCategoryId>('coding');
-  const [phase, setPhase] = useState<'lobby' | 'searching' | 'playing' | 'summary'>('lobby');
+  const [phase, setPhase] = useState<'lobby' | 'unavailable' | 'searching' | 'playing' | 'summary'>('lobby');
   const [rated, setRated] = useState(true);
   const [waitSeconds, setWaitSeconds] = useState(0);
   const [inviteCode, setInviteCode] = useState<string | null>(null);
@@ -164,6 +164,8 @@ export function RankedDuelArena({
   useEffect(() => {
     void cancelLiveDuelQueue();
     return () => {
+      searchRunIdRef.current++;
+      clearTimeout(advance.current);
       queueReadyRef.current = false;
       void cancelLiveDuelQueue();
     };
@@ -174,6 +176,13 @@ export function RankedDuelArena({
       queueReadyRef.current = false;
       // Consume/delete queue ticket IMMEDIATELY so this opponent is NEVER replayed in a future match
       void cancelLiveDuelQueue();
+      searchRunIdRef.current++;
+      if (opp.isHuman) {
+        setPhase('unavailable');
+        return;
+      }
+      setRated(false);
+      settling.current = false;
       setDeck(buildDuelDeck(category, questionSets));
       setOpponent(opp);
       setQIndex(0);
@@ -195,7 +204,8 @@ export function RankedDuelArena({
 
   const handleAnswer = useCallback(
     (choiceIdx: number) => {
-      if (!activeQ || picked !== null) return;
+      if (!activeQ || picked !== null || settling.current || opponent.isHuman) return;
+      settling.current = true;
       setPicked(choiceIdx);
       const isCorrect = choiceIdx === activeQ.correctIndex;
       const myGain = calculateTieredSpeedScore(isCorrect, timeLeft * 1000, 12_000);
@@ -216,32 +226,20 @@ export function RankedDuelArena({
       setMyScore(nextMy);
       setOppScore(nextOpp);
 
-      setTimeout(() => {
+      advance.current = setTimeout(() => {
         if (qIndex + 1 >= deck.length) {
           if (!finishHandledRef.current) {
             finishHandledRef.current = true;
             void cancelLiveDuelQueue();
             const outcome = nextMy > nextOpp ? 1 : nextMy === nextOpp ? 0.5 : 0;
-            const delta = recordCategoryElo(category, outcome, opponent.elo, rated);
-            const updatedElo = usePapyrusStore.getState().categoryElos[category] ?? usePapyrusStore.getState().eloRating;
-            void syncDuelResultToCloud({
-              categoryId: category,
-              rated,
-              opponentName: opponent.name,
-              opponentElo: opponent.elo,
-              challengerScore: nextMy,
-              opponentScore: nextOpp,
-              outcome,
-              eloDelta: delta,
-              nextElo: updatedElo,
-              inviteCode,
-            });
-            setLastDelta(delta);
+            // This deck has simulated opponent answers. It has no authoritative settlement.
+            setLastDelta(0);
             setDuelEffect(outcome === 1 ? 'victory' : outcome === 0 ? 'hurt' : 'idle');
             onMatchFinished(nextMy, outcome === 1);
           }
           setPhase('summary');
         } else {
+          settling.current = false;
           setQIndex((i) => i + 1);
           setPicked(null);
           setTimeLeft(12);
@@ -249,7 +247,7 @@ export function RankedDuelArena({
         }
       }, 950);
     },
-    [activeQ, picked, timeLeft, qIndex, opponent, myScore, oppScore, deck.length, recordCategoryElo, category, rated, inviteCode, onMatchFinished]
+    [activeQ, picked, timeLeft, qIndex, opponent, myScore, oppScore, deck.length, onMatchFinished]
   );
 
   // Poll ONLY AFTER enqueueLiveDuelQueue succeeded on a fresh ticket (prevents matching stale offline players!)
@@ -343,6 +341,7 @@ export function RankedDuelArena({
       return;
     }
 
+    if (!res) { setPhase('unavailable'); return; }
     // Queue ticket is now guaranteed fresh and 'searching' -> enable polling
     queueReadyRef.current = true;
   };
@@ -414,7 +413,7 @@ export function RankedDuelArena({
 
           <View style={styles.ctaStack}>
             <Button variant="reward" icon="flash" onPress={() => void startSearch(true)} fullWidth>
-              Tìm trận Ranked 1v1 ({selectedCatLabel})
+              Tìm đối thủ 1v1 · Chưa tính ELO ({selectedCatLabel})
             </Button>
             <Button variant="secondary" icon="hardware-chip-outline" onPress={launchAiPractice} fullWidth>
               Luyện đấu ngay với Bot học giả
@@ -477,6 +476,14 @@ export function RankedDuelArena({
   }
 
   // ── 2. SEARCHING RADAR ──
+  if (phase === 'unavailable') {
+    return <Card>
+      <Text style={[typography.body, {color:palette.ink}]}>Chưa thể đồng bộ đáp án 1v1. Hãy dùng phòng PIN để chơi cùng bạn bè. ELO không thay đổi.</Text>
+      <Button onPress={launchAiPractice}>Luyện với bot</Button>
+      <Button variant="ghost" onPress={() => setPhase('lobby')}>Quay lại</Button>
+    </Card>;
+  }
+
   if (phase === 'searching') {
     const band = eloSearchBand(waitSeconds * 2);
     return (
@@ -617,7 +624,7 @@ export function RankedDuelArena({
           </Badge>
         </View>
         <View style={[styles.ctaStack, { width: '100%', marginTop: spacing.lg }]}>
-          <Button variant="reward" icon="refresh" onPress={() => void startSearch(rated)} fullWidth>
+          <Button variant="reward" icon="refresh" onPress={launchAiPractice} fullWidth>
             Đấu tiếp trận mới
           </Button>
           <Button variant="ghost" onPress={() => setPhase('lobby')} fullWidth>

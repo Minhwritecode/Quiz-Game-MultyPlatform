@@ -146,11 +146,14 @@ export default function BattleScreen() {
   // Record game result + show confetti when finished
   useEffect(() => {
     if (battle?.phase !== 'finished' || recordedRef.current) return;
-    recordedRef.current = true;
     const mePlayer = battle.players.find((p) => p.userId === user?.id);
-    const myScore = mePlayer?.score ?? 0;
+    if (!mePlayer || !user || !Number.isFinite(mePlayer.score) || mePlayer.score < 0 || battle.players.length < 2) return;
+    recordedRef.current = true;
+    const myScore = mePlayer.score;
     const isWin = battle.players.length > 0 && battle.players[0]?.userId === user?.id;
-    recordGameResult(myScore, isWin);
+    if (battle.players.filter(p => p.score === myScore).length === 1) {
+      recordGameResult(myScore, isWin, undefined, {owner:user.id, id:battle.id});
+    }
     setShowConfetti(true);
     const tid = setTimeout(() => setShowConfetti(false), 3000);
     return () => clearTimeout(tid);
@@ -582,8 +585,7 @@ export default function BattleScreen() {
         {!roomId && !turnPvpActive && arenaTab === 'duel_1v1' ? (
           <RankedDuelArena
             playerName={user?.displayName || 'Bạn'}
-            onMatchFinished={(score, isWin) => {
-              recordGameResult(score, isWin);
+            onMatchFinished={(_score, isWin) => {
               if (isWin) {
                 setShowConfetti(true);
                 setTimeout(() => setShowConfetti(false), 3000);
@@ -599,8 +601,7 @@ export default function BattleScreen() {
             secondsPerQuestion={secondsPerQuestion}
             totalRounds={Math.min(Math.max(3, questionCount), 8)}
             maxPlayers={maxPlayers}
-            onFinish={(score, isWin) => {
-              recordGameResult(score, isWin);
+            onFinish={() => {
               setShowConfetti(true);
               setTimeout(() => setShowConfetti(false), 3000);
             }}
