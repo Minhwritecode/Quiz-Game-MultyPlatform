@@ -138,7 +138,9 @@ export default function AdminPortalScreen() {
   const isTabletUp = width >= 700;
 
   // Admin access is determined by the signed-in Supabase identity and server profile role.
-  const [authenticated, setAuthenticated] = useState(false);
+  const uid=useAuthStore(s=>s.user?.id);
+  const [verifiedId, setVerifiedId] = useState<string | null>(null);
+  const authenticated=!!uid && verifiedId===uid;
   const [checkingAdmin, setCheckingAdmin] = useState(true);
   const setAuthUser = useAuthStore((s) => s.setUser);
 
@@ -363,21 +365,21 @@ export default function AdminPortalScreen() {
     let active = true;
     void verifyCurrentUserIsSuperadmin()
       .then((allowed) => {
-        if (active) setAuthenticated(allowed);
+        if (active) setVerifiedId(allowed && uid ? uid : null);
       })
       .catch(() => {
-        if (active) setAuthenticated(false);
+        if (active) setVerifiedId(null);
       })
       .finally(() => {
         if (active) setCheckingAdmin(false);
       });
     return () => { active = false; };
-  }, []);
+  }, [uid]);
 
   const lockAdmin = async () => {
     await dependencies.auth.signOut();
     setAuthUser(null);
-    setAuthenticated(false);
+    setVerifiedId(null);
     router.replace('/auth');
   };
 
