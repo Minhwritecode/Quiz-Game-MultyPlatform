@@ -376,7 +376,7 @@ function StudySession({ owner }: { owner?: string }) {
         )}
 
         {/* Progress Section */}
-        <View style={styles.progressContainer}>
+        <View testID={revealed ? "study-revealed" : "study-answering"} style={styles.progressContainer}>
           <View style={styles.progressMeta}>
             <Text style={[typography.label, { color: '#E0E7FF' }]}>
               {t.study.questionLabel} {index + 1} / {effectiveQuestions.length}
