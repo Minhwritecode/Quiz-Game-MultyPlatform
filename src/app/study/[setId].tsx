@@ -1,3 +1,4 @@
+import { useAuthStore } from '@/core/state/useAuthStore';
 import { randomUUID } from 'expo-crypto';
 import { AppIcon } from '@/shared/AppIcon';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -28,6 +29,13 @@ import {
 const TIMED_SECONDS = 20;
 
 export default function StudyScreen() {
+  const owner = useAuthStore(state => state.user?.id);
+  const { setId } = useLocalSearchParams<{ setId: string }>();
+  return <StudySession key={JSON.stringify([owner, setId])} owner={owner} />;
+}
+
+function StudySession({ owner }: { owner?: string }) {
+  const sameAccount = () => useAuthStore.getState().user?.id === owner;
   const { setId, mode: initialModeParam } = useLocalSearchParams<{ setId: string; mode?: string }>();
   const router = useRouter();
   const palette = usePalette();
@@ -71,7 +79,7 @@ export default function StudyScreen() {
       dependencies.study.listAttempts().catch(() => []),
     ])
       .then(async ([rawProgress, pastAttempts]) => {
-        if (!active) return;
+        if (!active || !sameAccount()) return;
         if (questionSet) {
           const built = buildStudyQueue(questionSet, studyMode, pastAttempts);
           setActiveQuestions(built.questions);
@@ -88,7 +96,7 @@ export default function StudyScreen() {
           if (!rawProgress.attemptId || rawProgress.optionOrderVersion !== safe.optionOrderVersion) {
             await dependencies.study.saveProgress({ ...safe, attemptId: restoredId }).catch(() => undefined);
           }
-          if (!active) return;
+          if (!active || !sameAccount()) return;
           setAttemptId(restoredId);
         } else {
           const now = new Date().toISOString();
@@ -132,12 +140,12 @@ export default function StudyScreen() {
       }, 0);
       return () => clearTimeout(tid);
     }
-    const timer = setInterval(() => setTimeLeft((s) => Math.max(0, s - 1)), 1000);
+    const timer = setInterval(() => setTimeLeft(Math.max(0, TIMED_SECONDS - Math.floor((Date.now() - questionStartedAt) / 1000))), 250);
     return () => clearInterval(timer);
-  }, [studyMode, progressLoaded, revealed, timeLeft, question]);
+  }, [studyMode, progressLoaded, revealed, timeLeft, question, questionStartedAt]);
 
   const persistProgress = (progress: Omit<StudyProgress, 'updatedAt'>) => {
-    if (!keepsProgress(studyMode)) return;
+    if (!sameAccount() || !keepsProgress(studyMode)) return;
     void dependencies.study.saveProgress({ ...progress, optionOrderVersion: 2, attemptId, updatedAt: new Date().toISOString() })
       .then(() => setSaveError(''))
       .catch(() => setSaveError(t.study.progressSaveError));
@@ -195,7 +203,7 @@ export default function StudyScreen() {
   };
 
   const finish = async (lastAnswer: AttemptAnswer | null) => {
-    if (!lastAnswer || saving) return;
+    if (!sameAccount() || !lastAnswer || saving) return;
     setSaving(true);
     const finalAnswers = [...answers.filter((item) => item.questionId !== lastAnswer.questionId), lastAnswer];
     const attempt = completeAttempt({
@@ -207,7 +215,9 @@ export default function StudyScreen() {
     try {
       setSaveError('');
       await dependencies.study.saveAttempt(attempt);
+      if (!sameAccount()) return;
       if (keepsProgress(studyMode)) await dependencies.study.clearProgress(questionSet.id).catch(() => setSaveError(t.study.progressCleanupError));
+      if (!sameAccount()) return;
       router.replace({ pathname: '/study/result', params: { setId: questionSet.id, attemptId: attempt.id } });
     } catch {
       gate.current.reset(true);
@@ -217,6 +227,7 @@ export default function StudyScreen() {
 
   const next = async () => {
     if (!revealed) {
+      if (studyMode === 'timed' && Date.now() - questionStartedAt >= TIMED_SECONDS * 1000) { setTimeLeft(0); return; }
       const answer = recordCurrentAnswer();
       if (!answer || !gate.current.reveal()) return;
       const updatedAnswers = [...answers.filter((item) => item.questionId !== question.id), answer];

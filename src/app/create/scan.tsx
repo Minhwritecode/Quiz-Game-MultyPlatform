@@ -42,6 +42,11 @@ const OCR_LANGUAGES: Array<{ code: string; label: string }> = [
 ];
 
 export default function ScanScreen() {
+  const owner = useAuthStore(state => state.user?.id);
+  return <ScanSession key={owner ?? 'guest'} />;
+}
+
+function ScanSession() {
   const router = useRouter();
   const signedIn = useAuthStore((state) => Boolean(state.user));
   const palette = usePalette();
