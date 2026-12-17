@@ -90,6 +90,8 @@ async function generateThree() {
 test('a guest can start manually without any canned questions', async () => {
   await render(<GenerateScreen />);
   expect(screen.queryByText('QUESTION 1')).toBeNull();
+  expect(screen.queryByTestId('generate-ai')).toBeNull();
+  expect(screen.queryByText('Question count')).toBeNull();
   expect(screen.getByText('Sign in to generate with AI')).toBeTruthy();
   await fireEvent.press(screen.getByText('Add a question'));
   await fireEvent.press(screen.getByText('Save question set'));

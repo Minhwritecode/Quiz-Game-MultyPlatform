@@ -402,7 +402,7 @@ function GenerationEditor() {
       <TextInput testID="set-tags" editable={!busy} accessibilityLabel={language === 'vi' ? 'Thẻ của bộ đề, cách nhau bằng dấu phẩy' : 'Question set tags, comma separated'} placeholder={language === 'vi' ? 'Thẻ: đại số, chương 2, ôn thi' : 'Tags: algebra, chapter 2, exam'} placeholderTextColor={palette.inkMuted} value={tagText} onChangeText={setTagText} maxLength={400} style={[styles.questionInput, { color: palette.ink, borderColor: palette.paperMuted }]} />
       {manualMode && message ? <Text accessibilityRole="alert" style={{ color: palette.danger, fontWeight: '600' }}>{message}</Text> : null}
       {!manualMode && <>
-        {!account && <Button variant="secondary" disabled={busy || !dependencies.generation.configured} onPress={() => void signInForSource()}>
+        {!account && dependencies.generation.configured && <Button variant="secondary" disabled={busy} onPress={() => void signInForSource()}>
           {language === 'vi' ? 'Đăng nhập để tạo bằng AI' : 'Sign in to generate with AI'}
         </Button>}
         {!dependencies.generation.configured && <Text style={[typography.caption, { color: palette.inkMuted }]}>
@@ -411,14 +411,15 @@ function GenerationEditor() {
         {requestedSourceId && !sourceText && message && <Button variant="secondary" disabled={busy} onPress={() => void withEditorLock(loadSource)}>
           {language === 'vi' ? 'Tải lại tài liệu' : 'Reload source'}
         </Button>}
+        {account && <>
         <Text style={[typography.title, { color: palette.ink }]}>{language === 'vi' ? 'Số lượng câu hỏi' : 'Question count'}</Text>
         <View style={styles.choiceRow}>{[5, 10, 15].map((value) => <Button key={value} selected={count === value} variant={count === value ? 'primary' : 'secondary'} onPress={() => setCount(value)} disabled={busy}>{String(value)}</Button>)}</View>
         <Text style={[typography.title, { color: palette.ink, marginTop: spacing.md }]}>{language === 'vi' ? 'Độ khó' : 'Difficulty'}</Text>
         <View style={styles.choiceRow}>{(['Easy', 'Balanced', 'Challenge'] as const).map((value) => <Button key={value} selected={difficulty === value} variant={difficulty === value ? 'primary' : 'secondary'} onPress={() => setDifficulty(value)} disabled={busy}>{language === 'vi' ? (value === 'Easy' ? 'Dễ' : value === 'Balanced' ? 'Trung bình' : 'Thử thách') : value}</Button>)}</View>
         <View style={{ marginTop: spacing.sm }}>
-          <Button testID="generate-ai" icon="sparkles" variant="primary" disabled={!canGenerate || (questions.length > 0 && !partial)} onPress={() => void generate()} fullWidth>
+          {dependencies.generation.configured && <Button testID="generate-ai" icon="sparkles" variant="primary" disabled={!canGenerate || (questions.length > 0 && !partial)} onPress={() => void generate()} fullWidth>
             {busy ? (vi ? 'Đang xử lý…' : 'Working…') : partial ? (vi ? 'Tạo bù bằng AI' : 'Fill with AI') : (language === 'vi' ? 'Tạo Quiz bằng AI' : 'Generate with AI')}
-          </Button>
+          </Button>}
           {account && sourceText.trim() && questions.length === validCount && validCount < count ? (
             <Button testID="generate-local" variant="ghost" disabled={busy} multiline onPress={() => void startJob({
               ...makeRequest(count - validCount), method: 'local', excludeQuestions: questions.map(q => q.content),
@@ -427,6 +428,7 @@ function GenerationEditor() {
             </Button>
           ) : null}
         </View>
+        </>}
       </>}
     </Card>
   );
@@ -838,7 +840,6 @@ function GenerationEditor() {
     {questions.length > 0 && !manualMode && settings}
     {questions.length > 0 && generationQueue}
     <View style={styles.actions}>
-      {!manualMode && !questions.length && <Button testID="generate-from-source" variant="secondary" onPress={() => void generate()} disabled={!canGenerate}>{busy ? (language === 'vi' ? 'Đang tạo…' : 'Generating…') : (language === 'vi' ? 'Tạo từ tài liệu đã xem' : 'Generate from reviewed source')}</Button>}
       {manualMode || questions.length === 0 ? (
         <Button testID="save-question-set" icon="checkmark" onPress={() => void save()} disabled={busy || questions.length === 0} multiline>{saveLabel}</Button>
       ) : (
