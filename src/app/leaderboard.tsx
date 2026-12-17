@@ -105,7 +105,8 @@ const PlayerRow = memo(function PlayerRow({
       <View style={styles.playerCardInner}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Xem hồ sơ ${player.name}`}
+          disabled={!onOpenProfile}
+          accessibilityLabel={onOpenProfile ? `Xem hồ sơ ${player.name}` : undefined}
           onPress={() => onOpenProfile?.(player.id, player.isMe)}
           style={({ pressed }) => [styles.playerMainTap, { opacity: pressed ? 0.78 : 1 }]}
         >
@@ -175,6 +176,7 @@ export default function LeaderboardScreen() {
   const [timeFilter, setTimeFilter] = useState<LeaderboardTimeframe>('week');
   const [topicFilter, setTopicFilter] = useState<LeaderboardTopic>('all');
   const [page, setPage] = useState(0);
+  const [sample, setSample] = useState(false);
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [battleHistory, setBattleHistory] = useState<BattleHistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -227,6 +229,7 @@ export default function LeaderboardScreen() {
         fetchEntries(),
         dependencies.leaderboard.fetchBattleHistory(8),
       ]);
+      setSample(scope === 'global' && res.source === 'offline');
       setEntries(res.entries);
       setBattleHistory(hist);
     } catch {
@@ -234,13 +237,14 @@ export default function LeaderboardScreen() {
     } finally {
       setRefreshing(false);
     }
-  }, [fetchEntries]);
+  }, [fetchEntries, scope]);
 
   useEffect(() => {
     let active = true;
     void Promise.all([fetchEntries(), dependencies.leaderboard.fetchBattleHistory(8)])
       .then(([res, hist]) => {
         if (!active) return;
+        setSample(scope === 'global' && res.source === 'offline');
         setEntries(res.entries);
         setBattleHistory(hist);
         setLoadError('');
@@ -254,7 +258,7 @@ export default function LeaderboardScreen() {
     return () => {
       active = false;
     };
-  }, [fetchEntries]);
+  }, [fetchEntries, scope]);
 
   useFocusEffect(
     useCallback(() => {
@@ -361,16 +365,16 @@ export default function LeaderboardScreen() {
     () => entries.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE),
     [entries, safePage]
   );
-  const myEntry = useMemo(() => entries.find((p) => p.isMe), [entries]);
+  const myEntry = sample ? undefined : entries.find(p => p.isMe);
   const keyExtractor = useCallback((item: LeaderboardEntry) => `${item.id}-${item.rank}`, []);
   const renderItem = useCallback(
     ({ item }: { item: LeaderboardEntry }) => (
       <PlayerRow
         player={item}
-        showAddFriend={scope === 'friends' && Boolean(user)}
+        showAddFriend={!sample && scope === 'friends' && Boolean(user)}
         addingId={addingFriendId}
         onAddFriend={(id) => void handleAddFriend(id)}
-        onOpenProfile={(id, isMe) => {
+        onOpenProfile={sample ? undefined : (id, isMe) => {
           if (isMe) {
             router.push('/profile');
           } else {
@@ -379,7 +383,7 @@ export default function LeaderboardScreen() {
         }}
       />
     ),
-    [scope, user, addingFriendId, handleAddFriend, router]
+    [scope, sample, user, addingFriendId, handleAddFriend, router]
   );
 
   return (
@@ -644,15 +648,18 @@ export default function LeaderboardScreen() {
                   <AppIcon name="chevron-forward" size={18} color={palette.indigo} />
                 </Card>
               )}
-              <Card style={[styles.streakCard, width >= 700 && { flex: 1 }]}>
+              {!sample && <Card style={[styles.streakCard, width >= 700 && { flex: 1 }]}>
                 <AppIcon name="flame" size={22} color={palette.gold} />
                 <View style={{ flex: 1 }}>
                   <Text style={[typography.title, { color: palette.ink }]}>
-                    {localStreak > 0 ? (language === 'vi' ? `Chuỗi ${localStreak} ngày` : `${localStreak} day streak`) : t.leaderboard.streakSub}
+                    {localStreak > 0 ? (language === 'vi' ? `Chuỗi ${localStreak} ngày` : `${localStreak} day streak`) : (language === 'vi' ? 'Chưa có chuỗi ngày học' : 'No study streak yet')}
                   </Text>
-                  <Text style={[typography.caption, { color: palette.inkMuted }]}>{t.leaderboard.streakBonus}</Text>
+                  <Text style={[typography.caption, { color: palette.inkMuted }]}>{language === 'vi' ? 'Chuỗi ngày học của bạn' : 'Your study streak'}</Text>
                 </View>
-              </Card>
+              </Card>}
+              {sample && <Text accessibilityLiveRegion="polite" style={[typography.body, { flexShrink: 1, color: palette.gold }]}>
+                {language === 'vi' ? 'Dữ liệu minh họa · Chưa tải được thứ hạng trực tuyến.' : 'Sample data · Live rankings unavailable.'}
+              </Text>}
             </View>
 
             {/* Recent Personal Battle History */}
@@ -819,9 +826,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingVertical: spacing.sm,
-    borderRadius: radii.md,
-    borderWidth: 1.5,
+    minHeight: 44,
+    borderRadius: 10,
+    borderWidth: 1,
   },
   timeSegmentedBar: {
     flexDirection: 'row',
