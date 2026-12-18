@@ -79,12 +79,39 @@
     "eas-cli": "27.7.2",
     "eslint": "9.39.5",
     "eslint-config-expo": "58.0.4",
-    "jest": "30.5.2",
+    "jest": "30.4.2",
     "jest-expo": "58.0.12",
     "nativewind": "^4.2.7",
     "postcss": "^8.5.32",
     "tailwind-merge": "^3.7.0",
     "tailwindcss": "^4.3.5",
     "typescript": "6.0.3"
+  },
+  "overrides": {
+    "css-what": "8.1.0",
+    "glob": "14.0.6",
+    "minimatch@^10.2.2": "11.0.13",
+    "node-forge@1.4.3": "1.4.4",
+    "semver@7.5.2": "7.8.6",
+    "semver@7.5.4": "7.8.6",
+    "tar@7.5.22": "8.1.9",
+    "ts-deepmerge@6.2.0": "8.0.0",
+    "uuid": "11.1.1",
+    "ws@8.21.1": "8.23.3",
+    "eas-cli": {
+      "diff": "8.0.3"
+    },
+    "jest-expo": {
+      "@jest/expect": "30.4.1",
+      "@jest/globals": "30.4.1",
+      "@jest/transform": "30.4.1",
+      "babel-jest": "30.4.1",
+      "babel-plugin-istanbul": "7.0.1",
+      "jest-environment-jsdom": "30.4.1",
+      "jest-environment-node": "30.4.1",
+      "jest-mock": "30.4.1",
+      "jest-snapshot": "30.4.1",
+      "minimatch": "11.0.13"
+    }
   }
 }
