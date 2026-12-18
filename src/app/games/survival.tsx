@@ -1,3 +1,4 @@
+import { playable } from '@/features/study/domain/gameDeck';
 import { AppIcon, type IconName } from '@/shared/AppIcon';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -232,7 +233,9 @@ export default function SurvivalGameScreen() {
 
   const storeQuestionSets = usePapyrusStore((s) => s.questionSets);
   const questionSets = useMemo(
-    () => (storeQuestionSets.length > 0 ? storeQuestionSets : seedQuestionSets),
+    () => (storeQuestionSets.length > 0 ? storeQuestionSets : seedQuestionSets).map(set => ({
+      ...set, questions: set.questions.filter(playable),
+    })),
     [storeQuestionSets]
   );
   const [activeSetId, setActiveSetId] = useState<string | null>(setId ?? null);
@@ -240,7 +243,7 @@ export default function SurvivalGameScreen() {
 
   const currentSet = useMemo(() => {
     if (activeSetId) {
-      const found = questionSets.find((s) => s.id === activeSetId && s.questions.length >= 1);
+      const found = questionSets.find((s) => s.id === activeSetId);
       if (found) return found;
     }
     return questionSets.find((s) => s.questions.length >= 3) ?? questionSets[0] ?? null;
@@ -647,6 +650,9 @@ export default function SurvivalGameScreen() {
         </View>
 
         {/* Question Card — glass-morphism */}
+        {!questions.length && <Button onPress={() => setShowSetPicker(true)}>
+          {language === 'vi' ? 'Chọn bộ có câu hỏi một đáp án' : 'Choose a set with single-answer questions'}
+        </Button>}
         {currentQuestion ? (
           <View style={[styles.glassCard, { borderColor: CYAN }]}>
             <Text style={[typography.heading, { color: '#E0F7FF', fontSize: 17, lineHeight: 26 }]}>

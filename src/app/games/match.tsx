@@ -1,3 +1,4 @@
+import { uniquePairs } from '@/features/study/domain/gameDeck';
 import { AppIcon } from '@/shared/AppIcon';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -247,7 +248,9 @@ export default function MatchGameScreen() {
 
   const storeQuestionSets = usePapyrusStore((s) => s.questionSets);
   const questionSets = useMemo(
-    () => (storeQuestionSets.length > 0 ? storeQuestionSets : seedQuestionSets),
+    () => (storeQuestionSets.length > 0 ? storeQuestionSets : seedQuestionSets).map(set => ({
+      ...set, questions: uniquePairs(set.questions),
+    })),
     [storeQuestionSets]
   );
   const [activeSetId, setActiveSetId] = useState<string | null>(setId ?? null);
@@ -256,7 +259,7 @@ export default function MatchGameScreen() {
   // Fallback to first available set with at least 3 questions
   const currentSet = useMemo(() => {
     if (activeSetId) {
-      const found = questionSets.find((s) => s.id === activeSetId && s.questions.length >= 3);
+      const found = questionSets.find((s) => s.id === activeSetId);
       if (found) return found;
     }
     return questionSets.find((s) => s.questions.length >= 3) ?? questionSets[0] ?? null;
@@ -309,8 +312,8 @@ export default function MatchGameScreen() {
     const newCards: MatchCard[] = [];
 
     questionsPool.forEach((q, index) => {
-      const pairId = `pair-${q.id || index}`;
-      const correctOption = q.options[q.correctIndex] || q.options[0] || 'Correct answer';
+      const pairId = `pair-${index}`;
+      const correctOption = q.options[q.correctIndex]!;
 
       newCards.push({
         id: `${pairId}-q`,
@@ -609,12 +612,17 @@ export default function MatchGameScreen() {
         </View>
       </View>
 
+      {selectedCards.length === 1 && (
+        <Text accessibilityLiveRegion="polite" style={[typography.body, { color: '#F8FAFC', marginVertical: 10 }]}>
+          {selectedCards[0]?.text}
+        </Text>
+      )}
       {/* Card Grid */}
       {(!currentSet || currentSet.questions.length < 3) ? (
         <Card color="rgba(15, 23, 42, 0.88)" style={[styles.emptySetCard, { borderColor: 'rgba(251,191,36,0.45)' }]}>
           <AppIcon name="alert-circle-outline" size={48} color={GOLD} />
           <Text style={[typography.title, { color: '#FEF3C7', marginTop: spacing.md, textAlign: 'center' }]}>
-            {t.match.needMoreQuestions}
+            {language === 'vi' ? 'Cần ít nhất 3 cặp câu hỏi và đáp án khác nhau.' : 'Choose a set with at least 3 distinct pairs.'}
           </Text>
           <View style={{ marginTop: spacing.lg, width: '100%', maxWidth: 300 }}>
             <Button variant="primary" fullWidth onPress={() => setShowSetPicker(true)}>

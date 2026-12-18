@@ -121,7 +121,7 @@ function LoadedGlbStage({
             );
 
             // Keep the authored brass and stone distinct from the glowing accents in the showcase.
-            if (!showcase) root.traverse?.((child: any) => {
+            if (!showcase && model !== 'alchemyCauldrons') root.traverse?.((child: any) => {
               if (child.isMesh && child.material) {
                 const mats = Array.isArray(child.material) ? child.material : [child.material];
                 for (const m of mats) {
@@ -275,6 +275,20 @@ function LoadedGlbStage({
   return (
     <>
       <pointLight ref={spellLightRef} position={[0, 1.8, 2.2]} intensity={1.3} color="#F59E0B" />
+      {showcase && (
+        <group position={[0, -1.29, 0]} rotation={[-0.12, 0, 0]}>
+          <mesh>
+            <cylinderGeometry args={[1.03, 1.12, 0.105, 48]} />
+            <meshStandardMaterial color="#192B46" metalness={0.32} roughness={0.5} />
+          </mesh>
+          {[0.81, 1.015].map(radius => (
+            <mesh key={radius} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.057, 0]}>
+              <torusGeometry args={[radius, 0.014, 5, 48]} />
+              <meshStandardMaterial color="#F7C96B" emissive="#75410C" metalness={0.45} />
+            </mesh>
+          ))}
+        </group>
+      )}
       <group ref={containerRef}>
         <primitive object={sceneObj} />
       </group>
@@ -283,6 +297,7 @@ function LoadedGlbStage({
 }
 
 export default function Model3DCanvasWeb(props: Model3DCanvasWebProps) {
+  const alchemy = props.model === 'alchemyCauldrons';
   const isCharacter = props.model === 'character' || props.model === 'bossGolem';
   const isProp =
     props.model === 'questEmblem' ||
@@ -290,9 +305,9 @@ export default function Model3DCanvasWeb(props: Model3DCanvasWebProps) {
     props.model === 'royalScroll' ||
     props.model === 'archerBow' ||
     props.model === 'alchemyCauldrons';
-  const defaultTiltX = isCharacter ? 0.03 : isProp ? 0.06 : 0.22;
+  const defaultTiltX = alchemy ? 0.34 : isCharacter ? 0.03 : isProp ? 0.06 : 0.22;
 
-  const dragRotationYRef = useRef(props.showcase ? -0.22 : isCharacter ? 0.12 : 0.28);
+  const dragRotationYRef = useRef(alchemy ? 0 : props.showcase ? -0.22 : isCharacter ? 0.12 : 0.28);
   const dragRotationXRef = useRef(defaultTiltX);
   const tapImpulseRef = useRef(0);
   const draggingRef = useRef(false);
@@ -306,7 +321,7 @@ export default function Model3DCanvasWeb(props: Model3DCanvasWebProps) {
     tapImpulseRef.current = 0;
   }, [props.model, props.showcase, defaultTiltX]);
 
-  const cameraPos: [number, number, number] = props.showcase
+  const cameraPos: [number, number, number] = alchemy ? [0, 0, 3.25] : props.showcase
     ? [0, 0, 4.55]
     : isCharacter
     ? [0, 0.18, 3.25]
@@ -357,10 +372,13 @@ export default function Model3DCanvasWeb(props: Model3DCanvasWebProps) {
         gl={{ antialias: false, alpha: true, powerPreference: 'low-power' }}
         style={{ width: '100%', height: '100%', background: 'transparent' }}
       >
-        <ambientLight intensity={props.showcase ? 0.55 : 1.15} color="#EEF2FF" />
+        <ambientLight intensity={alchemy || props.showcase ? 0.55 : 1.15} color="#EEF2FF" />
         <hemisphereLight args={props.showcase ? ['#C4DFEA', '#443447', 0.85] : ['#C7D2FE', '#1E1B4B', 0.95]} />
         <directionalLight position={props.showcase ? [-3, 4, 5] : [4, 6, 5]} intensity={props.showcase ? 2.18 : 1.85} color={props.showcase ? '#FFF0D9' : '#FFF7ED'} />
         <directionalLight position={props.showcase ? [3, 1, -4] : [-4, 2, -4]} intensity={props.showcase ? 2.0 : 1.2} color={props.showcase ? '#8EDDDD' : '#818CF8'} />
+        {(props.showcase || alchemy) && (
+          <directionalLight position={[2, 3, -2]} intensity={alchemy ? 0.55 : 1.6} color="#FFE2A8" />
+        )}
         <LoadedGlbStage
           {...props}
           dragRotationYRef={dragRotationYRef}

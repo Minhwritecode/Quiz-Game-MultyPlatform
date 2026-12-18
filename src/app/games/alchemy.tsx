@@ -1,6 +1,7 @@
+import { alchemyGroups } from '@/features/study/domain/gameDeck';
 import { AppIcon } from '@/shared/AppIcon';
 import { useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Badge, Button, Card, Screen, TopBar } from '@/shared/ui';
 import { Model3DView, type Model3DActionEffect } from '@/shared/Model3DView';
@@ -35,18 +36,10 @@ export default function AlchemySorterGameScreen() {
   const storeSets = usePapyrusStore((s) => s.questionSets);
   const recordGameResult = usePapyrusStore((s) => s.recordGameResult);
 
-  const allSets = useMemo(() => (storeSets.length > 0 ? storeSets : seedQuestionSets), [storeSets]);
+  const groups = useMemo(() => alchemyGroups(storeSets.length ? storeSets : seedQuestionSets), [storeSets]);
   const [packOffset, setPackOffset] = useState(0);
-
-  // Pick 3 distinct Subject Sets for the 3 Bubbling 3D Cauldrons
-  const triad = useMemo(() => {
-    const picked = [
-      allSets[packOffset % allSets.length],
-      allSets[(packOffset + 5) % allSets.length],
-      allSets[(packOffset + 11) % allSets.length],
-    ].filter(Boolean);
-    return picked;
-  }, [allSets, packOffset]);
+  const triad = useMemo(() => groups.length < 3 ? [] :
+    [0, 1, 2].map(index => groups[(packOffset + index) % groups.length]!), [groups, packOffset]);
 
   const deck = useMemo<AlchemyOrb[]>(() => {
     const items: AlchemyOrb[] = [];
@@ -58,13 +51,16 @@ export default function AlchemySorterGameScreen() {
         items.push({
           id: `${set.id}-${qIdx}`,
           statement: `${q.content}`,
-          answerHint: ans ? `Tinh chất: ${ans}` : set.title,
+          answerHint: ans ? `Gợi ý: ${ans}` : '',
           bucketIdx,
         });
       });
     });
-    // Deterministic interleave shuffle
-    return items.sort((a, b) => a.id.localeCompare(b.id));
+    for (let i = items.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [items[i], items[j]] = [items[j]!, items[i]!];
+    }
+    return items;
   }, [triad]);
 
   const [orbIndex, setOrbIndex] = useState(0);
@@ -76,17 +72,22 @@ export default function AlchemySorterGameScreen() {
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [finished, setFinished] = useState(false);
 
+  const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (pending.current) clearTimeout(pending.current);
+  }, []);
+
   const currentOrb = deck[orbIndex];
 
   const throwIntoCauldron = (chosenIdx: 0 | 1 | 2) => {
-    if (!currentOrb || finished) return;
+    if (!currentOrb || finished || pending.current) return;
     const isRight = chosenIdx === currentOrb.bucketIdx;
     const correctSet = triad[currentOrb.bucketIdx];
 
+    const pts = isRight ? 120 + (combo + 1) * 30 : 0;
     if (isRight) {
       const nextCombo = combo + 1;
       setCombo(nextCombo);
-      const pts = 120 + nextCombo * 30;
       setScore((s) => s + pts);
       setEffect('attack');
       setPulse((p) => p + 1);
@@ -113,13 +114,14 @@ export default function AlchemySorterGameScreen() {
       }
     }
 
-    setTimeout(() => {
+    pending.current = setTimeout(() => {
+      pending.current = null;
       setFeedback(null);
       setEffect('idle');
       if (orbIndex + 1 >= deck.length) {
         setFinished(true);
         sfx.playLevelUp();
-        recordGameResult(score + 200, true);
+        recordGameResult(score + pts, true);
         useStreakStore.getState().recordActivity('study_quiz');
       } else {
         setOrbIndex((i) => i + 1);
@@ -128,7 +130,10 @@ export default function AlchemySorterGameScreen() {
   };
 
   const resetRound = (nextTriad = false) => {
-    if (nextTriad) setPackOffset((o) => o + 3);
+    if (pending.current) clearTimeout(pending.current);
+    pending.current = null;
+    setEffect('idle');
+    if (nextTriad || groups.length === 3) setPackOffset(o => o + 1);
     setOrbIndex(0);
     setScore(0);
     setCombo(0);
@@ -137,11 +142,18 @@ export default function AlchemySorterGameScreen() {
     setFinished(false);
   };
 
+  if (!deck.length) return (
+    <Screen>
+      <TopBar title="Lò giả kim" />
+      <Button onPress={() => router.replace('/sets')}>Mở thư viện để bổ sung đủ 3 chủ đề có câu hỏi riêng</Button>
+    </Screen>
+  );
+
   return (
     <View style={styles.root}>
-      <Screen>
+      <Screen transparent>
         <TopBar
-          title="🧪 Giả Kim Phân Loại 3D"
+          title="Lò giả kim"
           lightContent
           action={
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -175,7 +187,8 @@ export default function AlchemySorterGameScreen() {
           <Model3DErrorBoundary>
             <Model3DView
               model="alchemyCauldrons"
-              height={186}
+              height={178}
+              cameraOrbit="0deg 69deg 105%"
               autoRotate={false}
               interactive
               actionEffect={effect}
@@ -184,7 +197,7 @@ export default function AlchemySorterGameScreen() {
             />
           </Model3DErrorBoundary>
           <Text style={styles.stageCaption}>
-            Kéo xoay 3 lò giả kim 3D · Ném viên tinh thể vào đúng lò chuyên ngành tương ứng!
+            Kéo để xoay · Đếm tinh thể để nhận biết lò
           </Text>
         </View>
 
@@ -192,7 +205,7 @@ export default function AlchemySorterGameScreen() {
         {currentOrb ? (
           <Card color="#17153B" style={styles.orbCard}>
             <View style={styles.orbBadgeRow}>
-              <Text style={styles.orbBadge}>🔮 VIÊN TINH THỂ TRI THỨC ĐANG LƠ LỬNG</Text>
+              <Text style={styles.orbBadge}>CÂU NÀY THUỘC CHỦ ĐỀ NÀO?</Text>
             </View>
             <Text style={styles.orbStatement}>{currentOrb.statement}</Text>
             <Text style={styles.orbHint}>{currentOrb.answerHint}</Text>
@@ -233,9 +246,9 @@ export default function AlchemySorterGameScreen() {
                   },
                 ]}
               >
-                <Text style={{ fontSize: 26 }}>{c.emoji}</Text>
-                <Text style={[styles.cauldronName, { color: c.color }]}>{c.ring}</Text>
-                <Text style={styles.cauldronSubject} numberOfLines={2}>
+
+                <Text style={[styles.cauldronName, { color: c.color }]}>{c.idx + 1} · {c.ring}</Text>
+                <Text style={styles.cauldronSubject}>
                   {targetSet?.subject || targetSet?.title || 'Tri thức'}
                 </Text>
               </Pressable>
@@ -321,7 +334,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
   },
-  cauldronName: { fontSize: 11, fontWeight: '900' },
+  cauldronName: { textAlign: 'center', fontSize: 11, fontWeight: '900' },
   cauldronSubject: { color: '#F8FAFC', fontSize: 12.5, fontWeight: '800', textAlign: 'center' },
   modalBackdrop: {
     flex: 1,

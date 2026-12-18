@@ -567,12 +567,12 @@ export default function BattleScreen() {
                 <IconTile icon="swap-horizontal-outline" tint="primary" />
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={[typography.title, { color: palette.ink }]}>
-                    {language === 'vi' ? 'PvP Theo lượt (Luyện nhanh)' : 'Turn-Based PvP Arena'}
+                    {language === 'vi' ? 'Luyện theo lượt với máy' : 'Turn-based bot practice'}
                   </Text>
                   <Text style={[typography.caption, { color: palette.inkMuted, marginTop: 2 }]}>
                     {language === 'vi'
-                      ? 'Đấu nhanh 4 người theo lượt với AI đối thủ, chơi ngay cả khi chưa tạo phòng.'
-                      : 'Quick 4-player turn-based showdown ready anytime.'}
+                      ? 'Bạn và đối thủ máy lần lượt trả lời câu hỏi.'
+                      : 'Take turns answering questions against bots.'}
                   </Text>
                 </View>
                 <AppIcon name="chevron-forward" size={20} color={palette.indigo} />
@@ -802,7 +802,7 @@ export default function BattleScreen() {
                     ]}
                     numberOfLines={1}
                   >
-                    {language === 'vi' ? 'PvP theo lượt' : 'Turn PvP'}
+                    {language === 'vi' ? 'Luyện với máy' : 'Bot practice'}
                   </Text>
                 </Pressable>
               </View>
