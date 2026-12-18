@@ -1,3 +1,4 @@
+import { ArenaSky } from './ArenaSky';
 import { AppIcon, type IconName } from '@/shared/AppIcon';
 import { memo, useEffect, useRef, useState } from 'react';
 import { Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -41,9 +42,11 @@ export const RpgCombatArena3D = memo(function RpgCombatArena3D({
   damageAmount = 20,
   playerLabel = 'Đại Pháp Sư (Bạn)',
   bossLabel = 'Golem Hắc Thạch',
+  arenaTheme = 'colosseum',
   height = 228,
   reduceMotion = false,
 }: RpgCombatArena3DProps) {
+  const [width, setWidth] = useState(320);
   const [spell, setSpell] = useState<RpgSpellElement>('fire_arrow');
   const [projAnim] = useState(() => new Animated.Value(0));
   const [rockAnim] = useState(() => new Animated.Value(0));
@@ -67,6 +70,7 @@ export const RpgCombatArena3D = memo(function RpgCombatArena3D({
       Animated.parallel([
         Animated.timing(rockAnim, { toValue: 1, duration: 620, useNativeDriver: useNative }),
         Animated.sequence([
+          Animated.delay(300),
           Animated.timing(shakeAnim, { toValue: -7, duration: 70, useNativeDriver: useNative }),
           Animated.timing(shakeAnim, { toValue: 7, duration: 70, useNativeDriver: useNative }),
           Animated.timing(shakeAnim, { toValue: -5, duration: 70, useNativeDriver: useNative }),
@@ -74,6 +78,12 @@ export const RpgCombatArena3D = memo(function RpgCombatArena3D({
         ]),
       ]).start();
     }
+    return () => {
+      projAnim.stopAnimation();
+      rockAnim.stopAnimation();
+      shakeAnim.stopAnimation();
+      shakeAnim.setValue(0);
+    };
   }, [combatState, triggerKey, projAnim, rockAnim, shakeAnim, useNative, reduceMotion]);
 
   const playerPct = Math.max(0, Math.min(100, Math.round((playerHp / Math.max(1, playerMaxHp)) * 100)));
@@ -83,7 +93,8 @@ export const RpgCombatArena3D = memo(function RpgCombatArena3D({
 
   return (
     <Animated.View style={[styles.container, { height, transform: [{ translateX: shakeAnim }] }]}>
-      <View style={styles.stageRow}>
+      <ArenaSky theme={arenaTheme} />
+      <View style={styles.stageRow} onLayout={e => setWidth(e.nativeEvent.layout.width)}>
         <View style={{ flex: 1 }}>
           <Model3DErrorBoundary>
             <Model3DView
@@ -131,9 +142,11 @@ export const RpgCombatArena3D = memo(function RpgCombatArena3D({
             position: 'absolute',
             top: '44%',
             left: '22%',
+            opacity: projAnim.interpolate({ inputRange: [0, 0.1, 0.8, 1], outputRange: [0, 1, 1, 0] }),
             fontSize: 28,
             transform: [
-              { translateX: projAnim.interpolate({ inputRange: [0, 1], outputRange: [0, 150] }) },
+              { translateX: projAnim.interpolate({ inputRange: [0, 1], outputRange: [0, width * 0.5] }) },
+              { translateY: projAnim.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, -22, 0] }) },
               { scale: projAnim.interpolate({ inputRange: [0, 0.8, 1], outputRange: [0.8, 1.35, 1.6] }) },
             ],
           }}

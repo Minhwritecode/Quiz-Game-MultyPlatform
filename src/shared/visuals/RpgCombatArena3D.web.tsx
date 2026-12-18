@@ -1,3 +1,4 @@
+import { ArenaSky } from './ArenaSky';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -168,39 +169,23 @@ function ArenaBattleScene({
     };
   }, []);
 
-  // Trigger synchronized GLB animations + 3D projectiles on combatState/triggerKey
+  // Clip changes and impacts share the clamped simulation clock.
+  function playClip(map: Map<string, any>, name: string) {
+    const act = map.get(name) ?? map.get('Idle');
+    if (!act) return;
+    map.forEach(a => {
+      if (a !== act && a.isRunning()) a.fadeOut(0.25);
+    });
+    act.reset().fadeIn(0.25).play();
+  }
+
   useEffect(() => {
     activeModeRef.current = combatState;
-    if (combatState === 'idle') return;
-    animProgressRef.current = 0;
-
-    const playClip = (map: Map<string, any>, name: string) => {
-      const act = map.get(name) ?? map.get('Idle');
-      if (!act) return;
-      map.forEach((a) => {
-        if (a !== act) a.fadeOut(0.18);
-      });
-      act.reset().fadeIn(0.15).play();
-    };
-
-    if (combatState === 'player_attack') {
-      playClip(heroActionsRef.current, 'Cast_Spell');
-      setTimeout(() => playClip(bossActionsRef.current, 'Hit_Reaction'), 260);
-      setTimeout(() => {
-        playClip(heroActionsRef.current, 'Idle');
-        playClip(bossActionsRef.current, 'Idle');
-      }, 1150);
-    } else if (combatState === 'enemy_attack') {
-      playClip(bossActionsRef.current, 'Cast_Spell');
-      setTimeout(() => playClip(heroActionsRef.current, 'Hit_Reaction'), 320);
-      setTimeout(() => {
-        playClip(bossActionsRef.current, 'Idle');
-        playClip(heroActionsRef.current, 'Idle');
-      }, 1250);
-    } else if (combatState === 'victory') {
-      playClip(heroActionsRef.current, 'Victory_Dance');
-      playClip(bossActionsRef.current, 'Hit_Reaction');
-    }
+    animProgressRef.current = combatState === 'idle' ? 99 : 0;
+    playClip(heroActionsRef.current, combatState === 'victory' ? 'Victory_Dance'
+      : combatState === 'player_attack' ? 'Cast_Spell' : 'Idle');
+    playClip(bossActionsRef.current, combatState === 'victory' ? 'Hit_Reaction'
+      : combatState === 'enemy_attack' ? 'Cast_Spell' : 'Idle');
   }, [combatState, triggerKey]);
 
   const boulderOffsets = useMemo(
@@ -228,32 +213,50 @@ function ArenaBattleScene({
   );
 
   useFrame((state, rawDelta) => {
+    // Leave enough room for both silhouettes on narrow portrait screens.
+    const aspect = state.size.width / Math.max(1, state.size.height);
+    state.camera.position.z = Math.max(4.88, 0.72 + 6.35 / Math.max(1, aspect));
     const dt = Math.min(rawDelta, 0.08);
     const elapsed = state.clock.elapsedTime;
     heroMixerRef.current?.update(dt);
     bossMixerRef.current?.update(dt);
 
+    const previous = animProgressRef.current;
     if (animProgressRef.current < 2.0) {
       animProgressRef.current += dt;
     }
     const p = animProgressRef.current;
     const mode = activeModeRef.current;
 
+    const attacking = mode === 'player_attack';
+    // First rock launches at 120 ms and flies for 340 ms.
+    const impact = attacking ? 0.32 : 0.46;
+    const sinceHit = p - impact;
+    if (attacking || mode === 'enemy_attack') {
+      if (previous < impact && p >= impact) {
+        playClip(attacking ? bossActionsRef.current : heroActionsRef.current, 'Hit_Reaction');
+      }
+      if (previous < 1.15 && p >= 1.15) {
+        playClip(heroActionsRef.current, 'Idle');
+        playClip(bossActionsRef.current, 'Idle');
+      }
+    }
+
     // Gentle orbit + camera impact shake
     let shakeX = 0;
     let shakeY = 0;
-    if (mode === 'player_attack' && p > 0.30 && p < 0.62) {
-      const k = 1 - (p - 0.30) / 0.32;
-      shakeX = Math.sin(elapsed * 65) * 0.11 * k;
-      shakeY = Math.cos(elapsed * 55) * 0.08 * k;
-    } else if (mode === 'enemy_attack' && p > 0.38 && p < 0.85) {
-      const k = 1 - (p - 0.38) / 0.47;
-      shakeX = Math.sin(elapsed * 72) * 0.16 * k;
-      shakeY = Math.cos(elapsed * 62) * 0.12 * k;
+    if (mode === 'player_attack' && sinceHit > 0 && p < 0.62) {
+      const k = 1 - sinceHit / 0.30;
+      shakeX = Math.sin(elapsed * 65) * 0.042 * k;
+      shakeY = Math.cos(elapsed * 55) * 0.03 * k;
+    } else if (mode === 'enemy_attack' && sinceHit > 0 && p < 0.85) {
+      const k = 1 - sinceHit / 0.39;
+      shakeX = Math.sin(elapsed * 72) * 0.064 * k;
+      shakeY = Math.cos(elapsed * 62) * 0.045 * k;
     }
 
     if (worldRef.current) {
-      worldRef.current.rotation.y += (orbitYawRef.current - worldRef.current.rotation.y) * 0.12;
+      worldRef.current.rotation.y += (orbitYawRef.current - worldRef.current.rotation.y) * (1 - Math.exp(-8 * dt));
       worldRef.current.position.set(shakeX, -0.82 + shakeY, 0);
     }
 
@@ -262,6 +265,7 @@ function ArenaBattleScene({
     const bossBase: [number, number, number] = [1.55, 0.04, -0.68];
 
     if (heroGroupRef.current) {
+      heroGroupRef.current.rotation.z = 0;
       let hx = heroBase[0];
       let hy = heroBase[1] + Math.sin(elapsed * 2.4) * 0.03;
       let hz = heroBase[2];
@@ -270,9 +274,10 @@ function ArenaBattleScene({
         hx += lunge * 0.32;
         hz -= lunge * 0.16;
         hy += lunge * 0.12;
-      } else if (mode === 'enemy_attack' && p > 0.36 && p < 0.95) {
-        const crush = Math.sin(((p - 0.36) / 0.59) * Math.PI);
-        hy -= crush * 0.24; // Buried / staggered down under boulders!
+      } else if (mode === 'enemy_attack' && sinceHit > 0 && p < 0.95) {
+        const crush = Math.sin((sinceHit / 0.49) * Math.PI);
+        hy = heroBase[1];
+        heroGroupRef.current.rotation.z = crush * 0.18;
         hx -= crush * 0.18;
       }
       heroGroupRef.current.position.set(hx, hy, hz);
@@ -282,8 +287,8 @@ function ArenaBattleScene({
       let bx = bossBase[0];
       let by = bossBase[1] + Math.sin(elapsed * 1.9 + 1) * 0.04;
       let bz = bossBase[2];
-      if (mode === 'player_attack' && p > 0.30 && p < 0.82) {
-        const hit = Math.sin(((p - 0.30) / 0.52) * Math.PI);
+      if (mode === 'player_attack' && sinceHit > 0 && p < 0.82) {
+        const hit = Math.sin((sinceHit / 0.50) * Math.PI);
         bx += hit * 0.38;
         bz -= hit * 0.22;
       } else if (mode === 'enemy_attack' && p < 0.45) {
@@ -296,14 +301,16 @@ function ArenaBattleScene({
 
     // 1. 3D BLAZING FIRE ARROW / SPEAR PROJECTILE (Hero -> Boss)
     if (arrowGroupRef.current) {
-      if (mode === 'player_attack' && p >= 0.08 && p <= 0.36) {
-        const u = (p - 0.08) / 0.28;
+      if (mode === 'player_attack' && p >= 0.08 && p <= impact) {
+        const u = (p - 0.08) / (impact - 0.08);
         arrowGroupRef.current.visible = true;
         const ax = THREE.MathUtils.lerp(heroBase[0] + 0.35, bossBase[0] - 0.15, u);
         const ay = THREE.MathUtils.lerp(1.05, 1.25, u) + Math.sin(u * Math.PI) * 0.42;
         const az = THREE.MathUtils.lerp(heroBase[2] - 0.15, bossBase[2] + 0.1, u);
         arrowGroupRef.current.position.set(ax, ay, az);
-        arrowGroupRef.current.lookAt(bossBase[0], 1.25, bossBase[2]);
+        // Orient the local +Z axis along the tangent, even while orbiting.
+        const slope = 0.2 + Math.cos(u * Math.PI) * Math.PI * 0.42;
+        arrowGroupRef.current.rotation.set(-Math.atan2(slope, Math.hypot(2.6, 1.15)), Math.atan2(2.6, -1.15), 0, 'YXZ');
       } else {
         arrowGroupRef.current.visible = false;
       }
@@ -311,10 +318,11 @@ function ArenaBattleScene({
 
     // Impact Shockwave Ring + Exploding 3D Fire Sparks on Boss!
     if (shockRingRef.current) {
-      if (mode === 'player_attack' && p >= 0.32 && p <= 0.82) {
-        const u = (p - 0.32) / 0.50;
+      if (mode === 'player_attack' && sinceHit >= 0 && p <= 0.82) {
+        const u = sinceHit / 0.50;
         shockRingRef.current.visible = true;
         shockRingRef.current.position.set(bossBase[0] - 0.1, 1.15, bossBase[2] + 0.1);
+        shockRingRef.current.material.opacity = (1 - u) ** 2;
         shockRingRef.current.scale.setScalar(0.35 + u * 2.4);
       } else {
         shockRingRef.current.visible = false;
@@ -322,8 +330,8 @@ function ArenaBattleScene({
     }
 
     if (sparksGroupRef.current) {
-      if (mode === 'player_attack' && p >= 0.32 && p <= 0.90) {
-        const u = (p - 0.32) / 0.58;
+      if (mode === 'player_attack' && sinceHit >= 0 && p <= 0.90) {
+        const u = sinceHit / 0.58;
         sparksGroupRef.current.visible = true;
         sparksGroupRef.current.children.forEach((child: any, idx: number) => {
           const dir = sparkDirs[idx % sparkDirs.length]!;
@@ -377,15 +385,21 @@ function ArenaBattleScene({
     }
 
     if (impactLightRef.current) {
-      if (mode === 'player_attack' && p >= 0.28 && p <= 0.72) {
-        impactLightRef.current.intensity = 5.5 * (1 - (p - 0.28) / 0.44);
+      if (attacking && p < impact) {
+        impactLightRef.current.position.copy(arrowGroupRef.current.position);
+        if (p < 0.08) impactLightRef.current.position.set(-1.2, 1.1, 0.6);
+        impactLightRef.current.color.set(spellCfg.color);
+        impactLightRef.current.intensity = 1.8 + p * 5;
+      } else if (attacking && p <= 0.72) {
+        impactLightRef.current.intensity = 5.5 * (1 - sinceHit / 0.4);
         impactLightRef.current.color.set(spellCfg.color);
         impactLightRef.current.position.set(bossBase[0], 1.4, bossBase[2] + 0.4);
-      } else if (mode === 'enemy_attack' && p >= 0.36 && p <= 0.88) {
-        impactLightRef.current.intensity = 5.0 * (1 - (p - 0.36) / 0.52);
+      } else if (mode === 'enemy_attack' && sinceHit >= 0 && p <= 0.88) {
+        impactLightRef.current.intensity = 5.0 * (1 - sinceHit / 0.42);
         impactLightRef.current.color.set('#EF4444');
         impactLightRef.current.position.set(heroBase[0], 1.2, heroBase[2] + 0.4);
       } else {
+        impactLightRef.current.position.set(0, 1.75, 1.1);
         impactLightRef.current.intensity = combo >= 3 ? 2.2 : 0.9;
         impactLightRef.current.color.set('#F59E0B');
       }
@@ -401,14 +415,14 @@ function ArenaBattleScene({
     <>
       <hemisphereLight args={['#CFDFFF', '#49384C', 0.9]} />
       <directionalLight position={[-3, 5, 5]} intensity={2.15} color="#FFEDD2" />
-      <directionalLight position={[2.8, 2.4, -3.5]} intensity={1.7} color="#73CBD8" />
-      <pointLight ref={impactLightRef} position={[0, 2, 1.5]} intensity={1.0} color="#F59E0B" />
-
+      <directionalLight position={[2.8, 2.4, -3.5]} intensity={2.6} color={arenaTheme === 'sanctuary' ? '#72FFED' : arenaTheme === 'library' ? '#DDAAFF' : '#FF9863'} />
       <group ref={worldRef} position={[0, -0.82, 0]}>
+        <pointLight ref={impactLightRef} position={[0, 2, 1.5]} intensity={1.0} color="#F59E0B" />
+
         {/* 3D Stylized RPG Colosseum Stone Floor + Glowing Rune Rings + Torch Pillars */}
         <mesh position={[0, -0.14, 0]}>
           <cylinderGeometry args={[3.45, 3.7, 0.28, 36]} />
-          <meshStandardMaterial color={floorColor} roughness={0.48} metalness={0.22} />
+          <meshStandardMaterial color={floorColor} roughness={0.78} metalness={0.12} />
         </mesh>
         <mesh position={[0, 0.01, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <ringGeometry args={[2.85, 3.02, 40]} />
@@ -419,6 +433,13 @@ function ArenaBattleScene({
           <meshStandardMaterial color="#C88B43" emissive="#C88B43" emissiveIntensity={0.5} />
         </mesh>
 
+        {[-1.55, 1.55].map(x => (
+          <mesh key={x} position={[x, 0.025, x < 0 ? 0.72 : -0.68]} rotation={[-Math.PI / 2, 0, 0]}>
+            <circleGeometry args={[x < 0 ? 0.64 : 0.83, 32]} />
+            <meshBasicMaterial color="#030416" transparent opacity={0.68} depthWrite={false} />
+          </mesh>
+        ))}
+
         {/* 4 Background Colosseum Torch Pillars */}
         {([-2.55, -0.88, 0.88, 2.55] as const).map((px, idx) => (
           <group key={idx} position={[px, 0, -2.35 + Math.abs(px) * 0.18]}>
@@ -426,11 +447,15 @@ function ArenaBattleScene({
               <cylinderGeometry args={[0.16, 0.21, 1.7, 12]} />
               <meshStandardMaterial color="#272456" roughness={0.45} metalness={0.3} />
             </mesh>
-            <mesh position={[0, 1.82, 0]}>
+            <mesh position={[0, 1.64, 0]}>
+              <cylinderGeometry args={[0.26, 0.17, 0.16, 8]} />
+              <meshStandardMaterial color="#D69654" metalness={0.45} roughness={0.4} />
+            </mesh>
+            <mesh position={[0, 2, 0]} scale={[0.8, 1.6, 0.8]}>
               <octahedronGeometry args={[0.15, 0]} />
               <meshStandardMaterial
-                color={idx % 2 === 0 ? '#F97316' : '#22D3EE'}
-                emissive={idx % 2 === 0 ? '#F97316' : '#22D3EE'}
+                color={arenaTheme === 'sanctuary' ? '#22D3EE' : '#F97316'}
+                emissive={arenaTheme === 'sanctuary' ? '#22D3EE' : '#F97316'}
                 emissiveIntensity={2.5}
               />
             </mesh>
@@ -476,7 +501,7 @@ function ArenaBattleScene({
         {/* 3D Expanding Impact Shockwave */}
         <mesh ref={shockRingRef} visible={false} rotation={[Math.PI / 3, 0.3, 0]}>
           <torusGeometry args={[0.48, 0.05, 10, 28]} />
-          <meshStandardMaterial color={spellCfg.glow} emissive={spellCfg.color} emissiveIntensity={3.8} />
+          <meshStandardMaterial color={spellCfg.glow} emissive={spellCfg.color} transparent depthWrite={false} emissiveIntensity={3.8} />
         </mesh>
 
         {/* 14 Exploding 3D Fire/Arcane Sparks */}
@@ -539,6 +564,7 @@ export const RpgCombatArena3D = memo(function RpgCombatArena3D({
 
   return (
     <View style={[styles.container, { height }]}>
+      <ArenaSky theme={arenaTheme} />
       {!reduceMotion ? (
         <Model3DErrorBoundary>
           <div

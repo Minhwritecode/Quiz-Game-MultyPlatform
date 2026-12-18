@@ -318,7 +318,7 @@ export default function RuneArcherGameScreen() {
           bossMaxHp={totalWaves}
           playerLabel="Cung Thủ Cổ Ngữ"
           bossLabel="Chúa Tể Thiên Thạch"
-          arenaTheme="colosseum"
+          arenaTheme="sanctuary"
           height={188}
         />
 
