@@ -225,7 +225,7 @@ function mapConversation(
   const peerId =
     c.kind === 'direct' ? memberIds.find((id) => id !== uid) : undefined;
   const peerProf = peerId ? profileMap?.get(peerId) : undefined;
-  if (!myMember || (c.kind === 'direct' && (!peerId || memberIds.length !== 2))) return null;
+  if (!myMember || (c.kind === 'direct' && memberIds.length > 2)) return null;
   return {
     id: cid,
     kind: (c.kind as MessagingConversation['kind']) || 'direct',
@@ -262,7 +262,7 @@ function mapConversation(
  * Hydrates full real-data Social Snapshot from Supabase (Posts, Stories, Communities,
  * Conversations, Messages, Follows, Friend Requests & Profiles).
  */
-export async function fetchSocialHydrationSnapshot(targetProfileId?: string): Promise<CloudSocialSnapshot | null> {
+export async function fetchSocialHydrationSnapshot(targetProfileId?: string, pendingDirectIds: string[] = []): Promise<CloudSocialSnapshot | null> {
   if (!supabase) return null;
   try {
     const uid = await getAuthenticatedUserId() ?? (targetProfileId ? 'guest' : null);
@@ -528,6 +528,19 @@ export async function fetchSocialHydrationSnapshot(targetProfileId?: string): Pr
         ? convsRes.value.data.map(row => mapConversation(row, uid, latest.get(row.id), profileMap))
             .filter((c): c is MessagingConversation => c !== null)
         : [];
+
+    // Pending sends can belong to an older room outside the first inbox page.
+    const visibleIds = new Set(conversations.map(c => c.id));
+    const missing = pendingDirectIds.filter(id => isValidUuid(id) && !visibleIds.has(id));
+    if (missing.length) {
+      const { data, error } = await supabase.from('chat_conversations')
+        .select('*, chat_conversation_members(*)').in('id', missing);
+      if (error) return null;
+      for (const row of data ?? []) {
+        const conversation = mapConversation(row, uid, latest.get(row.id), profileMap);
+        if (conversation) conversations.push(conversation);
+      }
+    }
 
     for (const conv of conversations) {
       const row = convsRes.status === 'fulfilled' && convsRes.value.data?.find(c=>c.id===conv.id);

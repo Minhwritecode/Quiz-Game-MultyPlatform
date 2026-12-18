@@ -738,6 +738,18 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
   });
 });
 
+it('lets the remaining member send a message in a direct conversation', () => {
+  const store = useSocialStore.getState();
+  store.switchAccountScope('remaining');
+  const room = store.openOrCreateDirectConversation(
+    { id: 'remaining', name: 'Me', avatar: null }, { id: 'former', name: 'Peer' }
+  )!;
+  useSocialStore.setState({ conversations: [{ ...room, memberIds: ['remaining'] }] });
+  expect(store.sendChatMessage({
+    conversationId: room.id, senderId: 'remaining', senderName: 'Me', senderAvatar: null, text: 'Note',
+  })).not.toBeNull();
+});
+
 it('rejects forged messages and retries a failed send with the original ID', async () => {
   const store = useSocialStore.getState();
   store.switchAccountScope('send-test');

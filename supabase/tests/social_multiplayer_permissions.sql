@@ -41,7 +41,22 @@ begin
   perform set_config('request.jwt.claim.sub',b::text,true);
   if not public.is_conversation_member(cid,b) then raise exception 'member denied'; end if;
   insert into public.social_user_relations(actor_id,target_id,relation_type) values(b,a,'block');
-  if public.is_conversation_member(cid,b) or exists(select from public.chat_messages where conversation_id=cid)
-    then raise exception 'blocked access'; end if;
+  if not public.is_conversation_member(cid,b) or not exists(select from public.chat_messages where conversation_id=cid)
+    then raise exception 'blocker lost history'; end if;
+  insert into public.chat_messages(conversation_id,sender_id,content) values(cid,b,'private note');
+  perform set_config('request.jwt.claim.sub',a::text,true);
+  if public.is_conversation_member(cid,a) or exists(select from public.chat_messages where conversation_id=cid)
+    or exists(select from public.chat_conversation_members where conversation_id=cid)
+    or public.ensure_chat_conversation(cid,'direct','retry',null,array[a,b])
+    then raise exception 'blocked member retained access'; end if;
+  begin
+    insert into public.chat_messages(conversation_id,sender_id,content) values(cid,a,'denied');
+    raise exception 'blocked member sent message';
+  exception when insufficient_privilege then null;
+  end;
+  perform set_config('request.jwt.claim.sub',b::text,true);
+  delete from public.chat_conversation_members where conversation_id=cid and user_id=b;
+  perform set_config('request.jwt.claim.sub',a::text,true);
+  if public.is_conversation_member(cid,a) then raise exception 'block lost when blocker left'; end if;
 end $$;
 rollback;

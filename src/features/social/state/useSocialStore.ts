@@ -1051,7 +1051,11 @@ export const useSocialStore = create<SocialStoreState>()(
           const scope = get().activeScopeUserId;
           if (scope === 'guest') return;
           const previousPrivacy = get().profilesById[scope]?.privacy;
-          const snap = await fetchSocialHydrationSnapshot();
+          const pendingIds = new Set(get().chatMessages
+            .filter(m => m.deliveryStatus === 'failed' || m.deliveryStatus === 'sending')
+            .map(m => m.conversationId));
+          const pendingDirectIds = get().conversations.filter(c => c.kind === 'direct' && pendingIds.has(c.id)).map(c => c.id);
+          const snap = await fetchSocialHydrationSnapshot(undefined, pendingDirectIds);
           if (get().activeScopeUserId !== scope || hydration !== revision) return;
           if (snap && snap.viewerId !== scope) return;
           if (!snap) {
@@ -1126,7 +1130,7 @@ export const useSocialStore = create<SocialStoreState>()(
             // Merge conversations & messages
             const convMap = new Map<string, MessagingConversation>();
             for (const lc of state.conversations) {
-              if (!LEGACY_FAKE_CONV_IDS.has(lc.id) && state.chatMessages.some(m=>m.conversationId===lc.id &&
+              if (lc.kind !== 'direct' && !LEGACY_FAKE_CONV_IDS.has(lc.id) && state.chatMessages.some(m=>m.conversationId===lc.id &&
                 (m.deliveryStatus==='failed' || m.deliveryStatus==='sending'))) convMap.set(lc.id,lc);
             }
             for (const rc of snap.conversations) {
@@ -2456,7 +2460,7 @@ export const useSocialStore = create<SocialStoreState>()(
           if (uid === 'guest' || state.activeScopeUserId !== uid ||
               message.conversationId !== conversation.id || !conversation.memberIds.includes(uid) ||
               !conversation.memberIds.includes(message.senderId) || areUsersBlocked(uid, message.senderId, state) ||
-              (conversation.kind === 'direct' && new Set(conversation.memberIds).size !== 2)) return false;
+              (conversation.kind === 'direct' && conversation.memberIds.length > 2)) return false;
           const prior = state.chatMessages.find(m => m.id === message.id);
           if (prior && (prior.conversationId !== conversation.id || prior.senderId !== message.senderId)) return false;
           const previous = state.conversations.find(c => c.id === conversation.id);
@@ -2612,7 +2616,7 @@ export const useSocialStore = create<SocialStoreState>()(
           if (!input.text.trim() && !input.mediaAttachments?.length && !input.poll && !input.quizCard && !input.sharedPost) return null;
           if (input.senderId !== state.activeScopeUserId || input.senderId === 'guest' ||
               !state.conversations.some(c => c.id === input.conversationId && c.memberIds.includes(input.senderId) &&
-                (c.kind !== 'direct' || (new Set(c.memberIds).size === 2 && !c.memberIds.some(id => areUsersBlocked(id, input.senderId, state)))))) return null;
+                (c.kind !== 'direct' || (c.memberIds.length <= 2 && !c.memberIds.some(id => areUsersBlocked(id, input.senderId, state)))))) return null;
           const nowIso = new Date().toISOString();
           const msg: DirectOrGroupMessage = {
             id: generateClientUuid(),
