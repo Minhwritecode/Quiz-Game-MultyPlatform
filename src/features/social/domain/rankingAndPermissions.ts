@@ -24,6 +24,7 @@ export function removeVietnameseTones(input: string): string {
     .replace(/đ/g, 'd')
     .replace(/Đ/g, 'D')
     .toLowerCase()
+    .replace(/\s+/g, ' ')
     .trim();
 }
 
@@ -37,7 +38,7 @@ export function matchesVietnameseSearch(haystack: string, query: string): boolea
 
   const tokens = normQ.split(/\s+/).filter((t) => t.length >= 1);
   if (tokens.length === 1 && normQ.length <= 3) {
-    const words = normHay.split(/[^a-z0-9]+/).filter(Boolean);
+    const words = normHay.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
     if (normQ.length <= 2) {
       return words.some((w) => w === normQ || (normQ.length === 2 && w.startsWith(normQ)));
     }
@@ -51,7 +52,7 @@ export function matchesVietnameseSearch(haystack: string, query: string): boolea
   if (sigTokens.length === 0) return false;
   return sigTokens.every((tok) => {
     if (tok.length <= 2) {
-      const words = normHay.split(/[^a-z0-9]+/).filter(Boolean);
+      const words = normHay.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
       return words.some((w) => w === tok || w.startsWith(tok));
     }
     return normHay.includes(tok);

@@ -1,5 +1,5 @@
 import * as SQLite from 'expo-sqlite';
-import type { Attempt, QuestionSet, StudyProgress, SyncItem } from '@/core/domain/models';
+import type { Question, Attempt, QuestionSet, StudyProgress, SyncItem } from '@/core/domain/models';
 
 let database: SQLite.SQLiteDatabase | null = null;
 
@@ -62,11 +62,14 @@ export function getLocalDatabase(): SQLite.SQLiteDatabase {
   const columns = new Set(database.getAllSync<{ name: string }>('PRAGMA table_info(question_sets)').map(column => column.name));
   if (!columns.has('tags_json')) database.execSync("ALTER TABLE question_sets ADD COLUMN tags_json TEXT NOT NULL DEFAULT '[]'");
   if (!columns.has('source_document_id')) database.execSync('ALTER TABLE question_sets ADD COLUMN source_document_id TEXT');
+  if (!database.getAllSync<{ name: string }>('PRAGMA table_info(questions)').some(c => c.name === 'origin')) {
+    database.execSync('ALTER TABLE questions ADD COLUMN origin TEXT');
+  }
   return database;
 }
 
 type QuestionSetRow = { id: string; title: string; subject: string; tags_json: string; source_document_id: string | null; updated_at: string; sync_status: QuestionSet['syncStatus'] };
-type QuestionRow = { id: string; set_id: string; content: string; options_json: string; correct_index: number; explanation: string; position: number };
+type QuestionRow = { origin: Question['origin'] | null; id: string; set_id: string; content: string; options_json: string; correct_index: number; explanation: string; position: number };
 
 export async function loadQuestionSets(): Promise<QuestionSet[]> {
   const db = getLocalDatabase();
@@ -79,12 +82,13 @@ export async function loadQuestionSets(): Promise<QuestionSet[]> {
     sourceDocumentId: set.source_document_id,
     updatedAt: set.updated_at,
     syncStatus: set.sync_status,
-    questions: db.getAllSync<QuestionRow>('SELECT id, set_id, content, options_json, correct_index, explanation, position FROM questions WHERE set_id = ? ORDER BY position ASC', set.id).map((question) => ({
+    questions: db.getAllSync<QuestionRow>('SELECT id, set_id, content, options_json, correct_index, explanation, origin, position FROM questions WHERE set_id = ? ORDER BY position ASC', set.id).map((question) => ({
       id: question.id,
       content: question.content,
       options: JSON.parse(question.options_json) as string[],
       correctIndex: question.correct_index,
       explanation: question.explanation,
+      origin: question.origin ?? undefined,
       position: question.position,
     })),
   }));
@@ -102,8 +106,8 @@ export async function persistQuestionSet(questionSet: QuestionSet): Promise<void
     db.runSync('DELETE FROM questions WHERE set_id = ?', questionSet.id);
     for (const question of questionSet.questions) {
       db.runSync(
-        'INSERT INTO questions (id, set_id, content, options_json, correct_index, explanation, position) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        question.id, questionSet.id, question.content, JSON.stringify(question.options), question.correctIndex, question.explanation, question.position,
+        'INSERT INTO questions (id, set_id, content, options_json, correct_index, explanation, position, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        question.id, questionSet.id, question.content, JSON.stringify(question.options), question.correctIndex, question.explanation, question.position, question.origin ?? null,
       );
     }
     db.runSync('DELETE FROM sync_queue WHERE entity = ? AND entity_id = ?', 'question_sets', questionSet.id);

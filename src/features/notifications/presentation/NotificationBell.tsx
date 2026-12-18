@@ -1,3 +1,5 @@
+import { safeNotificationRoute } from '../notificationRoute';
+import { useSocialStore } from '@/features/social/state/useSocialStore';
 import { useEffect, useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AppIcon } from '@/shared/AppIcon';
@@ -59,11 +61,13 @@ export function NotificationBell() {
   }, [user?.id, isAdminAccount, syncCloudGifts]);
 
   const userId = user?.id ?? null;
+  const relations = useSocialStore(s=>s.relations);
 
   // Only regular User accounts receive Admin broadcasts & targeted user notifications
   const myNotifications = useMemo(() => {
     if (isAdminAccount) return [];
     const visible = notifications.filter((n) => {
+      if (n.actorId && relations.some(r=>r.type==='block' && r.actorId===viewerId && r.targetId===n.actorId)) return false;
       if ((n.dismissedByUserIds ?? []).includes(viewerId)) return false;
       if (n.fromAdminConsole && !userId) return false;
       return n.recipientId === 'all' || (userId !== null && n.recipientId === userId);
@@ -83,7 +87,7 @@ export function NotificationBell() {
       }
     }
     return out;
-  }, [groupSimilar, isAdminAccount, notifications, userId, viewerId]);
+  }, [groupSimilar, isAdminAccount, notifications, userId, viewerId, relations]);
 
   const myUnclaimedGifts = useMemo(() => {
     if (isAdminAccount || !userId) return [];
@@ -323,7 +327,9 @@ export function NotificationBell() {
                           markRead(item.id, viewerId);
                           if (item.actionRoute) {
                             setOpen(false);
-                            router.push(item.actionRoute as '/');
+                            const route=safeNotificationRoute(item.actionRoute);
+                            if (!route) { setOpen(true); setStatusNotice('Nội dung này không còn khả dụng.'); return; }
+                            router.push(route as '/');
                           }
                         }}
                         style={[

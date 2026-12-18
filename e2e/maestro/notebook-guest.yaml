@@ -1,0 +1,36 @@
+# Start on Home in a clean, offline guest preview with no draft.
+appId: ${APP_ID}
+---
+- assertVisible:
+    id: home-create
+- takeScreenshot: artifacts/notebook-home
+- tapOn:
+    id: home-create
+- scrollUntilVisible:
+    element:
+      id: source-text
+- tapOn:
+    id: source-text
+- inputText: "Water"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: source-continue
+- assertVisible:
+    id: source-continue
+    enabled: false
+- takeScreenshot: artifacts/notebook-short
+- tapOn:
+    id: source-text
+- inputText: " freezes at zero degrees Celsius under standard pressure."
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: source-continue
+- tapOn:
+    id: source-continue
+- assertVisible:
+    id: set-title
+- assertNotVisible:
+    id: generate-ai
+- takeScreenshot: artifacts/notebook-guest-settings

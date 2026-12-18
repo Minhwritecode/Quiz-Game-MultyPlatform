@@ -70,6 +70,7 @@ export interface CloudSocialSnapshot {
   communities: SocialCommunityGroup[];
   conversations: MessagingConversation[];
   chatMessages: DirectOrGroupMessage[];
+  relations?: Array<{actorId:string;targetId:string;type:'block'|'mute'|'restrict'}>;
   follows: FollowEdge[];
   friendRequests: FriendRequestRecord[];
 }
@@ -207,8 +208,7 @@ function mapChatMessage(m: ChatRow, profileMap?: Map<string, SocialUserProfile>)
         : {},
     isEdited: Boolean(m.is_edited),
     isRecalled: Boolean(m.is_recalled),
-    deliveryStatus:
-      (m.delivery_status as DirectOrGroupMessage['deliveryStatus']) || 'delivered',
+    deliveryStatus: 'sent',
     readByIds: [senderId],
     createdAt: String(m.created_at || new Date().toISOString()),
     updatedAt: m.updated_at ? String(m.updated_at) : undefined,
@@ -225,7 +225,7 @@ function mapConversation(
   const peerId =
     c.kind === 'direct' ? memberIds.find((id) => id !== uid) : undefined;
   const peerProf = peerId ? profileMap?.get(peerId) : undefined;
-  if (!myMember) return null;
+  if (!myMember || (c.kind === 'direct' && memberIds.length > 2)) return null;
   return {
     id: cid,
     kind: (c.kind as MessagingConversation['kind']) || 'direct',
@@ -262,7 +262,7 @@ function mapConversation(
  * Hydrates full real-data Social Snapshot from Supabase (Posts, Stories, Communities,
  * Conversations, Messages, Follows, Friend Requests & Profiles).
  */
-export async function fetchSocialHydrationSnapshot(targetProfileId?: string): Promise<CloudSocialSnapshot | null> {
+export async function fetchSocialHydrationSnapshot(targetProfileId?: string, pendingDirectIds: string[] = []): Promise<CloudSocialSnapshot | null> {
   if (!supabase) return null;
   try {
     const uid = await getAuthenticatedUserId() ?? (targetProfileId ? 'guest' : null);
@@ -281,6 +281,7 @@ export async function fetchSocialHydrationSnapshot(targetProfileId?: string): Pr
       msgsRes,
       followsRes,
       freqsRes,
+      relationsRes,
     ] = await Promise.allSettled([
       uid === 'guest'
         ? Promise.resolve({ data: null, error: null })
@@ -296,6 +297,7 @@ export async function fetchSocialHydrationSnapshot(targetProfileId?: string): Pr
       supabase.from('chat_messages').select('*').order('created_at', { ascending: false }).limit(250),
       supabase.from('social_follows').select('*').limit(300),
       supabase.from('social_friend_requests').select('*').limit(200),
+      uid==='guest' ? Promise.resolve({data:[]}) : supabase.from('social_user_relations').select('actor_id,target_id,relation_type').eq('actor_id',uid),
     ]);
 
     const profiles: SocialUserProfile[] =
@@ -309,7 +311,9 @@ export async function fetchSocialHydrationSnapshot(targetProfileId?: string): Pr
         : targetProfileRes.value.data;
       if (row && typeof row === 'object') {
         const profile = mapProfileRow(row as Record<string, unknown>);
-        if (!profiles.some((item) => item.id === profile.id)) profiles.push(profile);
+        const index=profiles.findIndex(item=>item.id===profile.id);
+        if (index < 0) profiles.push(profile);
+        else profiles[index]=profile;
       }
     }
 
@@ -525,6 +529,32 @@ export async function fetchSocialHydrationSnapshot(targetProfileId?: string): Pr
             .filter((c): c is MessagingConversation => c !== null)
         : [];
 
+    // Pending sends can belong to an older room outside the first inbox page.
+    const visibleIds = new Set(conversations.map(c => c.id));
+    const missing = pendingDirectIds.filter(id => isValidUuid(id) && !visibleIds.has(id));
+    if (missing.length) {
+      const { data, error } = await supabase.from('chat_conversations')
+        .select('*, chat_conversation_members(*)').in('id', missing);
+      if (error) return null;
+      for (const row of data ?? []) {
+        const conversation = mapConversation(row, uid, latest.get(row.id), profileMap);
+        if (conversation) conversations.push(conversation);
+      }
+    }
+
+    for (const conv of conversations) {
+      const row = convsRes.status === 'fulfilled' && convsRes.value.data?.find(c=>c.id===conv.id);
+      const member = row && row.chat_conversation_members?.find((m:ChatRow)=>m.user_id===uid);
+      const readAt = Date.parse(String(member?.last_read_at ?? '')) || 0;
+      let unread = 0;
+      for (const msg of chatMessages) {
+        if (msg.conversationId !== conv.id || msg.senderId === uid) continue;
+        if (Date.parse(msg.createdAt) <= readAt) msg.readByIds.push(uid);
+        else unread++;
+      }
+      conv.unreadByUserIds[uid] = unread;
+    }
+
     const follows: FollowEdge[] =
       followsRes.status === 'fulfilled' && Array.isArray(followsRes.value.data)
         ? followsRes.value.data.map((f: Record<string, unknown>) => ({
@@ -560,6 +590,9 @@ export async function fetchSocialHydrationSnapshot(targetProfileId?: string): Pr
       communities,
       conversations,
       chatMessages,
+      relations: relationsRes.status==='fulfilled' ? relationsRes.value.data?.map(r=>({
+        actorId:r.actor_id,targetId:r.target_id,type:r.relation_type,
+      })) : undefined,
       follows,
       friendRequests,
     };
@@ -575,7 +608,8 @@ export async function persistSocialPostToSupabase(post: SocialPostItem): Promise
   if (!supabase) return false;
   try {
     const uid = await getAuthenticatedUserId();
-    if (!uid) return false;
+    if (!uid || (post.internalAuthorId || post.authorId) !== uid || !isValidUuid(post.id) ||
+        post.mediaItems.some(m => /^(blob:|file:|data:|content:|idb-video:)/.test(m.uri))) return false;
 
     const cleanMedia = post.mediaItems.filter((m) => !m.uri.startsWith('blob:'));
     const fullRow: Record<string, unknown> = {
@@ -613,57 +647,31 @@ export async function persistSocialPostToSupabase(post: SocialPostItem): Promise
       attached_quiz: post.attachedQuiz ?? null,
       code_snippet: post.codeSnippet ?? null,
       link_preview: post.linkPreview ?? null,
-      reactions_map: post.reactions ?? {},
-      reposted_by_ids: post.repostedByIds ?? [],
-      comments_snapshot: post.comments ?? [],
+
     };
 
     const { error } = await supabase.from('social_posts').upsert(fullRow);
     if (!error) return true;
 
-    // Graceful fallback if optional snapshot columns are not yet applied remotely
-    const minimalRow = {
-      id: isValidUuid(post.id) ? post.id : undefined,
-      author_id: uid,
-      community_id: isValidUuid(post.communityId) ? post.communityId : null,
-      post_kind: post.postKind,
-      content: post.threadParts.join('\n\n'),
-      thread_parts: post.threadParts,
-      long_form_body: post.longFormBody ?? null,
-      media_items: cleanMedia,
-      is_spoiler: post.isSpoiler,
-      spoiler_warning: post.spoilerWarning ?? '',
-      is_anonymous: post.isAnonymous,
-      audience: post.audience,
-      selected_audience_ids: post.selectedAudienceIds.filter(isValidUuid),
-      reply_permission: post.replyPermission,
-      topics: post.topics,
-      hashtags: post.hashtags,
-      location_label: post.locationLabel ?? null,
-      lifecycle_status: post.lifecycleStatus,
-      scheduled_for: post.scheduledFor ?? null,
-      expires_at: post.expiresAt ?? null,
-    };
-    const retry = await supabase.from('social_posts').upsert(minimalRow);
-    return !retry.error;
+    return false;
   } catch {
     return false;
   }
 }
 
-export async function syncPostEngagementToSupabase(post: SocialPostItem): Promise<boolean> {
+export async function syncPostEngagementToSupabase(post: SocialPostItem, removedId?:string): Promise<boolean> {
   if (!supabase || !isValidUuid(post.id)) return false;
   try {
     const uid = await getAuthenticatedUserId();
     if (!uid) return false;
-    const { error } = await supabase.rpc('sync_social_post_engagement', {
+    const { data, error } = await supabase.rpc('sync_social_post_engagement', {
       p_post_id: post.id,
       p_reactions_map: post.reactions ?? {},
-      p_comments_snapshot: post.comments ?? [],
+      p_comments_snapshot: removedId ? [...post.comments,{postId:post.id,id:removedId,remove:true}] : post.comments ?? [],
       p_poll_snapshot: post.poll ?? null,
       p_reposted_by_ids: post.repostedByIds ?? [],
     });
-    return !error;
+    return !error && data === true;
   } catch {
     return false;
   }
@@ -673,7 +681,7 @@ export async function persistStoryToSupabase(story: ScholarStory): Promise<boole
   if (!supabase) return false;
   try {
     const uid = await getAuthenticatedUserId();
-    if (!uid) return false;
+    if (!uid || uid!==story.authorId || !isValidUuid(story.id)) return false;
     const safeImage =
       story.imageUri &&
       !story.imageUri.startsWith('blob:') &&
@@ -693,6 +701,7 @@ export async function persistStoryToSupabase(story: ScholarStory): Promise<boole
         ? story.thumbnailUri
         : safeImage;
 
+    if ((story.mediaType==='video' && !safeVideo) || (story.mediaType==='image' && !safeImage)) return false;
     const { error } = await supabase.from('social_stories').upsert({
       id: isValidUuid(story.id) ? story.id : undefined,
       author_id: uid,
@@ -752,15 +761,8 @@ export async function syncStoryEngagementToSupabase(
       p_viewed_by_ids: viewedByIds,
       p_reactions: reactions,
     });
-    if (!rpcRes.error) return true;
-    const { error } = await supabase
-      .from('social_stories')
-      .update({
-        viewed_by_ids: viewedByIds,
-        reactions,
-      })
-      .eq('id', storyId);
-    return !error;
+    // A rejected or unavailable RPC must never trigger a full-row overwrite.
+    return !rpcRes.error && rpcRes.data === true;
   } catch {
     return false;
   }
@@ -782,7 +784,16 @@ export async function deleteStoryFromSupabase(storyId: string): Promise<boolean>
   }
 }
 
+export async function persistSocialRelation(actor:string,target:string,kind:string,remove:boolean) {
+  if (!supabase || actor===target || !isValidUuid(target) || await getAuthenticatedUserId()!==actor) return false;
+  const row = {actor_id:actor,target_id:target,relation_type:kind};
+  const table = supabase.from('social_user_relations');
+  const result = remove ? await table.delete().match(row) : await table.upsert(row,{ignoreDuplicates:true});
+  return !result.error;
+}
+
 export async function persistFollowEdgeToSupabase(
+  actorId: string,
   targetId: string,
   action: 'upsert' | 'delete',
   status: 'pending' | 'accepted' = 'accepted',
@@ -791,7 +802,7 @@ export async function persistFollowEdgeToSupabase(
   if (!supabase || !isValidUuid(targetId)) return false;
   try {
     const uid = await getAuthenticatedUserId();
-    if (!uid || uid === targetId) return false;
+    if (!uid || uid !== actorId || uid === targetId) return false;
     if (action === 'delete') {
       const { error } = await supabase
         .from('social_follows')
@@ -800,7 +811,15 @@ export async function persistFollowEdgeToSupabase(
         .eq('following_id', targetId);
       return !error;
     }
-    const { error } = await supabase.from('social_follows').upsert({
+    const existing = await supabase.from('social_follows').select('status')
+      .eq('follower_id',uid).eq('following_id',targetId).maybeSingle();
+    if (existing.error) return false;
+    if (existing.data) {
+      const updated = await supabase.from('social_follows').update({is_close_friend:isCloseFriend})
+        .eq('follower_id',uid).eq('following_id',targetId).select('status').single();
+      return !updated.error && updated.data?.status===status;
+    }
+    const { error } = await supabase.from('social_follows').insert({
       follower_id: uid,
       following_id: targetId,
       status,
@@ -824,9 +843,10 @@ export async function respondFollowRequestToSupabase(
     const request = supabase.from('social_follows').update({ status: 'accepted' })
       .eq('follower_id', followerId).eq('following_id', ownerId).eq('status', 'pending');
     const { error } = accept
-      ? await request
+      ? await request.select('follower_id').single()
       : await supabase.from('social_follows').delete()
-          .eq('follower_id', followerId).eq('following_id', ownerId).eq('status', 'pending');
+          .eq('follower_id', followerId).eq('following_id', ownerId).eq('status', 'pending')
+          .select('follower_id').single();
     if (error) return false;
     if (accept) void dispatchPendingNotificationPush();
     return true;
@@ -851,9 +871,18 @@ export async function persistFriendRequestToSupabase(
         .eq('receiver_id', req.receiverId);
       return !error;
     }
+    if (req.status !== 'pending') {
+      if (uid !== req.receiverId) return false;
+      const result = await supabase.from('social_friend_requests').update({status:req.status})
+        .eq('id',req.id).eq('receiver_id',uid).eq('sender_id',req.senderId).eq('status','pending').select('id').single();
+      if (result.error || !result.data) return false;
+      void dispatchPendingNotificationPush();
+      return true;
+    }
+    if (uid !== req.senderId) return false;
     const { error } = await supabase.from('social_friend_requests').upsert(
       {
-        id: isValidUuid(req.id) ? req.id : undefined,
+        id: req.id,
         sender_id: req.senderId,
         receiver_id: req.receiverId,
         status: req.status,
@@ -948,6 +977,25 @@ export async function persistConversationToSupabase(
   }
 }
 
+export async function markInboxRead(id:string, owner:string, timestamp:string) {
+  if (!supabase || !isValidUuid(id) || await getAuthenticatedUserId() !== owner) return;
+  await supabase.from('chat_conversation_members').update({last_read_at:timestamp})
+    .eq('conversation_id',id).eq('user_id',owner)
+    .or('last_read_at.is.null,last_read_at.lt.' + timestamp);
+}
+
+export async function fetchOlderMessages(id:string, owner:string, before:DirectOrGroupMessage) {
+  if (!supabase || !isValidUuid(id) || !isValidUuid(before.id) || before.conversationId !== id ||
+    await getAuthenticatedUserId() !== owner) return null;
+  if (!/^\d{4}-\d{2}-\d{2}T[0-9:.+Z-]+$/.test(before.createdAt)) return null;
+  const date = before.createdAt;
+  const {data,error} = await supabase.from('chat_messages').select('*').eq('conversation_id',id)
+    .or('created_at.lt.'+date+',and(created_at.eq.'+date+',id.lt.'+before.id+')')
+    .order('created_at',{ascending:false}).order('id',{ascending:false}).limit(40);
+  if (error || !data || await getAuthenticatedUserId() !== owner) return null;
+  return data.map(row=>mapChatMessage(row)).reverse();
+}
+
 export async function persistChatMessageToSupabase(
   conv: MessagingConversation | undefined,
   msg: DirectOrGroupMessage
@@ -955,11 +1003,12 @@ export async function persistChatMessageToSupabase(
   if (!supabase || !isValidUuid(msg.conversationId)) return false;
   try {
     const uid = await getAuthenticatedUserId();
-    if (!uid || uid !== msg.senderId || !conv?.memberIds.includes(uid)) return false;
+    if (!uid || uid !== msg.senderId || !isValidUuid(msg.id) || conv?.id !== msg.conversationId || !conv.memberIds.includes(uid)) return false;
     if (conv.adminIds[0] === uid && !await persistConversationToSupabase(conv)) return false;
     const cleanAttachments = await storeChatMedia(conv.id, uid, msg.id, msg.mediaAttachments);
+    if (await getAuthenticatedUserId() !== uid) return false;
     const fullRow: Record<string, unknown> = {
-      id: isValidUuid(msg.id) ? msg.id : undefined,
+      id: msg.id,
       conversation_id: msg.conversationId,
       sender_id: uid,
       content: msg.text,
@@ -974,7 +1023,7 @@ export async function persistChatMessageToSupabase(
       attachments: cleanAttachments,
       is_edited: msg.isEdited,
       is_recalled: msg.isRecalled,
-      delivery_status: 'delivered',
+      delivery_status: 'sent',
     };
     if (msg.isEdited || msg.isRecalled) {
       const { error } = await supabase.from('chat_messages').update({
@@ -1009,16 +1058,24 @@ export type ChatDelivery = {
 };
 
 /** Postgres Changes checks message RLS for each subscriber. Re-read the roster before notifying. */
-export function subscribeChatDelivery(uid: string, onDelivery: (event: ChatDelivery) => void) {
+export function subscribeChatDelivery(
+  uid:string, onDelivery:(event:ChatDelivery)=>void, onStatus?:(online:boolean)=>void
+) {
   const client = supabase;
-  if (!client || !isValidUuid(uid)) return () => {};
+  if (!client || !isValidUuid(uid)) { onStatus?.(false); return () => {}; }
   let active = true;
   const selection = '*, chat_conversations!inner(*, chat_conversation_members(*))';
   const channel = client.channel(`chat-delivery:${uid}`, { config: { postgres_changes_options: { wait: true } } });
   function deliver(row: ChatRow, inserted: boolean) {
     if (!active || !row.chat_conversations) return;
     const message = mapChatMessage(row);
-    const conversation = mapConversation(row.chat_conversations as ChatRow, uid, message);
+    const nested=row.chat_conversations as ChatRow;
+    const members=nested.chat_conversation_members as ChatRow[] | undefined;
+    const member=members?.find(m=>m.user_id===uid);
+    if (member && message.senderId!==uid && Date.parse(String(member.last_read_at))>=Date.parse(message.createdAt)) {
+      message.readByIds.push(uid);
+    }
+    const conversation = mapConversation(nested, uid, message);
     if (conversation) onDelivery({ conversation, message, inserted });
   }
   for (const event of ['INSERT', 'UPDATE'] as const) {
@@ -1031,7 +1088,9 @@ export function subscribeChatDelivery(uid: string, onDelivery: (event: ChatDeliv
   }
   // Close the gap between hydration and subscription, including after a reconnect.
   channel.subscribe(status => {
-    if (status !== 'SUBSCRIBED' || !active) return;
+    if (!active) return;
+    onStatus?.(status==='SUBSCRIBED');
+    if (status !== 'SUBSCRIBED') return;
     void client.from('chat_messages').select(selection).order('created_at', { ascending: false }).limit(50)
       .then(({ data }) => { if (data) for (const row of data.reverse()) deliver(row, false); }, () => undefined);
   });
@@ -1060,8 +1119,10 @@ export async function persistModerationCaseToSupabase(
   if (!supabase) return false;
   try {
     const uid = await getAuthenticatedUserId();
-    if (!uid) return false;
+    if (!uid || uid!==item.reporterId) return false;
     const { error } = await supabase.from('social_moderation_cases').insert({
+      id:item.id,
+      target_owner_id:isValidUuid(item.targetOwnerId)?item.targetOwnerId:null,
       reporter_id: uid,
       target_type: item.targetType,
       target_id: item.targetId,

@@ -1,5 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useI18n } from '@/core/i18n';
+import { fetchOlderMessages } from '@/composition/social';
+import { useFocusEffect } from 'expo-router';
+import { useRef, useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AppState,
   FlatList,
   Image,
   Linking,
@@ -54,13 +58,17 @@ function ChatPreview({ uri, message, attachmentId, ...props }: ChatPreviewProps)
   useEffect(() => {
     if (!needsLookup) return;
     let active = true;
-    const lookup = legacy && conversationId && messageId && attachmentId
-      ? resolveMessageAttachment(uri, conversationId, messageId, attachmentId, true)
-      : resolveChatMedia(uri);
-    void lookup.then(url => {
-      if (active && url) setResolved({ ref, url });
-    }).catch(() => undefined);
-    return () => { active = false; };
+    const refresh = async () => {
+      try {
+        const url = conversationId && messageId && attachmentId
+          ? await resolveMessageAttachment(uri, conversationId, messageId, attachmentId, true)
+          : await resolveChatMedia(uri);
+        if (active) setResolved(url ? {ref,url} : null);
+      } catch { if (active) setResolved(null); }
+    };
+    void refresh();
+    const timer = setInterval(refresh, 100000);
+    return () => { active = false; clearInterval(timer); };
   }, [uri, ref, needsLookup, legacy, conversationId, messageId, attachmentId]);
   const url = needsLookup ? (resolved?.ref === ref ? resolved.url : null) : uri;
   return <Image {...props} source={url ? { uri: url } : undefined} />;
@@ -99,7 +107,7 @@ function MessageMedia({ message, item, children }: {
 
 export default function DedicatedMessagesScreen() {
   const router = useRouter();
-  const palette = usePalette();
+  const palette = usePalette(true);
   const { width } = useWindowDimensions();
   const isSplitDesktop = width >= 768;
 
@@ -116,6 +124,9 @@ export default function DedicatedMessagesScreen() {
   const viewerName = user?.displayName?.trim() || 'Khách';
   const viewerAvatar = user?.avatarUrl ?? null;
 
+  const {language} = useI18n();
+  const vi=language==='vi';
+  const chatConnection=useSocialStore(s=>s.chatConnection);
   const profilesById = useSocialStore((s) => s.profilesById);
   const conversations = useSocialStore(s => !isGuest && s.activeScopeUserId === viewerId ? s.conversations : emptyConversations);
   const chatMessages = useSocialStore(s => !isGuest && s.activeScopeUserId === viewerId ? s.chatMessages : emptyMessages);
@@ -145,7 +156,7 @@ export default function DedicatedMessagesScreen() {
   }, [inboxTab, isGuest, viewerId]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedConvId, setSelectedConvId] = useState<string>(
-    params.convId || conversations[0]?.id || ''
+    params.convId || (params.peerId ? '' : conversations[0]?.id) || ''
   );
   const [mobileRoomOpen, setMobileRoomOpen] = useState<boolean>(
     Boolean(params.convId || params.peerId)
@@ -163,7 +174,7 @@ export default function DedicatedMessagesScreen() {
   const [editingText, setEditingText] = useState('');
   const [forwardingMessage, setForwardingMessage] = useState<DirectOrGroupMessage | null>(null);
   const [activeMessageMenu, setActiveMessageMenu] = useState<DirectOrGroupMessage | null>(null);
-  const [recordingVoice, setRecordingVoice] = useState(false);
+  const recordingVoice = false;
 
   // Modals
   const [stickerOpen, setStickerOpen] = useState(false);
@@ -187,46 +198,6 @@ export default function DedicatedMessagesScreen() {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 2600);
   };
-
-  // Handle deep-linked `?peerId=...&peerName=...` or `?convId=...`
-  useEffect(() => {
-    if (params.peerId && params.peerName && !isGuest) {
-      const conv = openOrCreateDirectConversation(
-        { id: viewerId, name: viewerName, avatar: viewerAvatar },
-        { id: params.peerId, name: params.peerName }
-      );
-      if (!conv) return undefined;
-      const t = setTimeout(() => {
-        setSelectedConvId(conv.id);
-        setInboxTab(conv.requestState === 'pending' ? 'requests' : 'inbox');
-        setMobileRoomOpen(true);
-      }, 0);
-      return () => clearTimeout(t);
-    }
-    if (params.convId) {
-      const t = setTimeout(() => {
-        setSelectedConvId(params.convId!);
-        setMobileRoomOpen(true);
-      }, 0);
-      return () => clearTimeout(t);
-    }
-    return undefined;
-  }, [
-    isGuest,
-    openOrCreateDirectConversation,
-    params.convId,
-    params.peerId,
-    params.peerName,
-    viewerAvatar,
-    viewerId,
-    viewerName,
-  ]);
-
-  // Mark active conversation as read
-  useEffect(() => {
-    if (!selectedConvId || !viewerId) return;
-    markConversationRead(selectedConvId, viewerId);
-  }, [markConversationRead, selectedConvId, viewerId]);
 
   const requestCount = useMemo(
     () => conversations.filter((c) => c.requestState === 'pending').length,
@@ -259,11 +230,8 @@ export default function DedicatedMessagesScreen() {
 
   const activeConversation = useMemo(
     () =>
-      conversations.find((c) => c.id === selectedConvId) ??
-      filteredConversations[0] ??
-      conversations[0] ??
-      null,
-    [conversations, filteredConversations, selectedConvId]
+      selectedConvId ? conversations.find((c) => c.id === selectedConvId) ?? null : params.peerId ? null : filteredConversations[0] ?? null,
+    [conversations, filteredConversations, selectedConvId, params.peerId]
   );
 
   const activeMessages = useMemo(
@@ -286,51 +254,91 @@ export default function DedicatedMessagesScreen() {
     ? profilesById[activeConversation.peerUserId]
     : undefined;
 
+  const selection = useRef(selectedConvId);
+  const stream = useRef<FlatList<DirectOrGroupMessage>>(null);
+  const following = useRef(true);
+  const [older,setOlder] = useState<DirectOrGroupMessage[]>([]);
+  const [loadingOlder,setLoadingOlder] = useState(false);
+  const [historyEnd,setHistoryEnd] = useState(false);
+  const rows = useMemo(() => {
+    const ids = new Set(activeMessages.map(m=>m.id));
+    return [...older.filter(m=>m.conversationId===activeConversation?.id && !ids.has(m.id)),...activeMessages];
+  },[activeMessages,activeConversation?.id,older]);
+  const selectChat = (id:string) => {
+    if (selection.current !== id) {
+      selection.current = id;
+      following.current = true;
+      setDraftText(''); setPendingAttachments([]); setReplyTarget(null);
+      setOlder([]); setHistoryEnd(false); setLoadingOlder(false);
+      setActiveMessageMenu(null);
+    }
+    setSelectedConvId(id);
+  };
+  // Handle deep-linked `?peerId=...&peerName=...` or `?convId=...`
+  useEffect(() => {
+    if (params.peerId && params.peerName && !isGuest) {
+      const conv = openOrCreateDirectConversation(
+        { id: viewerId, name: viewerName, avatar: viewerAvatar },
+        { id: params.peerId, name: params.peerName }
+      );
+      if (!conv) return undefined;
+      const t = setTimeout(() => {
+        selectChat(conv.id);
+        setInboxTab(conv.requestState === 'pending' ? 'requests' : 'inbox');
+        setMobileRoomOpen(true);
+      }, 0);
+      return () => clearTimeout(t);
+    }
+    if (params.convId) {
+      const t = setTimeout(() => {
+        selectChat(params.convId!);
+        setMobileRoomOpen(true);
+      }, 0);
+      return () => clearTimeout(t);
+    }
+    return undefined;
+  }, [
+    isGuest,
+    openOrCreateDirectConversation,
+    params.convId,
+    params.peerId,
+    params.peerName,
+    viewerAvatar,
+    viewerId,
+    viewerName,
+  ]);
+
+  const loadHistory = async () => {
+    const id = activeConversation?.id;
+    if (!id || !rows[0] || loadingOlder) return;
+    setLoadingOlder(true);
+    const page = await fetchOlderMessages(id,viewerId,rows[0]).catch(()=>null);
+    if (selection.current !== id) return;
+    setLoadingOlder(false);
+    if (!page) { showToast('Không tải được lịch sử. Hãy thử lại.'); return; }
+    following.current = false;
+    setHistoryEnd(page.length < 40);
+    setOlder(prev=>[...new Map([...page,...prev].map(m=>[m.id,m])).values()]);
+  };
+
   const handlePickPhotos = async () => {
+    const target = selection.current;
     const imgs = await pickMultipleMediaImages(4, undefined, 'chat');
-    if (imgs.length > 0) {
+    if (target === selection.current && imgs.length > 0) {
       setPendingAttachments((prev) => [...prev, ...imgs].slice(0, 6));
     }
   };
 
   const handlePickVideo = async () => {
+    const target = selection.current;
     const vid = await pickVideoWithAutoCover('16:9', 'chat');
-    if (vid) {
+    if (target === selection.current && vid) {
       setPendingAttachments((prev) => [...prev, vid].slice(0, 6));
       setEditingVideoCover(vid);
     }
   };
 
-  const handleToggleVoiceNote = () => {
-    if (isGuest) {
-      showToast('Vui lòng đăng nhập để gửi tin nhắn.');
-      return;
-    }
-    if (!recordingVoice) {
-      setRecordingVoice(true);
-      return;
-    }
-    setRecordingVoice(false);
-    if (!activeConversation) return;
-    sendChatMessage({
-      conversationId: activeConversation.id,
-      senderId: viewerId,
-      senderName: viewerName,
-      senderAvatar: viewerAvatar,
-      text: 'Tin nhắn thoại (0:08)',
-      mediaAttachments: [
-        {
-          id: `voice-${Date.now()}`,
-          kind: 'audio',
-          uri: 'voice-note://08s',
-          durationSec: 8,
-          fileName: 'tin-nhan-thoai.m4a',
-        },
-      ],
-      replyTo: replyTarget,
-    });
-    setReplyTarget(null);
-  };
+  const handleToggleVoiceNote = () => showToast('Ghi âm chưa khả dụng. Hãy gửi tin nhắn văn bản.');
 
   const handleSend = () => {
     if (isGuest) {
@@ -340,7 +348,7 @@ export default function DedicatedMessagesScreen() {
     if (!activeConversation) return;
     if (!draftText.trim() && pendingAttachments.length === 0) return;
 
-    sendChatMessage({
+    const pending = sendChatMessage({
       conversationId: activeConversation.id,
       senderId: viewerId,
       senderName: viewerName,
@@ -349,6 +357,7 @@ export default function DedicatedMessagesScreen() {
       mediaAttachments: pendingAttachments,
       replyTo: replyTarget,
     });
+    if (!pending) { showToast('Không thể gửi tin nhắn trong cuộc trò chuyện này.'); return; }
     setDraftText('');
     setPendingAttachments([]);
     setReplyTarget(null);
@@ -402,6 +411,15 @@ export default function DedicatedMessagesScreen() {
 
   const showConversationList = isSplitDesktop || !mobileRoomOpen;
   const showActiveChatPane = isSplitDesktop || mobileRoomOpen;
+  const unread = activeConversation?.unreadByUserIds[viewerId] ?? 0;
+  const activeId = activeConversation?.id;
+  useFocusEffect(useCallback(() => {
+    if (!showActiveChatPane || !activeId || !unread) return;
+    const read = () => { if (AppState.currentState === 'active') markConversationRead(activeId,viewerId); };
+    read();
+    const app = AppState.addEventListener('change', read);
+    return () => app.remove();
+  }, [activeId, unread, markConversationRead, showActiveChatPane, viewerId]));
 
   const renderMessage = useCallback(({ item: msg }: { item: DirectOrGroupMessage }) => {
     const isMine = msg.senderId === viewerId;
@@ -437,7 +455,7 @@ export default function DedicatedMessagesScreen() {
           style={[
             styles.msgBubble,
             {
-              backgroundColor: isMine ? palette.indigoTint : palette.paper,
+              backgroundColor: isMine ? palette.indigoTint : palette.paperRaised,
               borderColor: isMine ? palette.indigoBorder : palette.paperMuted,
             },
           ]}
@@ -670,7 +688,7 @@ export default function DedicatedMessagesScreen() {
                   {isMine && msg.deliveryStatus !== 'failed'
                     ? msg.readByIds.length > 1 || msg.deliveryStatus === 'read'
                       ? ' · ✓✓ Đã xem'
-                      : msg.deliveryStatus === 'sent' ? ' · Đang gửi' : ' · ✓ Đã gửi'
+                      : msg.deliveryStatus === 'sending' ? (vi?' · Đang gửi':' · Sending') : (vi?' · ✓ Đã gửi':' · Sent')
                     : ''}
                 </Text>
                 {isMine && msg.deliveryStatus === 'failed' ? (
@@ -691,7 +709,7 @@ export default function DedicatedMessagesScreen() {
     toggleChatMessageReaction]);
 
   return (
-    <Screen scroll={false}>
+    <Screen notebook maxWidth={880} scroll={false}>
       <View style={styles.rootWrap}>
         <TopBar
           title="Tin nhắn"
@@ -829,7 +847,7 @@ export default function DedicatedMessagesScreen() {
                     setOpenLiveRooms(rooms => rooms.filter(item => item.id !== room.id));
                     await useSocialStore.getState().syncCloudDirectory();
                     if (useAuthStore.getState().user?.id === viewerId) {
-                      setSelectedConvId(room.id);
+                      selectChat(room.id);
                       setMobileRoomOpen(true);
                     }
                   }}>Tham gia {room.title || 'phòng trực tiếp'}</Button>
@@ -856,7 +874,7 @@ export default function DedicatedMessagesScreen() {
                         key={conv.id}
                         accessibilityRole="button"
                         onPress={() => {
-                          setSelectedConvId(conv.id);
+                          selectChat(conv.id);
                           setMobileRoomOpen(true);
                           markConversationRead(conv.id, viewerId);
                         }}
@@ -1099,12 +1117,23 @@ export default function DedicatedMessagesScreen() {
                 </View>
               ) : null}
 
+              {chatConnection!=='online' && <Text accessibilityRole="alert" style={[typography.caption,{color:palette.inkMuted}]}>
+                {chatConnection==='connecting' ? (vi?'Đang kết nối…':'Connecting…') :
+                  (vi?'Đồng bộ bị gián đoạn. Tin mới có thể đến chậm.':'Sync interrupted. New messages may be delayed.')}
+              </Text>}
               {/* Messages Stream */}
               <FlatList
                 key={activeConversation.id}
                 style={styles.messageList}
                 contentContainerStyle={styles.messageListContent}
-                data={activeMessages}
+                ref={stream}
+                data={rows}
+                maintainVisibleContentPosition={{minIndexForVisible:1}}
+                onScroll={({nativeEvent:e})=>{following.current=e.contentSize.height-e.contentOffset.y-e.layoutMeasurement.height<64;}}
+                onContentSizeChange={()=>{if(following.current) stream.current?.scrollToEnd({animated:false});}}
+                ListHeaderComponent={rows.length && !historyEnd ? <Pressable disabled={loadingOlder} accessibilityRole="button" onPress={loadHistory}>
+                  <Text style={{textAlign:'center',color:palette.indigo}}>{loadingOlder ? 'Đang tải…' : 'Tin nhắn cũ hơn'}</Text>
+                </Pressable> : undefined}
                 keyExtractor={messageKey}
                 renderItem={renderMessage}
               />
@@ -1287,7 +1316,13 @@ export default function DedicatedMessagesScreen() {
                 </View>
               </View>
             </View>
-          ) : null}
+          ) : showActiveChatPane ? <View style={{flex:1,padding:spacing.md}}>
+            <Text accessibilityRole="alert" style={{color:palette.ink}}>
+              {vi?'Cuộc trò chuyện chưa tải được hoặc không còn khả dụng.':'Conversation unavailable or still loading.'}
+            </Text>
+            <Button onPress={()=>void useSocialStore.getState().syncCloudDirectory()}>{vi?'Thử lại':'Retry'}</Button>
+            {!isSplitDesktop && <Button variant="ghost" onPress={()=>setMobileRoomOpen(false)}>{vi?'Hộp thư':'Inbox'}</Button>}
+          </View> : null}
         </View>
       </View>
 
@@ -1401,7 +1436,7 @@ export default function DedicatedMessagesScreen() {
               ) : (
                 <Pressable
                   onPress={() => {
-                    submitModerationReport({
+                    const report = submitModerationReport({
                       reporterId: viewerId,
                       reporterName: viewerName,
                       targetType: 'message',
@@ -1411,7 +1446,9 @@ export default function DedicatedMessagesScreen() {
                       reason: 'Tin nhắn vi phạm tiêu chuẩn cộng đồng',
                       details: `Báo cáo từ hội thoại ${activeConversation?.title || ''}`,
                     });
-                    showToast('Đã gửi báo cáo tin nhắn tới bộ phận Kiểm duyệt!');
+                    if (!report) showToast('Báo cáo không hợp lệ hoặc đang chờ xử lý.');
+          else void useSocialStore.getState().reportSaved(report.id).then(ok=>
+            showToast(ok ? 'Đã gửi báo cáo tin nhắn tới bộ phận Kiểm duyệt!' : 'Chưa gửi được báo cáo. Hãy thử lại.'));
                     setActiveMessageMenu(null);
                   }}
                   style={styles.menuRow}
@@ -1578,7 +1615,7 @@ export default function DedicatedMessagesScreen() {
                     setSelectedMemberIds([]);
                     setCreateGroupOpen(false);
                     setInboxTab('inbox');
-                    setSelectedConvId(created.id);
+                    selectChat(created.id);
                     setMobileRoomOpen(true);
                     showToast(`Đã tạo nhóm ${created.title}.`);
                   }}
@@ -1872,7 +1909,8 @@ const styles = StyleSheet.create({
   msgAvatarImg: { width: 32, height: 32, borderRadius: 16 },
   msgBubble: {
     maxWidth: '84%',
-    minWidth: 180,
+    minWidth: 0,
+    flexShrink: 1,
     borderWidth: 1,
     borderRadius: 16,
     padding: 10,

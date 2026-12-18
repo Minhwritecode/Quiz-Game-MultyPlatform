@@ -41,7 +41,7 @@ function mapUser(
     null;
 
   const role = normalizeRole(
-    profileOverride?.role ?? user.app_metadata?.role ?? user.user_metadata?.role
+    profileOverride?.role ?? user.app_metadata?.role
   );
 
   return {
@@ -255,17 +255,20 @@ export async function startOAuth(provider: AuthProvider): Promise<{ url?: string
 
 export function onAuthStateChange(listener: (user: AppUser | null, event?: string) => void): () => void {
   if (!supabase) return () => undefined;
+  let revision=0;
   const { data } = supabase.auth.onAuthStateChange((event, session) => {
+    const current=++revision;
     const baseUser = mapUser(session?.user ?? null);
     listener(baseUser, event);
     if (session?.user) {
       void touchCurrentDeviceSession().catch(() => undefined);
       void hydrateProfileFields(session.user).then((enriched) => {
-        if (enriched) listener(enriched, event);
+        if (revision===current && enriched?.id===session.user.id) listener(enriched, event);
       });
     }
   });
   return () => {
+    revision++;
     data.subscription.unsubscribe();
   };
 }

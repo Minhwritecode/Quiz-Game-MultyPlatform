@@ -54,6 +54,7 @@ export {
   getExternalNotificationPermission,
   listAllUsersForAdmin,
   requestExternalNotificationPermission,
+  watchNativePush,
   registerDevicePushTokenIfPermitted,
   sendAdminGiftToCloud,
   type AdminUserSummary,

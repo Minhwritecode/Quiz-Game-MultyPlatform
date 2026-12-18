@@ -19,6 +19,14 @@ import { useMultiplayerStore } from '@/features/multiplayer/state/useMultiplayer
 import { RoomQrCodeModal } from '@/features/multiplayer/components/RoomQrCodeModal';
 
 export default function HostRoomScreen() {
+  const playerId = useMultiplayerStore(s=>s.playerId);
+  const [online,setOnline] = useState(socket.connected);
+  useEffect(() => {
+    const up = () => setOnline(true);
+    const down = () => setOnline(false);
+    socket.on(SOCKET_EVENTS.CONNECT, up).on(SOCKET_EVENTS.DISCONNECT, down);
+    return () => { socket.off(SOCKET_EVENTS.CONNECT, up).off(SOCKET_EVENTS.DISCONNECT, down); };
+  }, []);
   const router = useRouter();
   const palette = usePalette();
   const { roomCode } = useLocalSearchParams<{ roomCode: string }>();
@@ -87,7 +95,7 @@ export default function HostRoomScreen() {
         if (typeof data.reactionsEnabled === 'boolean') setReactionsEnabled(data.reactionsEnabled);
         setIsLoading(false);
       }
-    });
+    }).catch(() => { if (mounted) setIsLoading(false); });
 
     if (!socket.connected) {
       socket.connect();
@@ -99,6 +107,8 @@ export default function HostRoomScreen() {
     };
 
     const onStarted = () => {
+      if (!mounted) return;
+      mounted = false;
       router.push({
         pathname: '/multiplayer/question/[roomCode]',
         params: { roomCode },
@@ -133,11 +143,8 @@ export default function HostRoomScreen() {
       readTimeSec,
       reactionsEnabled,
     });
+    // QUIZ_STARTED owns navigation on both the host and guest.
     gameApi.startQuiz(roomCode);
-    router.push({
-      pathname: '/multiplayer/question/[roomCode]',
-      params: { roomCode },
-    });
   };
 
   const handlePause = () => {
@@ -408,7 +415,8 @@ export default function HostRoomScreen() {
               <View style={styles.controlsRow}>
                 {room?.status === 'waiting' && (
                   <View style={styles.flexBtn}>
-                    <Button icon="rocket-outline" variant="reward" onPress={handleStart}>
+                    {!online && <Button variant="ghost" onPress={() => socket.reconnect()}>Chưa kết nối · Thử lại</Button>}
+                    <Button icon="rocket-outline" variant="reward" disabled={!online || !room.players.some(p => p.isHost && p.playerId === playerId)} onPress={handleStart}>
                       Bắt đầu Quiz
                     </Button>
                   </View>

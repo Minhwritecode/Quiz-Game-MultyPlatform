@@ -75,8 +75,8 @@ export function StreakBadge() {
     }
     return {
       label: currentStreak > 0 ? `⚡ ${currentStreak}` : 'Điểm danh',
-      color: '#EAB308',
-      bg: 'rgba(234, 179, 8, 0.14)',
+      color: palette.gold,
+      bg: palette.goldTint,
     };
   };
 

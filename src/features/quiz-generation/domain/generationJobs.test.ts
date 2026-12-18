@@ -47,6 +47,9 @@ test('partial questions survive failure and duplicate replay does not duplicate 
   await queue.appendQuestion('owner-a', created.id, question);
   await queue.appendQuestion('owner-a', created.id, { ...question, id: 'another-id' });
   expect((await queue.list('owner-a'))[0]?.questions).toHaveLength(1);
+  expect((await queue.complete('owner-a', created.id))?.status).toBe('partial');
+  await queue.clearCompleted('owner-a');
+  expect(await queue.list('owner-a')).toHaveLength(1);
 });
 
 

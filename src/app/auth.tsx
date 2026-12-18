@@ -17,7 +17,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BrandMark, Button } from '@/shared/ui';
+import { BrandMark, Button, ClassicStudyTheme } from '@/shared/ui';
 import { radii, spacing, typography } from '@/core/theme/tokens';
 import { dependencies } from '@/composition/dependencies';
 import {
@@ -85,6 +85,10 @@ function computePasswordStrength(pw: string): { score: number; label: string; co
 }
 
 export default function AuthScreen() {
+  return <ClassicStudyTheme><AuthContent /></ClassicStudyTheme>;
+}
+
+function AuthContent() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { language, toggleLanguage, t } = useI18n();

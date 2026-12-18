@@ -2,8 +2,10 @@ import { AppIcon } from '@/shared/AppIcon';
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Alert, Modal, Platform, Pressable, Share, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { BookSpine } from '@/shared/visuals/NotebookArt';
 import { Badge, Button, Card, EmptyState, OnlineStatusDot, Screen, usePalette } from '@/shared/ui';
 import { radii, spacing, typography } from '@/core/theme/tokens';
+import { useAuthStore } from '@/core/state/useAuthStore';
 import { usePapyrusStore } from '@/core/state/usePapyrusStore';
 import { useI18n } from '@/core/i18n';
 import { dependencies } from '@/composition/dependencies';
@@ -20,7 +22,8 @@ const SETS_PAGE_SIZE = 10;
 
 export default function LibraryScreen() {
   const router = useRouter();
-  const palette = usePalette();
+  const palette = usePalette(true);
+  const signedIn = useAuthStore(state => Boolean(state.user));
   const { width } = useWindowDimensions();
   const wideShelf = width >= 960;
   const { language, t } = useI18n();
@@ -133,21 +136,21 @@ export default function LibraryScreen() {
   };
 
   return (
-    <Screen bottomNav maxWidth={1100}>
-      <View style={[styles.header, { borderBottomColor: palette.goldBorder }]}>
+    <Screen notebook bottomNav maxWidth={1100}>
+      <View style={[styles.header, { borderBottomColor: palette.paperMuted }]}>
         <View style={styles.headerTitles}>
           <Text accessibilityRole="header" style={[typography.display, { color: palette.ink }]}>
             {t.library.title}
           </Text>
           <Text style={[typography.caption, { color: palette.inkMuted, marginTop: 4 }]}>
-            {t.library.subtitle}
+            {language === 'vi' ? 'Chọn một bộ để bắt đầu ôn tập.' : 'Choose a set to start studying.'}
           </Text>
         </View>
 
         <View style={styles.primaryActions}>
           <View style={styles.actionFlex}>
             <Button icon="sparkles" onPress={() => router.push('/create/scan')} variant="primary" multiline fullWidth>
-              {t.home.createAiBtn}
+              {language === 'vi' ? 'Từ tài liệu' : 'From a file'}
             </Button>
           </View>
           <View style={styles.actionFlex}>
@@ -158,7 +161,7 @@ export default function LibraryScreen() {
               multiline
               fullWidth
             >
-              {t.home.createManualBtn}
+              {language === 'vi' ? 'Tự soạn' : 'Write quiz'}
             </Button>
           </View>
         </View>
@@ -246,7 +249,7 @@ export default function LibraryScreen() {
       {filtered.length === 0 ? (
         <EmptyState
           icon="library-outline"
-          title={t.library.emptyTitle}
+          title={query.trim() ? (language === 'vi' ? 'Không tìm thấy bộ đề' : 'No matching sets') : t.library.emptyTitle}
           message={
             query
               ? language === 'vi'
@@ -261,7 +264,7 @@ export default function LibraryScreen() {
             const openStudy = () =>
               router.push({ pathname: '/study/[setId]', params: { setId: set.id } });
             return (
-              <Card key={set.id} style={[styles.setCard, { width: wideShelf ? '49%' : '100%', borderColor: palette.goldBorder }]}>
+              <Card key={set.id} style={[styles.setCard, { width: wideShelf ? '49%' : '100%', borderColor: palette.paperMuted }]}>
                 <View style={styles.setRowTop}>
                   <Pressable
                     accessibilityRole="button"
@@ -272,10 +275,7 @@ export default function LibraryScreen() {
                       pressed ? { opacity: 0.84 } : undefined,
                     ]}
                   >
-                    <View style={[styles.cover, { backgroundColor: palette.indigoTint, borderColor: palette.indigoBorder, borderLeftColor: palette.indigo }]} accessible={false}>
-                      <AppIcon name={set.questions.length ? 'book-outline' : 'document-text-outline'} size={23} color={palette.indigoDeep} />
-                      <View style={[styles.coverSeal, { backgroundColor: palette.gold }]} />
-                    </View>
+                    <BookSpine subject={set.subject || set.title} />
                     <View style={styles.copy}>
                       <Text style={[typography.title, { color: palette.ink }]} numberOfLines={2}>
                         {set.title}
@@ -312,14 +312,14 @@ export default function LibraryScreen() {
                   <View style={styles.footerLeft}>
                     <Badge
                       tone={
-                        set.syncStatus === 'conflict'
+                        !signedIn ? 'reward' : set.syncStatus === 'conflict'
                           ? 'danger'
                           : set.syncStatus === 'pending' || set.syncStatus === 'failed'
                           ? 'reward'
                           : 'success'
                       }
                     >
-                      {set.syncStatus === 'conflict'
+                      {!signedIn ? (language === 'vi' ? 'Trên máy' : 'Local') : set.syncStatus === 'conflict'
                         ? language === 'vi'
                           ? 'Xung đột'
                           : 'Conflict'
@@ -578,13 +578,14 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   utilityChip: {
+    minHeight:44,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: spacing.sm,
     paddingVertical: 8,
-    borderRadius: radii.pill,
-    borderWidth: 1,
+    borderRadius: radii.sm,
+    borderWidth: 0,
   },
   search: {
     minHeight: 48,
@@ -604,21 +605,11 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   shelf: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: spacing.md, paddingBottom: spacing.md },
-  cover: {
-    width: 48,
-    height: 62,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderLeftWidth: 4,
-    borderRadius: 5,
-  },
-  coverSeal: { width: 12, height: 3, borderRadius: 1, marginTop: spacing.xs },
   setCard: {
     padding: spacing.md,
     gap: spacing.sm,
     borderRadius: radii.sm,
-    boxShadow: '2px 3px 0 rgba(154, 88, 4, 0.14)',
+
   },
   setRowTop: {
     flexDirection: 'row',

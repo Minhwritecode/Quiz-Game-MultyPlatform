@@ -3,25 +3,43 @@
 appId: ${APP_ID}
 ---
 - launchApp
-- openLink: ${APP_SCHEME}://create/generate
+- openLink: ${APP_SCHEME}://create/generate?mode=manual
 - tapOn:
     id: set-title
 - inputText: Release smoke ${RUN_ID}
 - hideKeyboard
-- tapOn: Add a question manually
+- tapOn:
+    id: set-subject
+- inputText: Maths
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: question-0-content
 - tapOn:
     id: question-0-content
 - inputText: Which number is even?
 - hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: question-0-option-0
 - tapOn:
     id: question-0-option-0
 - inputText: '2'
+- scrollUntilVisible:
+    element:
+      id: question-0-option-1
 - tapOn:
     id: question-0-option-1
 - inputText: '3'
+- scrollUntilVisible:
+    element:
+      id: question-0-option-2
 - tapOn:
     id: question-0-option-2
 - inputText: '5'
+- scrollUntilVisible:
+    element:
+      id: question-0-option-3
 - tapOn:
     id: question-0-option-3
 - inputText: '7'
@@ -45,5 +63,5 @@ appId: ${APP_ID}
     id: study-next
 - tapOn:
     id: study-next
-- assertVisible: 100%
+- assertVisible: "100%"
 - takeScreenshot: artifacts/core-study-result

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,17 +10,22 @@ import {
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { AppIcon } from '@/shared/AppIcon';
-import { Badge, Card, Screen, TopBar, usePalette } from '@/shared/ui';
+import { ClassicStudyTheme, Badge, Card, Screen, TopBar, usePalette } from '@/shared/ui';
 import { radii, spacing, typography } from '@/core/theme/tokens';
 import { gameApi } from '@/composition/platform';
 import { socket, SOCKET_EVENTS } from '@/features/multiplayer/services/socket';
 import { useMultiplayerStore } from '@/features/multiplayer/state/useMultiplayerStore';
-import { OPTION_SHAPES, calculateSpeedPoints } from '@/features/multiplayer/domain/shapes';
+import { useI18n } from '@/core/i18n';
+import { OPTION_SHAPES } from '@/features/multiplayer/domain/shapes';
 import { PlayerRevealModal } from '@/features/multiplayer/components/PlayerRevealModal';
 import { ReportQuestionButton } from '@/shared/ReportQuestionButton';
 import type { CurrentQuestionData, LeaderboardPlayer } from '@/features/multiplayer/domain/models';
 
 export default function MultiplayerQuestionScreen() {
+  return <ClassicStudyTheme><QuestionContent /></ClassicStudyTheme>;
+}
+
+function QuestionContent() {
   const router = useRouter();
   const palette = usePalette();
   const { roomCode } = useLocalSearchParams<{ roomCode: string }>();
@@ -32,52 +38,72 @@ export default function MultiplayerQuestionScreen() {
   const [remainingTime, setRemainingTime] = useState(20);
   const [isPaused, setIsPaused] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-  const [answeredCount, setAnsweredCount] = useState(1);
+  const [answeredCount, setAnsweredCount] = useState(0);
   const [showRevealModal, setShowRevealModal] = useState(false);
   const [earnedPoints, setEarnedPoints] = useState(0);
   const [totalScore, setTotalScore] = useState(0);
 
+  const {language} = useI18n();
+  const vi = language === 'vi';
+  const [online, setOnline] = useState(socket.connected);
+  const [hostSilent, setHostSilent] = useState(false);
+  const [waiting, setWaiting] = useState(false);
+  const finished = useRef(false);
+  const round = useRef(-1);
+  const submitted = useRef<number | null>(null);
+  const closed = useRef(false);
+  const fetchId = useRef(0);
   const fetchQuestion = useCallback(async () => {
     if (!roomCode) return;
-    setIsLoading(true);
-    setSelectedAnswer(null);
-    setCorrectAnswer(null);
-    setShowRevealModal(false);
+    const id = ++fetchId.current;
     try {
       const data = await gameApi.getCurrentQuestion(roomCode);
-      setQuestionData(data);
-      setRemainingTime(data.remainingTime || 20);
-    } catch {
-      // Fallback
-    } finally {
-      setIsLoading(false);
-    }
-  }, [roomCode]);
-
-  // Initial fetch and timer countdown
-  useEffect(() => {
-    let mounted = true;
-    if (roomCode) {
-      void gameApi.getCurrentQuestion(roomCode).then((data) => {
-        if (mounted && data) {
-          setQuestionData(data);
-          setRemainingTime(data.remainingTime || 20);
-          setIsLoading(false);
+      if (id !== fetchId.current || data.index < round.current) return;
+      if (round.current !== data.index) {
+        round.current = data.index;
+        submitted.current = null;
+        closed.current = false;
+        setSelectedAnswer(null);
+        setCorrectAnswer(null);
+        setShowRevealModal(false);
+        setAnsweredCount(0);
+        setLeaderboard([]);
+      }
+      setIsPaused(!!data.paused);
+      if (data.confirmed) {
+        setAnsweredCount(1);
+        if (data.submittedAnswer !== undefined) {
+          submitted.current = data.submittedAnswer;
+          setSelectedAnswer(data.submittedAnswer);
         }
-      });
+      }
+      setQuestionData(data);
+      setRemainingTime(data.remainingTime);
+    } catch {
+      if (id === fetchId.current) setQuestionData(null);
+    } finally {
+      if (id === fetchId.current) setIsLoading(false);
     }
-    return () => {
-      mounted = false;
-    };
-  }, [roomCode]);
+  }, [roomCode, setLeaderboard]);
+
+  useEffect(() => {
+    const initial = setTimeout(() => void fetchQuestion(), 0);
+    return () => { clearTimeout(initial); fetchId.current++; round.current = -1; };
+  }, [fetchQuestion]);
 
   useEffect(() => {
     if (isPaused || remainingTime <= 0) return;
     const interval = setInterval(() => {
-      setRemainingTime((prev) => (prev > 0 ? prev - 1 : 0));
+      if (questionData?.deadline) setRemainingTime(Math.max(0, Math.ceil((questionData.deadline - Date.now()) / 1000)));
     }, 1000);
     return () => clearInterval(interval);
-  }, [isPaused, remainingTime]);
+  }, [isPaused, remainingTime, questionData?.deadline]);
+
+  useEffect(() => {
+    if (selectedAnswer === null || answeredCount || !online) return;
+    const timer = setTimeout(() => setWaiting(true), 3000);
+    return () => clearTimeout(timer);
+  }, [selectedAnswer, answeredCount, online]);
 
   // Socket game event listeners
   useEffect(() => {
@@ -88,12 +114,16 @@ export default function MultiplayerQuestionScreen() {
     }
     socket.emit(SOCKET_EVENTS.JOIN_ROOM, roomCode);
 
-    const onQuestionEnded = (payload: { correctAnswer: number; explanation?: string }) => {
+    const onQuestionEnded = (payload: { correctAnswer: number; explanation?:string; roundIndex?: number; gains?: Record<string, number>; leaderboard?: LeaderboardPlayer[] }) => {
+      if (closed.current || (payload.roundIndex !== undefined && payload.roundIndex !== round.current)) return;
+      closed.current = true;
       setCorrectAnswer(payload.correctAnswer);
-      const isCorrect = selectedAnswer === payload.correctAnswer;
-      const pts = calculateSpeedPoints(isCorrect, 20 - remainingTime, 20);
-      setEarnedPoints(pts);
-      setTotalScore((prev) => prev + pts);
+      setQuestionData(q=>q ? {...q,explanation:payload.explanation} : q);
+      const {playerId} = useMultiplayerStore.getState();
+      setEarnedPoints(payload.gains?.[playerId] ?? 0);
+      setTotalScore(payload.leaderboard?.find(p => p.playerId === playerId)?.score ?? 0);
+      if (payload.gains?.[playerId] !== undefined) setAnsweredCount(1);
+      setRemainingTime(0);
       setShowRevealModal(true);
     };
 
@@ -102,7 +132,7 @@ export default function MultiplayerQuestionScreen() {
     };
 
     const onShowLeaderboard = () => {
-      router.push({
+      router.replace({
         pathname: '/multiplayer/leaderboard/[roomCode]',
         params: { roomCode },
       });
@@ -112,7 +142,19 @@ export default function MultiplayerQuestionScreen() {
       void fetchQuestion();
     };
 
+    let lastHost = Date.now();
     const onRoomSynced = () => {
+      const {currentRoom, playerId} = useMultiplayerStore.getState();
+      if (currentRoom?.roomCode !== roomCode) return;
+      lastHost = Date.now();
+      setHostSilent(false);
+      const self = currentRoom.players.find(p => p.playerId === playerId);
+      if (!self) { gameApi.resetSession(); router.replace('/multiplayer/join'); return; }
+      setTotalScore(self.score);
+      if (currentRoom.status === 'ended') {
+        onQuizFinished({leaderboard:[...currentRoom.players].sort((a,b)=>b.score-a.score || a.playerId.localeCompare(b.playerId,'en'))});
+        return;
+      }
       void fetchQuestion();
     };
 
@@ -123,6 +165,8 @@ export default function MultiplayerQuestionScreen() {
     };
 
     const onQuizFinished = (payload: { leaderboard: LeaderboardPlayer[] }) => {
+      if (finished.current) return;
+      finished.current = true;
       if (payload?.leaderboard) setFinalResults(payload.leaderboard);
       router.replace({
         pathname: '/multiplayer/results/[roomCode]',
@@ -130,6 +174,28 @@ export default function MultiplayerQuestionScreen() {
       });
     };
 
+    const accepted = (packet: {playerId:string; index:number}) => {
+      if (packet.playerId === useMultiplayerStore.getState().playerId && packet.index === round.current) setAnsweredCount(1);
+    };
+    const connected = () => setOnline(true);
+    const disconnected = () => setOnline(false);
+    const app = AppState.addEventListener('change', state => {
+      if (state === 'active') {
+        void fetchQuestion();
+        if (!socket.connected) socket.reconnect();
+        else socket.emit(SOCKET_EVENTS.JOIN_ROOM, roomCode);
+      }
+    });
+    const watchdog = setInterval(() => {
+      if (finished.current) return;
+      const {currentRoom, playerId} = useMultiplayerStore.getState();
+      if (currentRoom?.players.some(p => p.isHost && p.playerId === playerId)) return;
+      if (Date.now() - lastHost > 15000) setHostSilent(true);
+      if (socket.connected && Date.now() - lastHost > 8000) socket.emit(SOCKET_EVENTS.JOIN_ROOM, roomCode);
+    }, 5000);
+    socket.on(SOCKET_EVENTS.ANSWER_ACCEPTED, accepted);
+    socket.on(SOCKET_EVENTS.CONNECT, connected);
+    socket.on(SOCKET_EVENTS.DISCONNECT, disconnected);
     socket.on(SOCKET_EVENTS.QUESTION_ENDED, onQuestionEnded);
     socket.on(SOCKET_EVENTS.LEADERBOARD_UPDATED, onLeaderboardUpdated);
     socket.on(SOCKET_EVENTS.SHOW_LEADERBOARD, onShowLeaderboard);
@@ -140,6 +206,11 @@ export default function MultiplayerQuestionScreen() {
     socket.on(SOCKET_EVENTS.QUIZ_FINISHED, onQuizFinished);
 
     return () => {
+      clearInterval(watchdog);
+      app.remove();
+      socket.off(SOCKET_EVENTS.ANSWER_ACCEPTED, accepted);
+      socket.off(SOCKET_EVENTS.CONNECT, connected);
+      socket.off(SOCKET_EVENTS.DISCONNECT, disconnected);
       socket.off(SOCKET_EVENTS.QUESTION_ENDED, onQuestionEnded);
       socket.off(SOCKET_EVENTS.LEADERBOARD_UPDATED, onLeaderboardUpdated);
       socket.off(SOCKET_EVENTS.SHOW_LEADERBOARD, onShowLeaderboard);
@@ -149,12 +220,13 @@ export default function MultiplayerQuestionScreen() {
       socket.off(SOCKET_EVENTS.QUIZ_RESUMED, onResume);
       socket.off(SOCKET_EVENTS.QUIZ_FINISHED, onQuizFinished);
     };
-  }, [roomCode, fetchQuestion, router, selectedAnswer, remainingTime, setLeaderboard, setFinalResults]);
+  }, [roomCode, fetchQuestion, router, setLeaderboard, setFinalResults]);
 
   const handleSelectAnswer = (index: number) => {
-    if (selectedAnswer !== null || correctAnswer !== null) return;
+    if (!online || hostSilent || answeredCount || submitted.current !== null || closed.current || remainingTime <= 0 || isPaused) return;
+    submitted.current = index;
     setSelectedAnswer(index);
-    setAnsweredCount((prev) => prev + 1);
+    setWaiting(false);
     if (roomCode) {
       gameApi.submitAnswer(roomCode, index);
     }
@@ -165,7 +237,10 @@ export default function MultiplayerQuestionScreen() {
       <Screen scroll={false}>
         <TopBar title="Đang tải câu hỏi..." />
         <View style={styles.loadingCenter}>
-          <ActivityIndicator size="large" color={palette.indigo} />
+          {isLoading ? <ActivityIndicator size="large" color={palette.indigo} /> :
+            <Pressable accessibilityRole="button" onPress={() => { socket.emit(SOCKET_EVENTS.JOIN_ROOM, roomCode); void fetchQuestion(); }}>
+              <Text>Chưa nhận được câu hỏi. Chạm để thử lại.</Text>
+            </Pressable>}
           <Text style={[typography.caption, { color: palette.inkMuted, marginTop: spacing.md }]}>
             Đang đồng bộ câu hỏi từ phòng thi đấu...
           </Text>
@@ -280,7 +355,7 @@ export default function MultiplayerQuestionScreen() {
               <Pressable
                 key={idx}
                 onPress={() => handleSelectAnswer(idx)}
-                disabled={correctAnswer !== null || selectedAnswer !== null}
+                disabled={!online || hostSilent || !!answeredCount || !remainingTime || isPaused || correctAnswer !== null || selectedAnswer !== null}
                 style={[
                   styles.optionButton,
                   { borderColor, backgroundColor: bgColor },
@@ -320,16 +395,32 @@ export default function MultiplayerQuestionScreen() {
         <View style={styles.feedbackRow}>
           <AppIcon name="radio-outline" size={16} color={palette.indigo} />
           <Text style={[typography.caption, { color: palette.inkMuted }]}>
-            Đã có {answeredCount} câu trả lời được ghi nhận
+            {!online || hostSilent ? (vi ? 'Mất kết nối với phòng' : 'Room unavailable')
+              : answeredCount ? (vi ? 'Đã ghi nhận đáp án' : 'Answer confirmed')
+              : !remainingTime ? (vi ? 'Đã hết giờ' : 'Time is up')
+              : selectedAnswer === null ? (vi ? 'Chọn đáp án' : 'Choose an answer')
+              : waiting ? (vi ? 'Chưa được xác nhận' : 'Unconfirmed')
+              : (vi ? 'Đang gửi đáp án…' : 'Sending answer…')}
           </Text>
         </View>
+        {(!online || hostSilent || (waiting && !answeredCount && selectedAnswer !== null && remainingTime > 0)) && (
+          <View style={styles.feedbackRow}>
+            <Pressable accessibilityRole="button" onPress={() => {
+              if (!online || hostSilent) socket.reconnect();
+              else if (roomCode && selectedAnswer !== null) gameApi.submitAnswer(roomCode, selectedAnswer);
+            }}><Text style={{color:palette.indigo}}>{vi ? 'Thử lại' : 'Retry'}</Text></Pressable>
+            <Pressable accessibilityRole="button" onPress={() => { gameApi.resetSession(); router.replace('/'); }}>
+              <Text style={{color:palette.ink}}>{vi ? 'Rời phòng' : 'Leave room'}</Text>
+            </Pressable>
+          </View>
+        )}
       </ScrollView>
 
       {/* STUDYWARS PLAYER REVEAL MODAL */}
       <PlayerRevealModal
         visible={showRevealModal}
-        wasCorrect={selectedAnswer === correctAnswer}
-        didNotAnswer={selectedAnswer === null}
+        wasCorrect={!!answeredCount && selectedAnswer === correctAnswer}
+        didNotAnswer={!answeredCount}
         pointsEarned={earnedPoints}
         totalScore={totalScore}
         explanation={
@@ -338,7 +429,7 @@ export default function MultiplayerQuestionScreen() {
         }
         onDismiss={() => {
           setShowRevealModal(false);
-          router.push({
+          router.replace({
             pathname: '/multiplayer/leaderboard/[roomCode]',
             params: { roomCode },
           });

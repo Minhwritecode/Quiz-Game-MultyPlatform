@@ -1,3 +1,4 @@
+import { useI18n } from '@/core/i18n';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -11,12 +12,22 @@ import { AppIcon } from '@/shared/AppIcon';
 import { Badge, Button, Card, Screen, TopBar, usePalette } from '@/shared/ui';
 import { radii, spacing, typography } from '@/core/theme/tokens';
 import { socket, SOCKET_EVENTS } from '@/features/multiplayer/services/socket';
-import { roomApi } from '@/composition/platform';
+import { useMultiplayerStore } from '@/features/multiplayer/state/useMultiplayerStore';
+import { Alert } from 'react-native';
+import { gameApi, roomApi } from '@/composition/platform';
 import type { RoomData } from '@/features/multiplayer/domain/models';
 
 export default function LobbyRoomScreen() {
+  const [online,setOnline] = useState(socket.connected);
+  useEffect(() => {
+    const up = () => setOnline(true);
+    const down = () => setOnline(false);
+    socket.on(SOCKET_EVENTS.CONNECT, up).on(SOCKET_EVENTS.DISCONNECT, down);
+    return () => { socket.off(SOCKET_EVENTS.CONNECT, up).off(SOCKET_EVENTS.DISCONNECT, down); };
+  }, []);
   const router = useRouter();
-  const palette = usePalette();
+  const palette = usePalette(true);
+  const vi = useI18n().language === 'vi';
   const { roomCode, nickname } = useLocalSearchParams<{ roomCode: string; nickname?: string }>();
 
   const [room, setRoom] = useState<RoomData | null>(null);
@@ -29,51 +40,70 @@ export default function LobbyRoomScreen() {
     }
     socket.emit(SOCKET_EVENTS.JOIN_ROOM, roomCode);
 
-    void roomApi.get(roomCode).then(setRoom);
-
-    const onParticipantsUpdated = () => {
-      void roomApi.get(roomCode).then(setRoom);
-    };
-
+    let active = true;
     const onQuizStarted = () => {
-      router.replace({
-        pathname: '/multiplayer/question/[roomCode]',
-        params: { roomCode },
-      });
+      if (!active) return;
+      active = false;
+      router.replace({ pathname: '/multiplayer/question/[roomCode]', params: { roomCode } });
     };
+    const onParticipantsUpdated = () => {
+      void roomApi.get(roomCode).then(data => {
+        if (!active) return;
+        const id = useMultiplayerStore.getState().playerId;
+        if (!data.players.some(p => p.playerId === id) || data.status === 'ended') {
+          active = false;
+          gameApi.resetSession();
+          Alert.alert('Phòng không còn khả dụng');
+          router.replace('/multiplayer/join');
+          return;
+        }
+        setRoom(data);
+        if (data.status !== 'waiting') onQuizStarted();
+      }).catch(() => { if (active) setRoom(null); });
+    };
+    onParticipantsUpdated();
 
     socket.on(SOCKET_EVENTS.PARTICIPANTS_UPDATED, onParticipantsUpdated);
     socket.on(SOCKET_EVENTS.QUIZ_STARTED, onQuizStarted);
 
     return () => {
+      if (active) {
+        const { playerId } = useMultiplayerStore.getState();
+        socket.broadcast(roomCode, SOCKET_EVENTS.PLAYER_LEFT, { playerId }, false);
+        gameApi.resetSession();
+      }
+      active = false;
       socket.off(SOCKET_EVENTS.PARTICIPANTS_UPDATED, onParticipantsUpdated);
       socket.off(SOCKET_EVENTS.QUIZ_STARTED, onQuizStarted);
     };
   }, [roomCode, router]);
 
   return (
-    <Screen scroll={false}>
-      <TopBar title="Phòng chờ trận đấu" />
+    <Screen notebook maxWidth={680} scroll={false}>
+      <TopBar title={vi ? 'Phòng chờ' : 'Lobby'} />
 
       <View style={styles.container}>
         <FlatList
-          data={room?.players || [{ playerId: 'me', nickname: nickname || 'Bạn', score: 0 }]}
+          data={room?.players ?? []}
+          ListEmptyComponent={<Text style={{ color: palette.inkMuted }}>{vi ? 'Chưa nhận được danh sách người chơi.' : 'Waiting for the player list.'}</Text>}
           keyExtractor={(item) => item.playerId}
           contentContainerStyle={{ paddingBottom: 60 }}
           ListHeaderComponent={
             <>
               <Card style={styles.statusCard}>
-                <ActivityIndicator size="large" color={palette.indigo} />
+                {!online && <Button variant="ghost" onPress={() => socket.reconnect()}>{vi ? 'Thử kết nối lại' : 'Reconnect'}</Button>}
+                {online && !room && <ActivityIndicator color={palette.indigo} />}
                 <Text style={[typography.heading, { color: palette.ink, marginTop: spacing.md, textAlign: 'center' }]}>
-                  Đang chờ chủ phòng bắt đầu...
+                  {!online ? (vi ? 'Chưa kết nối với phòng' : 'Disconnected')
+                    : !room ? (vi ? 'Đang tải phòng…' : 'Loading room…')
+                    : (vi ? 'Đang chờ chủ phòng bắt đầu…' : 'Waiting for the host…')}
                 </Text>
                 <Text style={[typography.body, { color: palette.inkMuted, textAlign: 'center', marginTop: 4 }]}>
-                  Bạn đã vào phòng thi đấu mã: <Text style={{ color: palette.indigo, fontWeight: '800' }}>{roomCode}</Text>
+                  {vi ? 'Mã phòng ' : 'Room code '}<Text style={{ color: palette.indigo, fontWeight: '800' }}>{roomCode}</Text>
                 </Text>
 
                 <View style={styles.badgeRow}>
-                  <Badge tone="reward">Biệt danh: {nickname || 'Người chơi'}</Badge>
-                  <Badge tone="success">Đã sẵn sàng</Badge>
+                  {nickname && <Badge tone="reward">{nickname}</Badge>}
                 </View>
 
                 {room?.quizId ? (
@@ -104,7 +134,7 @@ export default function LobbyRoomScreen() {
                         marginTop: 2,
                       }}
                     >
-                      {room.quizId.questions?.length || 0} câu hỏi · {room.timeLimit || 20}s mỗi câu
+                      {room.quizId.questions?.length || 0} {vi ? 'câu hỏi' : 'questions'}{room.timeLimit ? ' · ' + room.timeLimit + (vi ? ' giây/câu' : 's each') : ''}
                     </Text>
                   </View>
                 ) : null}
@@ -112,7 +142,7 @@ export default function LobbyRoomScreen() {
 
               <View style={styles.sectionHeader}>
                 <Text style={[typography.title, { color: palette.ink }]}>
-                  Người chơi trong phòng ({room?.players.length || 1})
+                  {vi ? 'Người chơi' : 'Players'} ({room?.players.length ?? 0})
                 </Text>
               </View>
             </>
@@ -127,7 +157,7 @@ export default function LobbyRoomScreen() {
                   {item.nickname}
                 </Text>
               </View>
-              <Badge tone="success">Đang kết nối</Badge>
+              {item.isHost && <Badge tone="success">{vi ? 'Chủ phòng' : 'Host'}</Badge>}
             </Card>
           )}
         />

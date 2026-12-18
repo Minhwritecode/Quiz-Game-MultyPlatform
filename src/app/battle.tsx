@@ -90,7 +90,7 @@ function ConfettiOverlay({ visible }: { visible: boolean }) {
 
 export default function BattleScreen() {
   const router = useRouter();
-  const palette = usePalette();
+  const palette = usePalette(true);
   const { language, t } = useI18n();
   const user = useAuthStore((s) => s.user);
   const localQuestionSets = usePapyrusStore((s) => s.questionSets);
@@ -146,11 +146,14 @@ export default function BattleScreen() {
   // Record game result + show confetti when finished
   useEffect(() => {
     if (battle?.phase !== 'finished' || recordedRef.current) return;
-    recordedRef.current = true;
     const mePlayer = battle.players.find((p) => p.userId === user?.id);
-    const myScore = mePlayer?.score ?? 0;
+    if (!mePlayer || !user || !Number.isFinite(mePlayer.score) || mePlayer.score < 0 || battle.players.length < 2) return;
+    recordedRef.current = true;
+    const myScore = mePlayer.score;
     const isWin = battle.players.length > 0 && battle.players[0]?.userId === user?.id;
-    recordGameResult(myScore, isWin);
+    if (battle.players.filter(p => p.score === myScore).length === 1) {
+      recordGameResult(myScore, isWin, undefined, {owner:user.id, id:battle.id});
+    }
     setShowConfetti(true);
     const tid = setTimeout(() => setShowConfetti(false), 3000);
     return () => clearTimeout(tid);
@@ -564,12 +567,12 @@ export default function BattleScreen() {
                 <IconTile icon="swap-horizontal-outline" tint="primary" />
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={[typography.title, { color: palette.ink }]}>
-                    {language === 'vi' ? 'PvP Theo lượt (Luyện nhanh)' : 'Turn-Based PvP Arena'}
+                    {language === 'vi' ? 'Luyện theo lượt với máy' : 'Turn-based bot practice'}
                   </Text>
                   <Text style={[typography.caption, { color: palette.inkMuted, marginTop: 2 }]}>
                     {language === 'vi'
-                      ? 'Đấu nhanh 4 người theo lượt với AI đối thủ, chơi ngay cả khi chưa tạo phòng.'
-                      : 'Quick 4-player turn-based showdown ready anytime.'}
+                      ? 'Bạn và đối thủ máy lần lượt trả lời câu hỏi.'
+                      : 'Take turns answering questions against bots.'}
                   </Text>
                 </View>
                 <AppIcon name="chevron-forward" size={20} color={palette.indigo} />
@@ -582,8 +585,7 @@ export default function BattleScreen() {
         {!roomId && !turnPvpActive && arenaTab === 'duel_1v1' ? (
           <RankedDuelArena
             playerName={user?.displayName || 'Bạn'}
-            onMatchFinished={(score, isWin) => {
-              recordGameResult(score, isWin);
+            onMatchFinished={(_score, isWin) => {
               if (isWin) {
                 setShowConfetti(true);
                 setTimeout(() => setShowConfetti(false), 3000);
@@ -599,8 +601,7 @@ export default function BattleScreen() {
             secondsPerQuestion={secondsPerQuestion}
             totalRounds={Math.min(Math.max(3, questionCount), 8)}
             maxPlayers={maxPlayers}
-            onFinish={(score, isWin) => {
-              recordGameResult(score, isWin);
+            onFinish={() => {
               setShowConfetti(true);
               setTimeout(() => setShowConfetti(false), 3000);
             }}
@@ -678,6 +679,8 @@ export default function BattleScreen() {
                   onPress={async () => {
                     const firstSet = mergedLocalPool[0];
                     if (!firstSet) return;
+                    setBusy(true);
+                    try {
                     const created = await roomApi.create(
                       firstSet.id,
                       user?.displayName || 'Chủ phòng',
@@ -689,6 +692,9 @@ export default function BattleScreen() {
                       }
                     );
                     router.push({ pathname: '/multiplayer/host/[roomCode]', params: { roomCode: created.roomCode } });
+                    } catch {
+                      setError('Không thể mở phòng. Kiểm tra bộ đề và kết nối.');
+                    } finally { setBusy(false); }
                   }}
                 >
                   Mở Kahoot 1 Chạm
@@ -796,7 +802,7 @@ export default function BattleScreen() {
                     ]}
                     numberOfLines={1}
                   >
-                    {language === 'vi' ? 'PvP theo lượt' : 'Turn PvP'}
+                    {language === 'vi' ? 'Luyện với máy' : 'Bot practice'}
                   </Text>
                 </Pressable>
               </View>
@@ -985,8 +991,7 @@ export default function BattleScreen() {
                                   try {
                                     const localMatch = mergedLocalPool.find(
                                       (item) =>
-                                        item.id === set.id ||
-                                        item.title.trim().toLowerCase() === set.title.trim().toLowerCase()
+                                        item.id === set.id
                                     );
                                     const resolvedSet =
                                       localMatch ??
@@ -1057,8 +1062,7 @@ export default function BattleScreen() {
                                   try {
                                     const localMatch = mergedLocalPool.find(
                                       (item) =>
-                                        item.id === set.id ||
-                                        item.title.trim().toLowerCase() === set.title.trim().toLowerCase()
+                                        item.id === set.id
                                     );
                                     const fullSet =
                                       localMatch ??
@@ -1411,7 +1415,7 @@ export default function BattleScreen() {
   );
 
   return (
-    <Screen bottomNav>
+    <Screen notebook bottomNav>
       <TopBar title={t.battle.title} />
       {inActiveMatch ? (
         <GameEnvironment gameMode="battle" enable3DToggle={false}>

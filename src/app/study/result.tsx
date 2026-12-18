@@ -6,6 +6,7 @@ import type { Attempt } from '@/core/domain/models';
 import { dependencies } from '@/composition/dependencies';
 import { radii, spacing, typography } from '@/core/theme/tokens';
 import { useI18n } from '@/core/i18n';
+import { useAuthStore } from '@/core/state/useAuthStore';
 import { usePapyrusStore } from '@/core/state/usePapyrusStore';
 import {
   buildStudySessionReport,
@@ -16,7 +17,8 @@ import {
 export default function StudyResultScreen() {
   const { setId, attemptId } = useLocalSearchParams<{ setId: string; attemptId?: string }>();
   const router = useRouter();
-  const palette = usePalette();
+  const palette = usePalette(true);
+  const signedIn = useAuthStore(state => Boolean(state.user));
   const { language, t } = useI18n();
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -38,7 +40,7 @@ export default function StudyResultScreen() {
 
   if (!attempt) {
     return (
-      <Screen>
+      <Screen notebook maxWidth={680}>
         <TopBar title={t.result.title} />
         <Card style={styles.empty}>
           <Text style={[typography.title, { color: palette.ink }]}>{loadError || t.result.emptyTitle}</Text>
@@ -71,18 +73,19 @@ export default function StudyResultScreen() {
   };
 
   return (
-    <Screen>
+    <Screen notebook maxWidth={680}>
       <TopBar title={t.result.title} action={<Badge tone="success">{t.result.savedOffline}</Badge>} />
 
       {/* Hero Result Card */}
-      <Card color={isMastered ? palette.indigo : palette.paperRaised} style={styles.heroCard}>
+      <Card color={isMastered ? palette.indigoTint : palette.paperRaised} style={styles.heroCard}>
+        <View style={{width:36,height:4,borderRadius:2,backgroundColor:palette.gold,marginBottom:12}}/>
         <Badge tone={isMastered ? 'reward' : 'neutral'}>
           {isMastered ? t.result.masteredBadge : t.result.needsWorkBadge}
         </Badge>
         <Text
           style={[
             typography.display,
-            { color: isMastered ? palette.white : palette.indigo, fontSize: 56, lineHeight: 64, marginTop: spacing.md },
+            { color: palette.indigo, fontSize: 56, lineHeight: 64, marginTop: spacing.md },
           ]}
         >
           {accuracy}%
@@ -90,7 +93,7 @@ export default function StudyResultScreen() {
         <Text
           style={[
             typography.title,
-            { color: isMastered ? '#E0E7FF' : palette.ink, marginTop: spacing.xs },
+            { color: palette.ink, marginTop: spacing.xs },
           ]}
         >
           {language === 'vi'
@@ -100,7 +103,7 @@ export default function StudyResultScreen() {
         <Text
           style={[
             typography.caption,
-            { color: isMastered ? '#C7D2FE' : palette.inkMuted, marginTop: 4 },
+            { color: palette.inkMuted, marginTop: 4 },
           ]}
         >
           {isMastered ? t.result.masteredDesc : t.result.needsWorkDesc}
@@ -123,46 +126,13 @@ export default function StudyResultScreen() {
         />
       </View>
 
-      {/* Session Performance Report Card */}
-      <Card style={styles.actionCard}>
-        <Text style={[typography.title, { color: palette.ink, marginBottom: spacing.xs }]}>
-          📊 {language === 'vi' ? 'Phân tích tốc độ & hiệu suất' : 'Session Performance Report'}
-        </Text>
-        <View style={styles.reportMetricsRow}>
-          <View style={[styles.reportPill, { backgroundColor: palette.paper }]}>
-            <Text style={[typography.caption, { color: palette.inkMuted }]}>Tốc độ TB</Text>
-            <Text style={[typography.title, { color: palette.indigo, fontSize: 16 }]}>
-              {formatMsSeconds(sessionReport.avgTimeMs)}
-            </Text>
-          </View>
-          <View style={[styles.reportPill, { backgroundColor: palette.paper }]}>
-            <Text style={[typography.caption, { color: palette.inkMuted }]}>Nhanh nhất</Text>
-            <Text style={[typography.title, { color: palette.mint, fontSize: 16 }]}>
-              {formatMsSeconds(sessionReport.fastestCorrectMs)}
-            </Text>
-          </View>
-          <View style={[styles.reportPill, { backgroundColor: palette.paper }]}>
-            <Text style={[typography.caption, { color: palette.inkMuted }]}>Hoàn thành</Text>
-            <Text style={[typography.title, { color: palette.gold, fontSize: 16 }]}>
-              {sessionReport.participationPercent}%
-            </Text>
-          </View>
-        </View>
-        <View style={{ marginTop: spacing.sm, gap: spacing.xs }}>
-          <Button icon="document-text-outline" variant="primary" onPress={() => void dependencies.studyReport.exportPdf(sessionReport)} fullWidth>
-            {language === 'vi' ? '🖨️ Xuất báo cáo PDF in đẹp' : '🖨️ Export Print-Ready PDF'}
-          </Button>
-          <Button icon="share-outline" variant="secondary" onPress={() => void handleShareReport()} fullWidth>
-            {language === 'vi' ? 'Chia sẻ tóm tắt văn bản' : 'Share Text Summary'}
-          </Button>
-        </View>
-      </Card>
-
       {/* Next Actions */}
       <Card style={styles.actionCard}>
         <Text style={[typography.title, { color: palette.ink }]}>{t.result.whatNext}</Text>
         <Text style={[typography.caption, { color: palette.inkMuted, marginTop: 4 }]}>
-          {t.result.offlineSyncNote}
+          {signedIn ? t.result.offlineSyncNote : language === 'vi'
+            ? 'Kết quả của khách được lưu trên thiết bị này.'
+            : 'Guest results are saved on this device.'}
         </Text>
         <View style={styles.actionButtons}>
           <Button
@@ -188,6 +158,41 @@ export default function StudyResultScreen() {
           <Button variant="ghost" icon="time-outline" onPress={() => router.push('/study/history')}>{t.study.historyTitle}</Button>
         </View>
       </Card>
+      {/* Session Performance Report Card */}
+      <Card style={styles.actionCard}>
+        <Text style={[typography.title, { color: palette.ink, marginBottom: spacing.xs }]}>
+          {language === 'vi' ? 'Phân tích tốc độ & hiệu suất' : 'Session Performance Report'}
+        </Text>
+        <View style={styles.reportMetricsRow}>
+          <View style={[styles.reportPill, { backgroundColor: palette.paper }]}>
+            <Text style={[typography.caption, { color: palette.inkMuted }]}>{language === 'vi' ? 'Trung bình' : 'Average'}</Text>
+            <Text style={[typography.title, { color: palette.indigo, fontSize: 16 }]}>
+              {formatMsSeconds(sessionReport.avgTimeMs)}
+            </Text>
+          </View>
+          <View style={[styles.reportPill, { backgroundColor: palette.paper }]}>
+            <Text style={[typography.caption, { color: palette.inkMuted }]}>{language === 'vi' ? 'Nhanh nhất' : 'Fastest'}</Text>
+            <Text style={[typography.title, { color: palette.mint, fontSize: 16 }]}>
+              {formatMsSeconds(sessionReport.fastestCorrectMs)}
+            </Text>
+          </View>
+          <View style={[styles.reportPill, { backgroundColor: palette.paper }]}>
+            <Text style={[typography.caption, { color: palette.inkMuted }]}>{language === 'vi' ? 'Hoàn thành' : 'Completion'}</Text>
+            <Text style={[typography.title, { color: palette.gold, fontSize: 16 }]}>
+              {sessionReport.participationPercent}%
+            </Text>
+          </View>
+        </View>
+        <View style={{ marginTop: spacing.sm, gap: spacing.xs }}>
+          <Button icon="document-text-outline" variant="secondary" onPress={() => void dependencies.studyReport.exportPdf(sessionReport)} fullWidth>
+            {language === 'vi' ? 'Xuất báo cáo PDF' : 'Export PDF'}
+          </Button>
+          <Button icon="share-outline" variant="secondary" onPress={() => void handleShareReport()} fullWidth>
+            {language === 'vi' ? 'Chia sẻ tóm tắt văn bản' : 'Share Text Summary'}
+          </Button>
+        </View>
+      </Card>
+
     </Screen>
   );
 }

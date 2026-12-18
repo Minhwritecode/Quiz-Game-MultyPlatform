@@ -12,6 +12,7 @@ import {
 import {
   DEFAULT_STUDY_GROUPS,
   STORY_TTL_MS,
+  isStoryActive24h,
   type GroupChatMessage,
   type ReactionKey,
   type ScholarStory,
@@ -29,7 +30,17 @@ const LEGACY_FAKE_USER_IDS = new Set([
   'scholar-baonam',
 ]);
 
+type Content = Pick<CommunityState, 'stories' | 'posts' | 'channels' | 'messages' | 'followingAuthorIds'>;
+function contentOf(state: CommunityState): Content {
+  const { stories, posts, channels, messages, followingAuthorIds } = state;
+  return { stories, posts, channels, messages, followingAuthorIds };
+}
+const emptyContent = (): Content => ({ stories: [], posts: [], channels: DEFAULT_STUDY_GROUPS, messages: [], followingAuthorIds: [] });
 interface CommunityState {
+  waitForStory: (id:string)=>Promise<boolean>;
+  owner: string;
+  caches: Record<string, Content>;
+  switchAccountScope: (owner: string) => void;
   stories: ScholarStory[];
   posts: ThreadPost[];
   channels: StudyGroupChannel[];
@@ -81,9 +92,17 @@ interface CommunityState {
   ingestRealtimeMessage: (message: GroupChatMessage) => void;
 }
 
+const uploads = new Map<string,Promise<boolean>>();
 export const useCommunityStore = create<CommunityState>()(
   persist(
     (set, get) => ({
+      waitForStory: id=>uploads.get(id) ?? Promise.resolve(false),
+      owner: 'guest',
+      caches: {},
+      switchAccountScope: owner => set(state => state.owner === owner ? state : ({
+        ...state.caches[owner] ?? emptyContent(), owner,
+        caches: { ...state.caches, [state.owner]: contentOf(state) },
+      })),
       stories: [],
       posts: [],
       channels: DEFAULT_STUDY_GROUPS,
@@ -91,6 +110,7 @@ export const useCommunityStore = create<CommunityState>()(
       followingAuthorIds: [],
 
       addStory: (input) => {
+        if (input.authorId !== get().owner || (!input.text?.trim() && !input.imageUri && !input.videoUri)) return null;
         if (!input.authorId || input.authorId === 'guest') return null;
         const now = Date.now();
         const createdAt = new Date(now).toISOString();
@@ -107,15 +127,21 @@ export const useCommunityStore = create<CommunityState>()(
           createdAt,
         };
         set((state) => ({ stories: [story, ...state.stories].slice(0, 80) }));
-        void persistStoryToSupabase(story);
-        broadcastCommunityEvent({ type: 'new-story', story });
+        const task = Promise.resolve(persistStoryToSupabase(story)).catch(()=>false).then(saved => {
+          uploads.delete(story.id);
+          if (get().owner !== story.authorId) return false;
+          if (saved) broadcastCommunityEvent({ type: 'new-story', story });
+          else set(s=>({stories:s.stories.filter(item=>item.id!==story.id)}));
+          return saved;
+        });
+        uploads.set(story.id,task);
         return story;
       },
 
       markStoryViewed: (storyId, viewerId) => {
-        if (!viewerId || viewerId === 'guest') return;
+        if (!viewerId || viewerId === 'guest' || get().owner !== viewerId) return;
         const target = get().stories.find((s) => s.id === storyId);
-        if (!target || target.authorId === viewerId) return;
+        if (!target || (!target.pinnedOnProfile && !isStoryActive24h(target)) || target.authorId === viewerId) return;
         const currentViewed = Array.isArray(target.viewedByIds) ? target.viewedByIds : [];
         if (currentViewed.includes(viewerId)) return;
         const nextViewed = [...currentViewed, viewerId];
@@ -138,6 +164,7 @@ export const useCommunityStore = create<CommunityState>()(
 
       reactToStory: (storyId, emoji, viewerId) => {
         if (!viewerId || viewerId === 'guest') return;
+        if (viewerId!==get().owner || !get().stories.some(s=>s.id===storyId && (s.pinnedOnProfile || isStoryActive24h(s)))) return;
         let syncedViewed: string[] | null = null;
         let syncedReactions: Record<string, string[]> | null = null;
         set((state) => ({
@@ -161,7 +188,7 @@ export const useCommunityStore = create<CommunityState>()(
       },
 
       togglePinStoryOnProfile: (storyId, ownerId) => {
-        if (!ownerId || ownerId === 'guest') return false;
+        if (!ownerId || ownerId === 'guest' || ownerId!==get().owner || !get().stories.some(s=>s.id===storyId && s.authorId===ownerId)) return false;
         let nextPinned = false;
         set((state) => ({
           stories: state.stories.map((s) => {
@@ -175,21 +202,27 @@ export const useCommunityStore = create<CommunityState>()(
       },
 
       deleteStory: (storyId, ownerId) => {
+        const original = get().stories.find(s=>s.id===storyId && s.authorId===ownerId);
+        if (!original || get().owner!==ownerId) return;
         if (!ownerId || ownerId === 'guest') return;
         set((state) => ({
           stories: state.stories.filter(
-            (s) => !(s.id === storyId && (s.authorId === ownerId || ownerId === 'admin'))
+            (s) => !(s.id === storyId && s.authorId === ownerId)
           ),
         }));
-        void deleteStoryFromSupabase(storyId);
+        void deleteStoryFromSupabase(storyId).then(ok=>{
+          if (get().owner!==ownerId) return;
+          if (ok) broadcastCommunityEvent({type:'new-story',story:original});
+          else if (!get().stories.some(s=>s.id===storyId)) set(s=>({stories:[original,...s.stories]}));
+        });
       },
 
       mergeCloudStories: (remoteStories) => {
-        if (remoteStories.length === 0) return;
+
         set((state) => {
           const map = new Map<string, ScholarStory>();
           for (const local of state.stories) {
-            if (!LEGACY_SEED_STORY_IDS.has(local.id) && !LEGACY_FAKE_USER_IDS.has(local.authorId)) {
+            if (state.owner === local.authorId && !LEGACY_SEED_STORY_IDS.has(local.id) && !LEGACY_FAKE_USER_IDS.has(local.authorId)) {
               map.set(local.id, local);
             }
           }
@@ -522,14 +555,22 @@ export const useCommunityStore = create<CommunityState>()(
         const cleanFollows = (persisted.followingAuthorIds ?? []).filter(
           (id) => !LEGACY_FAKE_USER_IDS.has(id)
         );
-        return {
-          ...currentState,
-          ...persisted,
-          stories: cleanStories,
-          posts: cleanPosts,
-          messages: cleanMessages,
-          followingAuthorIds: cleanFollows,
-        };
+        const caches = { ...persisted.caches };
+        if (persisted.owner) {
+          caches[persisted.owner] = { stories: cleanStories, posts: cleanPosts, messages: cleanMessages,
+            followingAuthorIds: cleanFollows, channels: persisted.channels ?? DEFAULT_STUDY_GROUPS };
+        } else {
+          // Legacy snapshots have no viewer. Recover only authored content for each owner.
+          for (const item of [...cleanPosts, ...cleanStories]) {
+            const id = item.authorId;
+            if (!id || id === 'guest') continue;
+            const cache = caches[id] ??= emptyContent();
+            if ('threadParts' in item) cache.posts.push(item);
+            else cache.stories.push(item);
+          }
+          for (const message of cleanMessages) (caches[message.senderId] ??= emptyContent()).messages.push(message);
+        }
+        return { ...currentState, caches, ...(caches[currentState.owner] ?? emptyContent()) };
       },
     }
   )

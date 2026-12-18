@@ -102,7 +102,16 @@ select pg_temp.assert_true(
   'sync_push_set accepts pluggable question types and codeSnippet'
 );
 
--- 4. Category ELO & 1v1 Duel result + Streak/Membership progress sync
+-- 4. Untrusted clients cannot settle a duel or select their own membership.
+select pg_temp.assert_true(not has_function_privilege('authenticated',
+  'public.record_duel_result(text,boolean,text,integer,integer,integer,numeric,integer,integer,text)','execute'),
+  'client settlement revoked');
+select pg_temp.assert_true(
+  (public.sync_user_progress(7,12,2,current_date,'archmage',10,12500,3200,8)->>'membershipTier')='apprentice',
+  'progress cannot upgrade tier');
+-- Preserve the previous positive settlement and membership tests for trusted callers.
+reset role;
+update public.profiles set membership_tier='archmage' where id=auth.uid();
 select pg_temp.assert_true(
   (public.record_duel_result('coding', true, 'Học giả Nova', 1240, 3200, 2100, 1, 18, 1218, null)->>'eloRating')::integer = 1218,
   'record_duel_result persists duel and updates category ELO'
@@ -116,6 +125,7 @@ select pg_temp.assert_true(
   'sync_user_progress persists streak and membership tier'
 );
 
+set local role authenticated;
 -- 5. Moderation report submit + review RPC
 insert into public.question_reports(id, reporter_id, question_ref, question_preview, reason)
 values ('66666666-6666-4666-8666-666666666601', auth.uid(), 'q-ref-1', 'Câu hỏi thử nghiệm', 'typo_format');

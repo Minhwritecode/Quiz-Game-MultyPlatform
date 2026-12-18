@@ -6,7 +6,7 @@ import { useStreakStore } from '@/features/streak/state/useStreakStore';
 import { useAssistantUiStore } from '@/core/state/useAssistantUiStore';
 import { AppIcon, type IconName } from '@/shared/AppIcon';
 import { useRouter, usePathname } from 'expo-router';
-import { memo, useEffect, useMemo, useRef, useState, type ComponentRef, type PropsWithChildren, type ReactNode } from 'react';
+import { createContext, useContext, memo, useEffect, useMemo, useRef, useState, type ComponentRef, type PropsWithChildren, type ReactNode } from 'react';
 import {
   Animated,
   Easing,
@@ -24,7 +24,7 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import { colors, palettes, radii, shadows, spacing, typography } from '@/core/theme/tokens';
+import { colors, notebookPalettes, palettes, radii, shadows, spacing, typography } from '@/core/theme/tokens';
 import { useI18n } from '@/core/i18n';
 import { NotificationBell } from '@/features/notifications/presentation/NotificationBell';
 import { PapyrusBackdrop } from '@/shared/PapyrusBackdrop';
@@ -37,8 +37,15 @@ export function useIsDarkTheme() {
   return (theme === 'system' ? system : theme) === 'dark';
 }
 
-export function usePalette() {
-  return palettes[useIsDarkTheme() ? 'dark' : 'light'];
+const Notebook = createContext(true);
+
+export function ClassicStudyTheme({ children }: { children: React.ReactNode }) {
+  return <Notebook.Provider value={false}>{children}</Notebook.Provider>;
+}
+
+export function usePalette(notebook?: boolean) {
+  const inherited = useContext(Notebook);
+  return ((notebook ?? inherited) ? notebookPalettes : palettes)[useIsDarkTheme() ? 'dark' : 'light'];
 }
 
 /**
@@ -122,6 +129,7 @@ export const SmoothReveal = memo(function SmoothReveal({
   style,
 }: PropsWithChildren<{ delay?: number; style?: ViewStyle | ViewStyle[] }>) {
   const reduceMotion = usePapyrusStore((s) => s.reduceMotion);
+  const notebook = useContext(Notebook);
   const progress = useRef(new Animated.Value(reduceMotion ? 1 : 0)).current;
 
   useEffect(() => {
@@ -131,14 +139,14 @@ export const SmoothReveal = memo(function SmoothReveal({
     }
     const anim = Animated.timing(progress, {
       toValue: 1,
-      duration: 280,
+      duration: notebook ? 200 : 280,
       delay,
       easing: Easing.bezier(0.23, 1, 0.32, 1),
       useNativeDriver: Platform.OS !== 'web',
     });
     anim.start();
     return () => anim.stop();
-  }, [delay, progress, reduceMotion]);
+  }, [delay, notebook, progress, reduceMotion]);
 
   return (
     <Animated.View
@@ -192,6 +200,7 @@ function navigateWithViewTransition(runNav: () => void, reduceMotion: boolean) {
 
 export function Screen({
   children,
+  notebook: requestedNotebook,
   scroll = true,
   bottomNav = false,
   transparent = false,
@@ -200,6 +209,7 @@ export function Screen({
   contentStyle,
   onPullRefresh,
 }: PropsWithChildren<{
+  notebook?: boolean;
   scroll?: boolean;
   bottomNav?: boolean;
   transparent?: boolean;
@@ -208,7 +218,9 @@ export function Screen({
   contentStyle?: object;
   onPullRefresh?: () => Promise<void> | void;
 }>) {
-  const palette = usePalette();
+  const inherited = useContext(Notebook);
+  const notebook = requestedNotebook ?? inherited;
+  const palette = usePalette(notebook);
   const isDark = useIsDarkTheme();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -350,11 +362,12 @@ export function Screen({
       : undefined;
 
   return (
+    <Notebook.Provider value={notebook}>
     <SafeAreaView
       style={[styles.safe, { backgroundColor: transparent ? 'transparent' : palette.paper }]}
       edges={['top', 'left', 'right']}
     >
-      {!transparent && <PapyrusBackdrop isDark={isDark} />}
+      {!transparent && <PapyrusBackdrop isDark={isDark} notebook={notebook} />}
       {bottomNav && desktopWeb && <DesktopNav />}
 
       {/* Minimalist silent orbital pull indicator (driven by Animated.Value — zero scroll layout shift!) */}
@@ -465,6 +478,7 @@ export function Screen({
       )}
       {bottomNav && !desktopWeb && <BottomNav />}
     </SafeAreaView>
+    </Notebook.Provider>
   );
 }
 
@@ -484,6 +498,7 @@ export const TopBar = memo(function TopBar({
   lightContent?: boolean;
 }) {
   const palette = usePalette();
+  const notebook = useContext(Notebook);
   const router = useRouter();
   const hapticsEnabled = usePapyrusStore((s) => s.haptics);
   const fg = lightContent ? '#F3EFE0' : palette.ink;
@@ -511,9 +526,9 @@ export const TopBar = memo(function TopBar({
     <View
       style={[
         styles.topBar,
-        shadows.card,
+        notebook ? {borderWidth:0, paddingHorizontal:0} : shadows.card,
         {
-          backgroundColor: surfaceBg,
+          backgroundColor: notebook ? 'transparent' : surfaceBg,
           borderColor: borderCol,
         },
         Platform.OS === 'web'
@@ -696,9 +711,11 @@ export function Card({
   onPress?: () => void;
 }>) {
   const palette = usePalette();
+  const notebook = useContext(Notebook);
+  const reduceMotion = usePapyrusStore(s => s.reduceMotion);
   const baseVisual = [
     styles.card,
-    shadows.card,
+    notebook ? {borderWidth:1,borderBottomWidth:1,borderRadius:14} : shadows.card,
     { backgroundColor: color ?? palette.paperRaised, borderColor: palette.paperMuted },
   ];
 
@@ -715,7 +732,7 @@ export function Card({
       style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
         {
           borderRadius: radii.md,
-          transform: pressed ? [{ scale: 0.985 }] : hovered ? [{ translateY: -2 }] : undefined,
+          transform: reduceMotion ? undefined : pressed ? [{ scale: 0.985 }] : hovered ? [{ translateY: -2 }] : undefined,
           opacity: pressed ? 0.92 : 1,
         },
         outerStyle,
@@ -747,7 +764,8 @@ export function Button({
   icon,
   disabled = false,
   fullWidth = false,
-  multiline = false,
+  multiline,
+  selected,
   testID,
 }: {
   children: ReactNode;
@@ -758,9 +776,12 @@ export function Button({
   disabled?: boolean;
   fullWidth?: boolean;
   multiline?: boolean;
+  selected?: boolean;
   testID?: string;
 }) {
   const palette = usePalette();
+  const notebook = useContext(Notebook);
+  const allowWrap = multiline ?? notebook;
   const configs = {
     primary: { bg: palette.indigo, border: palette.indigo, fg: palette.onPrimary, bbWidth: 2 },
     secondary: { bg: palette.indigoTint, border: palette.indigoBorder, fg: palette.indigoDeep, bbWidth: 1 },
@@ -776,12 +797,13 @@ export function Button({
     <Pressable
       testID={testID}
       disabled={disabled}
-      accessibilityState={{ disabled }}
+      accessibilityState={{ disabled, selected }}
       accessibilityRole="button"
       onPress={onPress}
       style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
         styles.button,
-        size === 'sm' ? { minHeight: 36, paddingVertical: 6, paddingHorizontal: 12 } : undefined,
+        notebook && {maxWidth:"100%",borderRadius:12},
+        size === 'sm' ? { minHeight: notebook ? 44 : 36, paddingVertical: 6, paddingHorizontal: 12 } : undefined,
         {
           backgroundColor: cfg.bg,
           borderColor: hovered && !disabled ? palette.indigo : cfg.border,
@@ -805,9 +827,9 @@ export function Button({
         style={[
           typography.body,
           { color: cfg.fg, fontWeight: '800', fontSize: size === 'sm' ? 12.5 : undefined },
-          multiline && { flexShrink: 1, textAlign: 'center' },
+          allowWrap && { flexShrink: 1, textAlign: 'center' },
         ]}
-        numberOfLines={multiline ? undefined : 1}
+        numberOfLines={allowWrap ? undefined : 1}
       >
         {children}
       </Text>
@@ -961,7 +983,9 @@ export const BottomNav = memo(function BottomNav() {
   const palette = usePalette();
   const isDark = useIsDarkTheme();
   const insets = useSafeAreaInsets();
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  const {width, fontScale} = useWindowDimensions();
+  const compact = width / fontScale < 365;
   const items = useMemo<
     Array<{
       route: '/' | '/sets' | '/community' | '/battle' | '/leaderboard' | '/settings';
@@ -1028,7 +1052,7 @@ export const BottomNav = memo(function BottomNav() {
             style={({ pressed }) => [
               styles.navItem,
               active ? { backgroundColor: palette.indigoTint } : undefined,
-              pressed ? { opacity: 0.78, transform: [{ scale: 0.96 }] } : undefined,
+              pressed ? { opacity: 0.78, transform: reduceMotion ? undefined : [{ scale: 0.96 }] } : undefined,
             ]}
           >
             {active ? <View style={[styles.navActiveBar, { backgroundColor: palette.indigo }]} /> : null}
@@ -1050,7 +1074,9 @@ export const BottomNav = memo(function BottomNav() {
                 },
               ]}
             >
-              {item.label}
+              {compact ? (language === 'vi'
+                ? ({'/':'Nhà','/sets':'Bộ đề','/community':'Nhóm','/battle':'Đấu','/leaderboard':'Hạng','/settings':'Cài đặt'})
+                : ({'/':'Home','/sets':'Sets','/community':'Social','/battle':'Play','/leaderboard':'Rank','/settings':'Setup'}))[item.route] : item.label}
             </Text>
           </Pressable>
         );
@@ -1064,6 +1090,7 @@ export const DesktopNav = memo(function DesktopNav() {
   const pathname = usePathname();
   const palette = usePalette();
   const { language, toggleLanguage, t } = useI18n();
+  const {width} = useWindowDimensions();
   const openAssistant = useAssistantUiStore((s) => s.openAssistant);
 
   const reduceMotion = usePapyrusStore((s) => s.reduceMotion);
@@ -1090,12 +1117,12 @@ export const DesktopNav = memo(function DesktopNav() {
           style={styles.desktopBrand}
         >
           <BrandMark size={38} />
-          <View>
+          {width >= 1130 && <View>
             <Text style={[typography.title, { color: palette.ink }]}>Papyrus</Text>
             <Text style={[typography.caption, { color: palette.inkMuted, fontSize: 11 }]}>
               From Ancient Scroll to AI Power
             </Text>
-          </View>
+          </View>}
         </Pressable>
 
         <View style={styles.desktopNavLinks}>
@@ -1173,7 +1200,7 @@ export const DesktopNav = memo(function DesktopNav() {
           >
             <AppIcon name="settings-outline" size={19} color={palette.inkMuted} />
           </Pressable>
-          <Pressable
+          {pathname !== '/' && width >= 1130 && <Pressable
             accessibilityRole="link"
             onPress={() => router.push('/create/scan')}
             style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [
@@ -1185,7 +1212,7 @@ export const DesktopNav = memo(function DesktopNav() {
             <Text style={[typography.caption, { color: palette.onPrimary, fontWeight: '800' }]}>
               {t.home.createAiBtn}
             </Text>
-          </Pressable>
+          </Pressable>}
         </View>
       </View>
     </View>
@@ -1385,6 +1412,7 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   navItem: {
+    minWidth: 0, minHeight: 48,
     flex: 1,
     maxWidth: 84,
     alignItems: 'center',

@@ -906,7 +906,7 @@ export default function UserProfileScreen() {
                 variant="secondary"
                 icon="flag-outline"
                 onPress={() => {
-                  submitModerationReport({
+                  const report = submitModerationReport({
                     reporterId: viewerId,
                     reporterName: viewerName,
                     targetType: 'user',
@@ -917,7 +917,9 @@ export default function UserProfileScreen() {
                     details: '',
                   });
                   setSafetyModalOpen(false);
-                  setNotice('Đã gửi báo cáo tới bộ phận kiểm duyệt.');
+                  if (!report) setNotice('Báo cáo không hợp lệ hoặc đang chờ xử lý.');
+          else void useSocialStore.getState().reportSaved(report.id).then(ok=>
+            setNotice(ok ? 'Đã gửi báo cáo tới bộ phận kiểm duyệt.' : 'Chưa gửi được báo cáo. Hãy thử lại.'));
                 }}
               >
                 Báo cáo tài khoản

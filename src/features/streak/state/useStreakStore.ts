@@ -91,7 +91,7 @@ export const useStreakStore = create<StreakState>()(
         const state = get();
         if (state.activeUserId === 'guest') return;
         const snap = await fetchCloudProfileSnapshot();
-        if (!snap) return;
+        if (!snap || snap.ownerId!==state.activeUserId || get().activeUserId!==state.activeUserId) return;
         const today = getLocalDateString();
         set((prev) => {
           const mergedLast =

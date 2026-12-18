@@ -12,6 +12,8 @@ type AuthState = {
   clear: () => void;
 };
 
+let subscriptionVersion=0;
+let authVersion=0;
 let authUnsubscribe: (() => void) | null = null;
 
 export const useAuthStore = create<AuthState>((set) => ({
@@ -19,6 +21,8 @@ export const useAuthStore = create<AuthState>((set) => ({
   user: null,
   guestEntered: false,
   bootstrap: async (repository) => {
+    const subscription=++subscriptionVersion;
+    const initial=authVersion;
     // Subscribe first so TOKEN_REFRESHED / INITIAL_SESSION events are never missed
     if (authUnsubscribe) {
       authUnsubscribe();
@@ -26,6 +30,8 @@ export const useAuthStore = create<AuthState>((set) => ({
     }
     let resolvedBootstrap = false;
     authUnsubscribe = repository.onAuthStateChange((nextUser, event) => {
+      if (subscription!==subscriptionVersion) return;
+      if (nextUser || event==='SIGNED_OUT') authVersion++;
       if (nextUser) {
         set({ user: nextUser, status: 'authenticated' });
       } else if (event === 'SIGNED_OUT') {
@@ -38,6 +44,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     try {
       const user = await repository.getCurrentUser();
       resolvedBootstrap = true;
+      if(subscription!==subscriptionVersion || initial!==authVersion) return;
       set((prev) => {
         if (user) return { user, status: 'authenticated' };
         // Never downgrade if onAuthStateChange already resolved a valid session
@@ -46,15 +53,18 @@ export const useAuthStore = create<AuthState>((set) => ({
       });
     } catch {
       resolvedBootstrap = true;
+      if(subscription!==subscriptionVersion || initial!==authVersion) return;
       set((prev) => (prev.user ? prev : { user: null, status: 'guest' }));
     }
   },
-  setUser: (user) =>
+  setUser: (user) => {
+    authVersion++;
     set((prev) => ({
       user,
       status: user ? 'authenticated' : 'guest',
       guestEntered: user ? false : prev.guestEntered,
-    })),
+    }));
+  },
   enterGuestMode: () => set({ guestEntered: true }),
-  clear: () => set({ user: null, status: 'guest', guestEntered: false }),
+  clear: () => { authVersion++; set({ user: null, status: 'guest', guestEntered: false }); },
 }));

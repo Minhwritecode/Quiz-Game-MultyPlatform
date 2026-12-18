@@ -10,6 +10,11 @@ export const BACKEND_URL = 'supabase-realtime';
 const KAHOOT_ROOM_STORAGE_PREFIX = 'papyrus.kahoot.room.';
 
 export interface LiveKahootRoomState extends RoomData {
+  sessionId: string;
+  roundClosed?: boolean;
+  acceptedIds?: string[];
+  pausedAt?: number;
+  revision: number;
   secondsPerQuestion: number;
   questionStartedAt: number;
   answersByPlayer: Record<string, { answer: number; elapsedSec: number }>;
@@ -36,7 +41,7 @@ function makeShortId(prefix: string): string {
 export async function persistKahootRoomSnapshot(room: LiveKahootRoomState): Promise<void> {
   try {
     await preferenceStorage.setItem(
-      `${KAHOOT_ROOM_STORAGE_PREFIX}${room.roomCode}`,
+      `${KAHOOT_ROOM_STORAGE_PREFIX}${usePapyrusStore.getState().activeUserId}.${room.roomCode}`,
       JSON.stringify(room)
     );
   } catch {
@@ -46,10 +51,10 @@ export async function persistKahootRoomSnapshot(room: LiveKahootRoomState): Prom
 
 async function loadPersistedKahootRoom(code: string): Promise<LiveKahootRoomState | null> {
   try {
-    const raw = await preferenceStorage.getItem(`${KAHOOT_ROOM_STORAGE_PREFIX}${code}`);
+    const raw = await preferenceStorage.getItem(`${KAHOOT_ROOM_STORAGE_PREFIX}${usePapyrusStore.getState().activeUserId}.${code}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as LiveKahootRoomState;
-    if (parsed && parsed.roomCode && parsed.quizId?.questions?.length) {
+    if (parsed?.sessionId && parsed.roomCode === code && parsed.quizId?.questions?.length && Date.now() - parsed.questionStartedAt < 21600000) {
       return parsed;
     }
     return null;
@@ -75,6 +80,10 @@ function wireRealtimeRoomSync() {
   if (syncWired) return;
   syncWired = true;
 
+  socket.on(SOCKET_EVENTS.PLAYER_LEFT, ({roomCode, playerId}) => {
+    if (typeof playerId === 'string') roomApi.kickPlayer(roomCode, playerId);
+  });
+
   // Host responds to join / sync requests with authoritative room snapshot
   socket.on(
     SOCKET_EVENTS.ROOM_SYNC_REQUEST,
@@ -84,14 +93,17 @@ function wireRealtimeRoomSync() {
       if (!room || !room.isHostInstance) return;
 
       if (payload?.joinPlayer) {
+        if (typeof payload.joinPlayer.nickname !== 'string' || typeof payload.joinPlayer.playerId!=='string' ||
+          !payload.joinPlayer.playerId || payload.joinPlayer.nickname.trim().length>40) return;
         const cap = room.maxPlayers ?? 10;
         const exists = room.players.some(
           (p) =>
             p.playerId === payload.joinPlayer!.playerId ||
-            p.nickname.toLowerCase() === payload.joinPlayer!.nickname.toLowerCase()
+            p.nickname.normalize('NFC').toLowerCase() === payload.joinPlayer!.nickname.trim().normalize('NFC').toLowerCase()
         );
-        if (!exists && room.players.length < cap) {
-          room.players = [...room.players, payload.joinPlayer];
+        if (!exists && room.status === 'waiting' && room.players.length < cap && payload.joinPlayer.nickname.trim()) {
+          room.revision++;
+          room.players = [...room.players, { playerId: payload.joinPlayer.playerId, nickname: payload.joinPlayer.nickname.trim(), score: 0 }];
           void persistKahootRoomSnapshot(room);
         }
       }
@@ -109,9 +121,11 @@ function wireRealtimeRoomSync() {
     if (!incoming?.roomCode) return;
     const code = incoming.roomCode.toUpperCase();
     const existing = liveRooms.get(code);
-    if (existing?.isHostInstance) return;
+    if (existing?.isHostInstance || !incoming.sessionId || !Array.isArray(incoming.players)
+      || (existing && (existing.sessionId !== incoming.sessionId || existing.revision > incoming.revision))) return;
     const synced: LiveKahootRoomState = { ...incoming, isHostInstance: false };
     liveRooms.set(code, synced);
+    socket.bind(synced);
     useMultiplayerStore.getState().setCurrentRoom(synced);
     void persistKahootRoomSnapshot(synced);
     socket.dispatchLocal(SOCKET_EVENTS.PARTICIPANTS_UPDATED, { players: incoming.players });
@@ -127,46 +141,54 @@ function generatePin(): string {
   return out;
 }
 
+let admissionPending = false;
+
+function singleAdmission<Args extends unknown[], Result>(action: (...args: Args) => Promise<Result>) {
+  return async (...args: Args): Promise<Result> => {
+    if (admissionPending) throw new Error('Đang kết nối với phòng.');
+    admissionPending = true;
+    try {
+      return await action(...args);
+    } finally {
+      admissionPending = false;
+    }
+  };
+}
+
 export const roomApi = {
-  async create(
+  create: singleAdmission(async function create(
     quizId: string,
-    hostName = 'Chủ phòng',
+    hostName: string = 'Chủ phòng',
     options?: CreateKahootRoomOptions
   ): Promise<{ roomCode: string; room: RoomData }> {
     wireRealtimeRoomSync();
     const mergedPool = getMergedQuestionSetPool();
-    const chosen =
-      options?.questionSet ??
-      mergedPool.find((s) => s.id === quizId || s.title === quizId) ??
-      mergedPool[0] ??
-      seedQuestionSets[0]!;
-
-    const code = generatePin();
-    const maxQuestions = Math.max(
-      1,
-      Math.min(chosen.questions.length, options?.questionCount ?? chosen.questions.length)
-    );
-    const secs = Math.max(5, options?.secondsPerQuestion ?? 20);
-    const maxP = Math.min(10, Math.max(2, options?.maxPlayers ?? 6));
-
-    const mappedQuestions = chosen.questions.slice(0, maxQuestions).map((q, idx) => {
-      const cleanOpts = (q.options ?? []).map((o) => String(o).trim()).filter(Boolean);
-      const opts =
-        cleanOpts.length >= 2
-          ? cleanOpts.slice(0, 4)
-          : ['Đáp án A', 'Đáp án B', 'Đáp án C', 'Đáp án D'];
-      return {
-        question: q.content?.trim() || `Câu hỏi ${idx + 1}`,
-        options: opts,
-        correctAnswer: Math.max(0, Math.min(opts.length - 1, q.correctIndex ?? 0)),
-        explanation: q.explanation,
-        codeSnippet: q.codeSnippet,
-      };
+    const chosen = options?.questionSet ?? mergedPool.find(s => s.id === quizId);
+    if (!chosen || chosen.id !== quizId || !chosen.questions.length || !quizId) throw new Error('Không tìm thấy bộ đề có thể thi đấu.');
+    const requested = options?.questionCount ?? chosen.questions.length;
+    const secs = options?.secondsPerQuestion ?? 20;
+    const maxP = options?.maxPlayers ?? 6;
+    if (![requested, secs, maxP].every(Number.isSafeInteger) || requested < 1 || secs < 5 || secs > 300 || maxP < 2 || maxP > 10) {
+      throw new Error('Cấu hình phòng không hợp lệ.');
+    }
+    const mappedQuestions = chosen.questions.slice(0, requested).map(q => {
+      const answers = q.options.map(o => o.trim());
+      if (!q.content.trim() || answers.length < 2 || answers.length > 4 || answers.some(o => !o)
+        || new Set(answers.map(o => o.normalize('NFC').toLowerCase())).size !== answers.length
+        || !Number.isInteger(q.correctIndex) || !answers[q.correctIndex] || q.multiSelect
+        || (q.questionType && !['true_false','multiple_choice'].includes(q.questionType))) {
+        throw new Error('Hãy chọn bộ câu hỏi trắc nghiệm có một đáp án đúng.');
+      }
+      return { question: q.content.trim(), options: answers, correctAnswer: q.correctIndex,
+        explanation: q.explanation, codeSnippet: q.codeSnippet };
     });
+    let code = generatePin();
+    for (let n = 0; n < 8 && liveRooms.has(code); n++) code = generatePin();
+    if (liveRooms.has(code)) throw new Error('Chưa tạo được mã phòng. Hãy thử lại.');
 
     const cleanHost = hostName.trim() || 'Chủ phòng';
     const room: LiveKahootRoomState = {
-      roomCode: code,
+      roomCode: code, sessionId: Crypto.randomUUID(), revision: 0,
       quizId: {
         id: chosen.id,
         title: chosen.title,
@@ -194,12 +216,14 @@ export const roomApi = {
     };
 
     liveRooms.set(code, room);
-    useMultiplayerStore.getState().setPlayerInfo(code, cleanHost);
+    socket.ensureChannel(code);
+    socket.bind(room);
+    useMultiplayerStore.getState().setPlayerInfo(code, cleanHost, room.players[0]!.playerId);
     useMultiplayerStore.getState().setCurrentRoom(room);
     await persistKahootRoomSnapshot(room);
-    socket.ensureChannel(code);
+    if (liveRooms.get(code) !== room) throw new Error("Session changed");
     return { roomCode: code, room };
-  },
+  }),
 
   updateConfig(
     roomCode: string,
@@ -213,9 +237,12 @@ export const roomApi = {
     wireRealtimeRoomSync();
     const code = (roomCode || '').trim().toUpperCase();
     const room = liveRooms.get(code);
-    if (!room) return null;
+    if (!room?.isHostInstance || room.status !== 'waiting') return null;
+    if (patch.maxPlayers!==undefined && (!Number.isInteger(patch.maxPlayers) || patch.maxPlayers<2 || patch.maxPlayers>10)) return null;
+    if (patch.secondsPerQuestion!==undefined && (!Number.isInteger(patch.secondsPerQuestion) || patch.secondsPerQuestion<5 || patch.secondsPerQuestion>300)) return null;
+    room.revision++;
     if (typeof patch.maxPlayers === 'number') {
-      room.maxPlayers = Math.min(10, Math.max(2, patch.maxPlayers));
+      room.maxPlayers = Math.min(10, Math.max(2, room.players.length, patch.maxPlayers));
     }
     if (typeof patch.secondsPerQuestion === 'number') {
       room.secondsPerQuestion = Math.max(5, patch.secondsPerQuestion);
@@ -238,7 +265,9 @@ export const roomApi = {
   kickPlayer(roomCode: string, playerId: string): RoomData | null {
     const code = (roomCode || '').trim().toUpperCase();
     const room = liveRooms.get(code);
-    if (!room) return null;
+    if (!room?.isHostInstance || room.status !== 'waiting') return null;
+    if (!room.players.some(p => p.playerId === playerId && !p.isHost)) return null;
+    room.revision++;
     room.players = room.players.filter((p) => p.playerId !== playerId);
     useMultiplayerStore.getState().setCurrentRoom({ ...room });
     void persistKahootRoomSnapshot(room);
@@ -249,85 +278,58 @@ export const roomApi = {
     return { ...room };
   },
 
-  async join(roomCode: string, nickname: string): Promise<{ playerId: string; room: RoomData }> {
+  join: singleAdmission(async function join(roomCode: string, nickname: string): Promise<{ playerId: string; room: RoomData }> {
     wireRealtimeRoomSync();
     const code = roomCode.trim().toUpperCase();
+    if (!/^[A-Z0-9]{6}$/.test(code) || !nickname.trim()) throw new Error('Invalid room or nickname');
+    const owner=usePapyrusStore.getState().activeUserId;
     const playerId = makeShortId('p');
     const player: RoomPlayer = { playerId, nickname: nickname.trim() || 'Học giả', score: 0 };
 
     socket.ensureChannel(code);
 
-    // Check same-device persisted room first, then request authoritative state from Host over Realtime
-    const persisted = await loadPersistedKahootRoom(code);
-    if (persisted && !liveRooms.has(code)) {
-      liveRooms.set(code, persisted);
-    }
-
+    // A cached room alone is not proof of admission. Wait for this player's host snapshot.
     await new Promise<void>((resolve) => {
-      let settled = false;
+      const request = () => socket.broadcast(code, SOCKET_EVENTS.ROOM_SYNC_REQUEST,
+        { roomCode: code, joinPlayer: player }, true);
       const finish = () => {
-        if (settled) return;
-        settled = true;
+        clearTimeout(timeout);
+        clearInterval(retry);
         socket.off(SOCKET_EVENTS.ROOM_SYNC_STATE, onSync);
+        socket.off(SOCKET_EVENTS.DISCONNECT, finish);
         resolve();
       };
-      const onSync = () => finish();
+      const onSync = (event?: { room?: RoomData }) => {
+        if (event?.room?.roomCode === code && Array.isArray(event.room.players) && event.room.players.some(p => p.playerId === playerId)) finish();
+      };
+      const timeout = setTimeout(finish, 4000);
+      const retry = setInterval(request, 1250);
       socket.on(SOCKET_EVENTS.ROOM_SYNC_STATE, onSync);
-      socket.broadcast(
-        code,
-        SOCKET_EVENTS.ROOM_SYNC_REQUEST,
-        { roomCode: code, joinPlayer: player },
-        true
-      );
-      setTimeout(finish, 900);
+      socket.on(SOCKET_EVENTS.DISCONNECT, finish);
+      request();
     });
 
-    let room = liveRooms.get(code);
-    if (!room) {
-      const defaultSet = getMergedQuestionSetPool()[0] ?? seedQuestionSets[0]!;
-      room = {
-        roomCode: code,
-        quizId: {
-          id: defaultSet.id,
-          title: defaultSet.title,
-          description: defaultSet.subject || 'Phòng Kahoot Nhanh',
-          questions: defaultSet.questions.map((q) => ({
-            question: q.content,
-            options: q.options.slice(0, 4),
-            correctAnswer: q.correctIndex,
-            explanation: q.explanation,
-            codeSnippet: q.codeSnippet,
-          })),
-        },
-        status: 'waiting',
-        currentQuestionIndex: 0,
-        secondsPerQuestion: 20,
-        timeLimit: 20,
-        maxPlayers: 6,
-        questionStartedAt: Date.now(),
-        answersByPlayer: {},
-        isHostInstance: true,
-        players: [
-          { playerId: 'host-auto', nickname: 'Chủ phòng Papyrus', score: 0, isHost: true },
-          player,
-        ],
-      };
-      liveRooms.set(code, room);
-    } else if (
-      !room.players.some(
-        (p) =>
-          p.playerId === playerId ||
-          p.nickname.toLowerCase() === player.nickname.toLowerCase()
-      )
-    ) {
-      room.players = [...room.players, player];
+    const room = liveRooms.get(code);
+    if (owner!==usePapyrusStore.getState().activeUserId) throw new Error('Session changed');
+    if (!room || room.status === 'ended' || !room.players.some(p => p.playerId === playerId)) {
+      if (!room?.isHostInstance) {
+        socket.disconnectIfActive(code);
+        liveRooms.delete(code);
+        const state = useMultiplayerStore.getState();
+        if (state.currentRoom?.roomCode === code) state.setCurrentRoom(null);
+      }
+      if (room?.status === 'ended' || room?.status === 'live' || room?.status === 'paused') throw new Error('Trận đã bắt đầu hoặc kết thúc.');
+      if (room && room.players.length >= (room.maxPlayers ?? 10)) throw new Error('Phòng đã đầy.');
+      if (room?.players.some(p=>p.nickname.toLowerCase() === player.nickname.toLowerCase())) throw new Error('Biệt danh đã được sử dụng.');
+      throw new Error('Room did not confirm this player');
     }
 
-    useMultiplayerStore.getState().setPlayerInfo(code, player.nickname);
+    useMultiplayerStore.getState().setPlayerInfo(code, player.nickname, playerId);
     useMultiplayerStore.getState().setCurrentRoom(room);
     await persistKahootRoomSnapshot(room);
+    if (liveRooms.get(code)!==room && useMultiplayerStore.getState().playerId!==playerId) throw new Error('Session changed');
     return { playerId, room };
-  },
+  }),
 
   async get(roomCode: string): Promise<RoomData> {
     wireRealtimeRoomSync();
@@ -335,8 +337,10 @@ export const roomApi = {
     const found = liveRooms.get(code);
     if (found) return found;
 
+    const scope = usePapyrusStore.getState().activeUserId;
     const persisted = await loadPersistedKahootRoom(code);
-    if (persisted) {
+    if (scope !== usePapyrusStore.getState().activeUserId) throw new Error("Session changed");
+    if (persisted?.status === 'ended') {
       liveRooms.set(code, persisted);
       useMultiplayerStore.getState().setCurrentRoom(persisted);
       return persisted;
@@ -350,10 +354,14 @@ export const roomApi = {
         if (settled) return;
         settled = true;
         socket.off(SOCKET_EVENTS.ROOM_SYNC_STATE, onSync);
+        socket.off(SOCKET_EVENTS.DISCONNECT, finish);
         resolve();
       };
-      const onSync = () => finish();
+      const onSync = (event?: { room?: RoomData }) => {
+        if (event?.room?.roomCode.toUpperCase() === code) finish();
+      };
       socket.on(SOCKET_EVENTS.ROOM_SYNC_STATE, onSync);
+      socket.on(SOCKET_EVENTS.DISCONNECT, finish);
       socket.broadcast(code, SOCKET_EVENTS.ROOM_SYNC_REQUEST, { roomCode: code }, false);
       setTimeout(finish, 650);
     });
@@ -366,24 +374,6 @@ export const roomApi = {
       return storeCurrent;
     }
 
-    const fallbackSet = getMergedQuestionSetPool()[0] ?? seedQuestionSets[0]!;
-    return {
-      roomCode: code,
-      quizId: {
-        id: fallbackSet.id,
-        title: fallbackSet.title,
-        description: fallbackSet.subject || 'Phòng Quiz Trực tiếp',
-        questions: fallbackSet.questions.map((q) => ({
-          question: q.content,
-          options: q.options.slice(0, 4),
-          correctAnswer: q.correctIndex,
-          explanation: q.explanation,
-          codeSnippet: q.codeSnippet,
-        })),
-      },
-      status: 'waiting',
-      currentQuestionIndex: 0,
-      players: [],
-    };
+    throw new Error('Room unavailable');
   },
 };

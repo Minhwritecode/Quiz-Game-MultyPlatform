@@ -139,6 +139,9 @@ try {
   assert.equal(checked(await alice.client.rpc('ensure_chat_conversation', ab)), true);
   assert.deepEqual(checked(await read(bob.client)), [], 'Retrying creation must preserve the current roster');
   assert.ok((await bob.client.storage.from('papyrus-chat').createSignedUrl(objectPath, 30)).error);
+  assert.equal(checked(await read(alice.client)).length, 1, 'Remaining member keeps history');
+  assert.equal(checked(await alice.client.rpc('ensure_chat_conversation', { ...ab, p_members: [alice.id] })), true);
+  assert.equal(checked(await bob.client.rpc('ensure_chat_conversation', ab)), false);
   const afterLeave = await send(alice, ab.p_id);
   const bc = await createRoom(carol, [bob, carol]);
   await received(bobSeen, await send(carol, bc.p_id));
@@ -150,6 +153,21 @@ try {
   assert.equal(checked(await bob.client.rpc('join_live_chat_room', { p_id: live.p_id })), true);
   await received(bobSeen, await send(alice, live.p_id));
   assert.ok(!bobSeen.has(beforeJoin), 'Joining a live room must not generate an earlier notification');
+  const blockedRoom = bc.p_id;
+  const blockedPhoto = blockedRoom + '/' + carol.id + '/' + randomUUID() + '/photo';
+  checked(await carol.client.storage.from('papyrus-chat').upload(blockedPhoto, original, { contentType: 'image/jpeg' }));
+  fixtureObjects.push(blockedPhoto);
+  checked(await bob.client.storage.from('papyrus-chat').createSignedUrl(blockedPhoto, 30));
+  checked(await carol.client.from('social_user_relations').insert({
+    actor_id: carol.id, target_id: bob.id, relation_type: 'block',
+  }));
+  assert.deepEqual(checked(await bob.client.from('chat_messages').select('id').eq('conversation_id', blockedRoom)), []);
+  assert.ok((await bob.client.storage.from('papyrus-chat').createSignedUrl(blockedPhoto, 30)).error);
+  const afterBlock = await send(carol, blockedRoom);
+  await received(carolSeen, afterBlock);
+  await received(bobSeen, await send(alice, live.p_id));
+  assert.ok(!bobSeen.has(afterBlock), 'A blocked member must receive no further chat events');
+  assert.equal(checked(await carol.client.from('chat_messages').select('id').eq('id', afterBlock)).length, 1);
   console.log('PASS: private messages, membership changes, private attachments and live rooms.');
 } finally {
   await Promise.all(subscriptions.map(([client, channel]) => client.removeChannel(channel)));

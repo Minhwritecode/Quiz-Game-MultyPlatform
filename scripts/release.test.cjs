@@ -18,3 +18,9 @@ test('preflight rejects missing project, loopback, privileged key and mismatched
 test('production requires privacy/support/deletion URLs and observability', () => {
   assert.equal(validateReleaseEnvironment({...valid,APP_VARIANT:'production'},'0.2.0').length,7);
 });
+
+test('media setup never provisions identities or overwrites passwords', () => {
+  const sql = require('node:fs').readFileSync(require('node:path').join(__dirname,
+    '../supabase/migrations/202611280001_media_storage_cover_and_real_users.sql'), 'utf8');
+  require('node:assert/strict').doesNotMatch(sql, /encrypted_password|plain_pw|(?:insert\s+into|update)\s+auth\.(users|identities)/i);
+});

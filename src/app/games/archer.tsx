@@ -1,3 +1,5 @@
+import { Meteor } from '@/shared/visuals/Meteor';
+import { playable } from '@/features/study/domain/gameDeck';
 import { AppIcon } from '@/shared/AppIcon';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -29,15 +31,14 @@ interface FallingMeteor {
   isTarget: boolean;
   color: string;
   border: string;
-  emoji: string;
   shattered?: boolean;
 }
 
 const METEOR_PALETTES = [
-  { color: 'rgba(249, 115, 22, 0.28)', border: '#FB923C', emoji: '☄️' },
-  { color: 'rgba(6, 182, 212, 0.28)', border: '#22D3EE', emoji: '💎' },
-  { color: 'rgba(168, 85, 247, 0.28)', border: '#C084FC', emoji: '🔮' },
-  { color: 'rgba(16, 185, 129, 0.28)', border: '#34D399', emoji: '🟢' },
+  { color: 'rgba(249, 115, 22, 0.28)', border: '#FB923C' },
+  { color: 'rgba(6, 182, 212, 0.28)', border: '#22D3EE' },
+  { color: 'rgba(168, 85, 247, 0.28)', border: '#C084FC' },
+  { color: 'rgba(16, 185, 129, 0.28)', border: '#34D399' },
 ];
 
 /**
@@ -48,6 +49,7 @@ const METEOR_PALETTES = [
 export default function RuneArcherGameScreen() {
   const router = useRouter();
   const { setId } = useLocalSearchParams<{ setId?: string }>();
+  const reduceMotion = usePapyrusStore(s => s.reduceMotion);
   const storeSets = usePapyrusStore((s) => s.questionSets);
   const recordGameResult = usePapyrusStore((s) => s.recordGameResult);
 
@@ -56,7 +58,7 @@ export default function RuneArcherGameScreen() {
   const [showPicker, setShowPicker] = useState(false);
 
   const currentSet = useMemo(
-    () => allSets.find((s) => s.id === activeSetId && s.questions.length >= 2) ?? allSets[0],
+    () => allSets.find((s) => s.id === activeSetId) ?? allSets[0],
     [activeSetId, allSets]
   );
 
@@ -77,8 +79,37 @@ export default function RuneArcherGameScreen() {
   const fallAnim = useRef(new Animated.Value(0)).current;
   const waveResolvedRef = useRef(false);
 
-  const deck = useMemo(() => currentSet?.questions ?? [], [currentSet]);
+  const deck = useMemo(() => currentSet?.questions.filter(playable) ?? [], [currentSet]);
   const currentClue = deck[wave % Math.max(1, deck.length)];
+
+  const nextTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const thawTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const hpRef = useRef(4);
+  const scoreRef = useRef(0);
+  const [session, setSession] = useState(0);
+  const damage = useCallback(() => {
+    hpRef.current = Math.max(0, hpRef.current - 1);
+    setShieldHp(hpRef.current);
+    if (hpRef.current > 0) return true;
+    waveResolvedRef.current = true;
+    fallAnim.stopAnimation();
+    setGameOver(true);
+    setVictory(false);
+    recordGameResult(scoreRef.current, false);
+    return false;
+  }, [fallAnim, recordGameResult]);
+
+  const drop = useCallback((duration: number) => {
+    Animated.timing(fallAnim, { toValue: 1, duration, useNativeDriver: true }).start(({ finished }) => {
+      if (!finished || waveResolvedRef.current) return;
+      waveResolvedRef.current = true;
+      sfx.playWrong();
+      setCombo(0);
+      setCombatState('enemy_attack');
+      setTriggerKey(k => k + 1);
+      if (damage()) nextTimer.current = setTimeout(() => setWave(w => w + 1), 650);
+    });
+  }, [damage, fallAnim]);
 
   const spawnWave = useCallback(
     (waveIdx: number) => {
@@ -86,25 +117,13 @@ export default function RuneArcherGameScreen() {
       waveResolvedRef.current = false;
       setSpellInput('');
       const q = deck[waveIdx % deck.length]!;
-      const targetText = (q.options[q.correctIndex] ?? q.options[0] ?? 'Tri thức').trim();
-      const decoys = q.options
-        .filter((_, idx) => idx !== q.correctIndex)
-        .filter((o) => o.trim().length > 0);
-
-      // Pull extra decoys from other questions if true/false only had 1 decoy
-      for (const other of deck) {
-        if (decoys.length >= 3) break;
-        const cand = other.options[other.correctIndex]?.trim();
-        if (cand && cand !== targetText && !decoys.includes(cand)) {
-          decoys.push(cand);
-        }
-      }
+      const targetText = q.options[q.correctIndex]!.trim();
+      const decoys = q.options.filter((_, idx) => idx !== q.correctIndex);
 
       const pool = [
         { label: targetText, isTarget: true },
         ...decoys.slice(0, 3).map((d) => ({ label: d, isTarget: false })),
       ];
-      // Deterministic shuffle per wave
       for (let i = pool.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
         const tmp = pool[i]!;
@@ -121,39 +140,15 @@ export default function RuneArcherGameScreen() {
           isTarget: item.isTarget,
           color: pal.color,
           border: pal.border,
-          emoji: pal.emoji,
         };
       });
 
       setMeteors(spawned);
       fallAnim.setValue(0);
       const durationMs = Math.max(6800, 11500 - waveIdx * 380);
-      Animated.timing(fallAnim, {
-        toValue: 1,
-        duration: durationMs,
-        useNativeDriver: true,
-      }).start(({ finished }) => {
-        if (finished && !waveResolvedRef.current) {
-          // Meteor crashed into the castle wall!
-          waveResolvedRef.current = true;
-          sfx.playWrong();
-          setCombo(0);
-          setCombatState('enemy_attack');
-          setTriggerKey((k) => k + 1);
-          setShieldHp((hp) => {
-            const nextHp = hp - 1;
-            if (nextHp <= 0) {
-              setGameOver(true);
-              setVictory(false);
-            } else {
-              setTimeout(() => setWave((w) => w + 1), 650);
-            }
-            return Math.max(0, nextHp);
-          });
-        }
-      });
+      drop(durationMs);
     },
-    [deck, fallAnim]
+    [deck, fallAnim, drop]
   );
 
   useEffect(() => {
@@ -166,11 +161,16 @@ export default function RuneArcherGameScreen() {
       useStreakStore.getState().recordActivity('study_quiz');
       return;
     }
+    setFrozenUntil(0);
+    setCombatState('idle');
     spawnWave(wave);
     return () => {
+      waveResolvedRef.current = true;
+      clearTimeout(nextTimer.current);
+      clearTimeout(thawTimer.current);
       fallAnim.stopAnimation();
     };
-  }, [wave, gameOver, deck.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [wave, gameOver, deck.length, session, activeSetId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fireAtMeteor = (meteor: FallingMeteor) => {
     if (waveResolvedRef.current || gameOver || meteor.shattered) return;
@@ -182,13 +182,14 @@ export default function RuneArcherGameScreen() {
       const nextCombo = combo + 1;
       setCombo(nextCombo);
       const gained = 150 + nextCombo * 35;
-      setScore((s) => s + gained);
+      scoreRef.current += gained;
+      setScore(scoreRef.current);
       setCombatState('player_attack');
       setTriggerKey((k) => k + 1);
       setMeteors((prev) => prev.map((m) => (m.id === meteor.id ? { ...m, shattered: true } : m)));
-      setTimeout(() => {
+      nextTimer.current = setTimeout(() => {
         setWave((w) => w + 1);
-      }, 520);
+      }, 920);
     } else {
       // Decoy meteor hit — shakes castle shield!
       sfx.playWrong();
@@ -196,17 +197,7 @@ export default function RuneArcherGameScreen() {
       setCombatState('enemy_attack');
       setTriggerKey((k) => k + 1);
       setMeteors((prev) => prev.map((m) => (m.id === meteor.id ? { ...m, shattered: true } : m)));
-      setShieldHp((hp) => {
-        const nextHp = hp - 1;
-        if (nextHp <= 0) {
-          waveResolvedRef.current = true;
-          fallAnim.stopAnimation();
-          setGameOver(true);
-          setVictory(false);
-          recordGameResult(score, false);
-        }
-        return Math.max(0, nextHp);
-      });
+      damage();
     }
   };
 
@@ -226,21 +217,17 @@ export default function RuneArcherGameScreen() {
   };
 
   const activateFreeze = () => {
-    if (freezeCharges <= 0 || Date.now() < frozenUntil) return;
-    setFreezeCharges((c) => c - 1);
+    if (!deck.length || waveResolvedRef.current || freezeCharges <= 0 || Date.now() < frozenUntil) return;
+    setFreezeCharges(c => c - 1);
     setFrozenUntil(Date.now() + 4500);
-    fallAnim.stopAnimation((cur) => {
-      setTimeout(() => {
-        if (!waveResolvedRef.current && !gameOver) {
-          Animated.timing(fallAnim, {
-            toValue: 1,
-            duration: Math.max(3000, (1 - cur) * 9000),
-            useNativeDriver: true,
-          }).start();
-        }
-      }, 4200);
+    fallAnim.stopAnimation(cur => {
+      if (waveResolvedRef.current) return;
+      const remaining = (1 - cur) * Math.max(6800, 11500 - wave * 380);
+      thawTimer.current = setTimeout(() => {
+        setFrozenUntil(0);
+        if (!waveResolvedRef.current) drop(Math.max(1, remaining));
+      }, 4500);
     });
-    sfx.playSpellCast();
   };
 
   const activateMeteorStorm = () => {
@@ -260,6 +247,10 @@ export default function RuneArcherGameScreen() {
   };
 
   const restartGame = () => {
+    hpRef.current = 4;
+    scoreRef.current = 0;
+    setSession(n => n + 1);
+    setMeteors([]);
     setWave(0);
     setShieldHp(4);
     setScore(0);
@@ -271,13 +262,20 @@ export default function RuneArcherGameScreen() {
     setVictory(false);
   };
 
+  if (!deck.length && !showPicker) return (
+    <Screen>
+      <TopBar title="Cung thủ thiên thạch" />
+      <Button onPress={() => setShowPicker(true)}>Chọn bộ có câu hỏi một đáp án hợp lệ</Button>
+    </Screen>
+  );
+
   const totalWaves = Math.min(12, Math.max(1, deck.length));
 
   return (
     <View style={styles.root}>
-      <Screen>
+      <Screen transparent>
         <TopBar
-          title="🏹 Cung Thủ Thiên Thạch 3D"
+          title="Cung thủ"
           lightContent
           action={
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -312,6 +310,7 @@ export default function RuneArcherGameScreen() {
         <RpgCombatArena3D
           combatState={combatState}
           combo={combo}
+          reduceMotion={reduceMotion}
           triggerKey={triggerKey}
           playerHp={shieldHp}
           playerMaxHp={4}
@@ -319,7 +318,7 @@ export default function RuneArcherGameScreen() {
           bossMaxHp={totalWaves}
           playerLabel="Cung Thủ Cổ Ngữ"
           bossLabel="Chúa Tể Thiên Thạch"
-          arenaTheme="colosseum"
+          arenaTheme="sanctuary"
           height={188}
         />
 
@@ -331,7 +330,10 @@ export default function RuneArcherGameScreen() {
                 <Model3DView
                   model="archerBow"
                   height={56}
-                  autoRotate
+                  autoRotate={false}
+                  autoplay={!reduceMotion}
+                  cameraOrbit="0deg 21deg 110%"
+                  animationName={combatState === 'player_attack' ? 'Cast_Spell' : 'Idle'}
                   interactive={false}
                   style={{ borderWidth: 0, backgroundColor: 'transparent' }}
                 />
@@ -361,7 +363,7 @@ export default function RuneArcherGameScreen() {
                         {
                           translateY: fallAnim.interpolate({
                             inputRange: [0, 1],
-                            outputRange: [4, 152],
+                            outputRange: [0, 114],
                           }),
                         },
                       ],
@@ -380,7 +382,7 @@ export default function RuneArcherGameScreen() {
                         },
                       ]}
                     >
-                      <Text style={{ fontSize: 20 }}>{m.emoji}</Text>
+                      <Meteor color={m.border} lane={m.lane} paused={reduceMotion || frozenUntil > 0 || gameOver} />
                       <Text style={styles.meteorText} numberOfLines={3}>
                         {m.label}
                       </Text>
@@ -506,7 +508,7 @@ const styles = StyleSheet.create({
   clueEyebrow: { color: '#22D3EE', fontSize: 10.5, fontWeight: '900', letterSpacing: 0.5 },
   cluePrompt: { color: '#FFFFFF', fontSize: 15.5, fontWeight: '800', marginTop: 3, lineHeight: 22 },
   skyBox: {
-    minHeight: 258,
+    minHeight: 284,
     borderRadius: radii.lg,
     backgroundColor: 'rgba(15, 23, 66, 0.72)',
     borderWidth: 1.5,

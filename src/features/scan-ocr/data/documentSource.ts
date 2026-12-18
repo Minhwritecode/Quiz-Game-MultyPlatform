@@ -13,7 +13,7 @@ export type PickedRichDocument = {
   fileBase64: string;
 };
 
-export async function pickRichSourceDocument(): Promise<PickedRichDocument | null> {
+export async function pickRichSourceDocument(textOnly = false): Promise<PickedRichDocument | null> {
   const picked = await DocumentPicker.getDocumentAsync({
     type: [
       'application/pdf',
@@ -25,10 +25,11 @@ export async function pickRichSourceDocument(): Promise<PickedRichDocument | nul
   });
   if (picked.canceled || !picked.assets?.[0]) return null;
   const asset = picked.assets[0];
+  if (!/\.(pdf|docx|md|txt)$/i.test(asset.name)) throw new AppError('validation', 'Chọn tệp PDF, DOCX, MD hoặc TXT.');
   if ((asset.size ?? 0) > 20_000_000) {
-    throw new AppError('validation', 'Tài liệu vượt quá giới hạn 20 MB.');
+    throw new AppError('validation', 'Tài liệu vượt quá giới hạn 20 MB. Hãy tách tệp hoặc dán đoạn cần học.');
   }
-  const payload = await readDocumentPayload(asset.uri, asset.name);
+  const payload = await readDocumentPayload(asset.uri, asset.name, textOnly);
   return {
     uri: asset.uri,
     name: asset.name,

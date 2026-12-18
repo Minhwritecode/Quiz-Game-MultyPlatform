@@ -102,7 +102,7 @@ export default function CommunityScreen() {
     communityId?: string;
     topic?: string;
   }>();
-  const palette = usePalette();
+  const palette = usePalette(true);
   const { width } = useWindowDimensions();
   const isCompactHeader = width < 600;
   const refreshTick = useRouteRefreshStore((s) => s.refreshTick);
@@ -427,7 +427,11 @@ export default function CommunityScreen() {
     const t = setTimeout(() => {
       void executeLiveSearch(clean);
     }, clean.length < 2 ? 0 : 180);
-    return () => clearTimeout(t);
+    return () => {
+      clearTimeout(t);
+      searchAbortRef.current?.abort();
+      searchSeqRef.current++;
+    };
   }, [docSearchQuery, executeLiveSearch]);
 
   const handleResetSearchEngine = () => {
@@ -678,7 +682,10 @@ export default function CommunityScreen() {
         onDeleteOrArchive={(pid, mode) => {
           if (!requireSignedIn('quản lý bài viết')) return;
           deleteOrArchivePost(pid, viewerId, mode);
-          notifyToast(mode === 'archive' ? 'Đã lưu trữ bài viết.' : 'Đã xóa bài viết.');
+          void useSocialStore.getState().waitForPost(pid).then(saved=> {
+            if (!saved) { notifyToast('Không cập nhật được bài viết.'); return; }
+            notifyToast(mode === 'archive' ? 'Đã lưu trữ bài viết.' : 'Đã xóa bài viết.');
+          });
         }}
         onSummarizeAi={(pid) => summarizePostWithAi(pid)}
         onVotePoll={(pid, optId) => {
@@ -708,13 +715,16 @@ export default function CommunityScreen() {
         }}
         onAddReply={(input) => {
           if (!requireSignedIn('bình luận')) return;
-          addThreadedReply({
+          const comment = addThreadedReply({
             ...input,
             authorId: viewerId,
             authorName: viewerName,
             authorAvatar: viewerAvatar,
           });
-          addBonusXp(5);
+          if (comment) void useSocialStore.getState().waitForPost(input.postId).then(ok=>{
+            if (ok) addBonusXp(5);
+            else notifyToast('Không gửi được bình luận.');
+          });
         }}
         onEditOrDeleteComment={(pid, cid, newContent) =>
           editOrDeleteComment(pid, cid, viewerId, newContent)
@@ -773,7 +783,7 @@ export default function CommunityScreen() {
         }}
         onReportTarget={(targetType, targetId, preview, ownerId) => {
           if (!requireSignedIn('báo cáo nội dung')) return;
-          submitModerationReport({
+          const report = submitModerationReport({
             reporterId: viewerId,
             reporterName: viewerName,
             targetType,
@@ -783,7 +793,9 @@ export default function CommunityScreen() {
             reason: 'Báo cáo nội dung từ Cộng đồng',
             details: 'Người dùng yêu cầu đội ngũ kiểm duyệt xem xét.',
           });
-          notifyToast('Đã gửi báo cáo tới bộ phận kiểm duyệt.');
+          if (!report) notifyToast('Báo cáo không hợp lệ hoặc đang chờ xử lý.');
+          else void useSocialStore.getState().reportSaved(report.id).then(ok=>
+            notifyToast(ok ? 'Đã gửi báo cáo tới bộ phận kiểm duyệt.' : 'Chưa gửi được báo cáo. Hãy thử lại.'));
         }}
       />
     );
@@ -791,6 +803,7 @@ export default function CommunityScreen() {
 
   return (
     <Screen
+      notebook
       bottomNav
       maxWidth={960}
       scrollResetKey={`${hubSection}:${discoverSubTab}:${selectedCommunityId ?? ''}`}
@@ -798,7 +811,7 @@ export default function CommunityScreen() {
     >
       <View style={styles.container}>
         <TopBar
-          title={isCompactHeader ? 'Cộng đồng' : 'Mạng Xã Hội & Cộng Đồng'}
+          title="Cộng đồng"
           subtitle={
             isCompactHeader ? 'Bảng tin · Nhóm · Tra cứu' : 'Bảng tin · Nhóm học tập · Tin 24h · Tra cứu'
           }
@@ -2322,7 +2335,7 @@ export default function CommunityScreen() {
         visible={storyComposerOpen}
         initialDraft={storyDraft}
         onClose={() => setStoryComposerOpen(false)}
-        onPublish={(data) => {
+        onPublish={async (data) => {
           if (!requireSignedIn('đăng tin 24 giờ')) return;
           const created = addStory({
             authorId: viewerId,
@@ -2341,7 +2354,9 @@ export default function CommunityScreen() {
             isHighlight: data.isHighlight,
             pinnedOnProfile: data.pinnedOnProfile,
           });
-          if (!created) return;
+          if (!created || !await useCommunityStore.getState().waitForStory(created.id)) {
+            throw new Error('Chưa đăng được tin. Hãy kiểm tra kết nối và thử lại.');
+          }
           addBonusXp(20);
           notifyToast('Đã đăng tin 24 giờ.');
         }}
@@ -2367,13 +2382,16 @@ export default function CommunityScreen() {
           setEditingPost(null);
           setComposerPrefill(null);
         }}
-        onSaveEditedPost={(pid, patch) => {
+        onSaveEditedPost={async (pid, patch) => {
           if (!requireSignedIn('chỉnh sửa bài viết')) return;
-          editSocialPost(pid, viewerId, patch);
+          if (!editSocialPost(pid, viewerId, patch) || !await useSocialStore.getState().waitForPost(pid)) {
+            notifyToast('Không lưu được thay đổi. Hãy thử lại.');
+            return false;
+          }
           setEditingPost(null);
           notifyToast('Đã cập nhật toàn bộ bài viết.');
         }}
-        onPublish={(payload) => {
+        onPublish={async (payload) => {
           if (!requireSignedIn('đăng bài viết')) return;
           const created = createSocialPost({
             authorId: viewerId,
@@ -2402,7 +2420,10 @@ export default function CommunityScreen() {
             scheduledFor: payload.scheduledFor,
             ghostHours: payload.postKind === 'ghost' ? 24 : undefined,
           });
-          if (!created) return;
+          if (!created || !await useSocialStore.getState().waitForPost(created.id)) {
+            notifyToast('Chưa đăng được bài. Nội dung vẫn còn trong trình soạn thảo.');
+            return false;
+          }
           addBonusXp(15);
           setQuotedPost(null);
           setComposerPrefill(null);

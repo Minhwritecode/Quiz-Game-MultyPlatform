@@ -43,7 +43,7 @@ export default function StudyHistoryScreen() {
   const analytics = useMemo(() => computeLibraryAnalytics(sets, attempts), [sets, attempts]);
 
   return (
-    <Screen bottomNav>
+    <Screen maxWidth={880} bottomNav>
       <TopBar title={t.study.historyTitle} onBack={() => router.back()} />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginVertical: spacing.lg }}>
         <StatCard value={String(attempts.length)} label={t.study.historySessions} icon="time-outline" tone="primary" />

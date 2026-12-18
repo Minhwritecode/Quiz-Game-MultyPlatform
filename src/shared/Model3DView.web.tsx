@@ -1,3 +1,4 @@
+import { checkWebGLAvailable } from './visuals/showcaseAvailable';
 import React, { lazy, Suspense, useCallback, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { AppIcon } from '@/shared/AppIcon';
@@ -30,19 +31,10 @@ interface Model3DViewProps {
   pulseTrigger?: number;
   autoplay?: boolean;
   showcase?: boolean;
+  bossHeat?: 0 | 1 | 2;
 }
 
 const LazyModel3DCanvas = lazy(() => import('./Model3DCanvas.web'));
-
-function checkWebGLAvailable(): boolean {
-  if (typeof document === 'undefined') return false;
-  try {
-    const canvas = document.createElement('canvas');
-    return Boolean(canvas.getContext('webgl2') || canvas.getContext('webgl'));
-  } catch {
-    return false;
-  }
-}
 
 export function Model3DView({
   model,

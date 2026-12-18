@@ -1,3 +1,4 @@
+import { duplicatePrompt, normalize, validGenerated } from '../domain/quality';
 import type { GenerationRequest, Question } from '@/core/domain/models';
 
 const STOP_WORDS = new Set([
@@ -22,92 +23,31 @@ function pickCandidateTerm(sentence: string): string | null {
   return words[0] ?? null;
 }
 
-/**
- * Deterministic grounded quiz synthesizer used ONLY when remote cloud AI returns 502/503,
- * ensuring the learner can ALWAYS generate valid 4-option multiple-choice questions
- * directly from their reviewed study document.
- */
-export function synthesizeQuestionsFromSource(request: GenerationRequest): Question[] {
-  const cleanText = request.sourceText.replace(/\r/g, '\n').trim();
-  const rawSentences = cleanText
-    .split(/(?<=[.!?\n])\s+/)
-    .map((s) => s.replace(/\s+/g, ' ').trim())
-    .filter((s) => s.length >= 24);
-
-  const sentences =
-    rawSentences.length > 0
-      ? rawSentences
-      : [cleanText.slice(0, 260) || 'Nội dung tài liệu học tập trọng tâm.'];
-
-  const isVi = request.languageCode !== 'en';
-  const excluded = new Set((request.excludeQuestions ?? []).map((q) => q.toLowerCase()));
-
-  // Build distractor term pool from the source document itself
-  const termPool = Array.from(
-    new Set(
-      sentences
-        .flatMap((s) => {
-          const picked = pickCandidateTerm(s);
-          const extra = s
-            .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
-            .split(/\s+/)
-            .filter((w) => w.length >= 4 && !STOP_WORDS.has(w.toLowerCase()));
-          return picked ? [picked, ...extra.slice(0, 3)] : extra.slice(0, 3);
-        })
-        .filter((t) => t.length >= 3 && t.length <= 46)
-    )
-  );
-
-  const fallbackDistractors = isVi
-    ? ['Khái niệm không liên quan trong đoạn', 'Giả thuyết trái ngược tài liệu', 'Yếu tố ngoại lệ không được nhắc tới', 'Quy trình ngược chiều mô tả', 'Định nghĩa mở rộng ngoài phạm vi']
-    : ['Unrelated concept', 'Contradictory hypothesis', 'Unmentioned exception', 'Opposite process', 'Out-of-scope definition'];
-
+// Basic cloze exercise, only on explicit request. Use one definition per line.
+export function synthesizeQuestionsFromSource(request: GenerationRequest, signal?: AbortSignal): Question[] {
+  const sentences = request.sourceText.normalize('NFC').split(/\n+|(?<=[.!?])\s+/)
+    .map(s => s.trim()).filter(s => s.length >= 24 && s.length <= 350);
+  const terms = [...new Map(sentences.map(s => pickCandidateTerm(s)).filter((s): s is string => !!s)
+    .map(t => [normalize(t), t])).values()];
   const results: Question[] = [];
-  const count = Math.max(1, Math.min(request.questionCount, 15));
-
-  for (let i = 0; i < count; i++) {
-    const sent = sentences[i % sentences.length]!;
-    const answerTerm = pickCandidateTerm(sent) || sent.split(/\s+/).slice(0, 3).join(' ');
-    const escaped = answerTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const cloze = sent.replace(new RegExp(escaped, 'i'), '________');
-    const hasBlank = cloze !== sent;
-
-    const prompt = hasBlank
-      ? isVi
-        ? `Theo tài liệu đã học, cụm từ thích hợp nhất điền vào chỗ trống là gì?\n"${cloze.slice(0, 220)}"`
-        : `According to the source material, which term best completes the statement?\n"${cloze.slice(0, 220)}"`
-      : isVi
-      ? `Ý chính nào sau đây phản ánh đúng nội dung tài liệu (phần ${i + 1})?`
-      : `Which statement best matches the study material (excerpt ${i + 1})?`;
-
-    if (excluded.has(prompt.toLowerCase()) && i < sentences.length - 1) continue;
-
-    const distractors: string[] = [];
-    for (const cand of [...termPool, ...fallbackDistractors]) {
-      if (distractors.length >= 3) break;
-      if (cand.toLowerCase() !== answerTerm.toLowerCase() && !distractors.some((d) => d.toLowerCase() === cand.toLowerCase())) {
-        distractors.push(cand);
-      }
-    }
-    while (distractors.length < 3) {
-      distractors.push(isVi ? `Phương án nhiễu ${distractors.length + 1}` : `Distractor ${distractors.length + 1}`);
-    }
-
-    const correctIndex = i % 4;
-    const options = [...distractors];
-    options.splice(correctIndex, 0, answerTerm);
-
-    results.push({
-      id: `local-ai-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
-      content: prompt,
-      options: options.slice(0, 4),
-      correctIndex,
-      explanation: isVi
-        ? `Dẫn chứng trực tiếp từ tài liệu nguồn: "${sent.slice(0, 240)}"`
-        : `Grounded directly in source: "${sent.slice(0, 240)}"`,
-      position: results.length,
-    });
+  const vi = request.languageCode === 'vi';
+  for (const sentence of sentences) {
+    if (signal?.aborted || results.length >= Math.min(15, request.questionCount)) break;
+    const term = pickCandidateTerm(sentence);
+    if (!term || !sentence.includes(term) || sentence.length - term.length < 12) continue;
+    const cloze = sentence.replace(term, '________');
+    if (normalize(cloze).includes(normalize(term))) continue;
+    const content = (vi ? 'Điền vào chỗ trống: ' : 'Fill the blank: ') + cloze;
+    if ([...(request.excludeQuestions ?? []), ...results.map(q => q.content)].some(q => duplicatePrompt(q, content))) continue;
+    const options = terms.filter(t => normalize(t) !== normalize(term) && !normalize(cloze).includes(normalize(t))).slice(0, 3);
+    if (options.length < 3) continue;
+    const correctIndex = Math.floor(Math.random() * 4);
+    options.splice(correctIndex, 0, term);
+    const q: Question = {
+      id: 'local-' + Date.now() + '-' + results.length, origin: 'local', content, options, correctIndex,
+      explanation: (vi ? 'Trích tài liệu: ' : 'Source: ') + sentence, position: results.length,
+    };
+    if (validGenerated(q)) results.push(q);
   }
-
   return results;
 }

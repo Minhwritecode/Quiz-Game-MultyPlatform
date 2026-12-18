@@ -15,6 +15,7 @@ const question = z.object({
   correctIndices: z.array(z.number().int().min(0)).optional(),
   ratingMax: z.union([z.literal(5), z.literal(10)]).optional(),
   ratingLabels: z.object({ low: z.string(), high: z.string() }).optional(),
+  origin: z.enum(['ai', 'local', 'manual']).optional(),
   codeSnippet: z.string().optional(),
 }).superRefine((q, ctx) => {
   const kind = q.questionType ?? 'multiple_choice';

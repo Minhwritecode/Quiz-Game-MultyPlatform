@@ -11,7 +11,7 @@ import type { QuizItem } from '@/features/quiz-library/domain/models';
 
 export default function QuizLibraryScreen() {
   const router = useRouter();
-  const palette = usePalette();
+  const palette = usePalette(true);
   const { quizzes, isLoading, loadQuizzes, deleteQuiz } = useQuizStore();
   const [search, setSearch] = useState('');
   const [reviewingQuiz, setReviewingQuiz] = useState<QuizItem | null>(null);
@@ -35,7 +35,7 @@ export default function QuizLibraryScreen() {
   };
 
   return (
-    <Screen scroll={false}>
+    <Screen notebook maxWidth={1040} scroll={false}>
       <TopBar title="Thư viện Quiz của tôi" />
 
       <View style={styles.container}>

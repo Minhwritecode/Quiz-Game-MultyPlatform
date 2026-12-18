@@ -1,3 +1,12 @@
+// This suite exercises store edits, without booting Expo uploads or push registration.
+jest.mock('@/composition/social', () => ({
+  generateClientUuid: jest.fn(() => 'test-post'),
+  broadcastCommunityEvent: jest.fn(),
+  persistSocialPostToSupabase: jest.fn().mockResolvedValue(true),
+  persistStoryToSupabase: jest.fn().mockResolvedValue(true),
+  updateStoryPinInSupabase: jest.fn().mockResolvedValue(true),
+}));
+
 jest.mock('@/composition/platform', () => ({
   broadcastCommunityEvent: jest.fn(),
 }));
@@ -11,11 +20,11 @@ describe('Full Post Editing & Story Video Cloud Persistence', () => {
   const editorId = '616852d7-99dd-4e04-9e94-c4e362e61222';
 
   beforeEach(() => {
-    useSocialStore.setState({ posts: [] });
-    useCommunityStore.setState({ stories: [] });
+    useSocialStore.setState({ activeScopeUserId:editorId, posts: [] });
+    useCommunityStore.setState({ owner:editorId, stories: [] });
   });
 
-  it('edits all post fields including media, poll, quiz, code, debate, spoiler, and audience', () => {
+  it('edits all post fields including media, poll, quiz, code, debate, spoiler, and audience', async () => {
     const created = useSocialStore.getState().createSocialPost({
       authorId: editorId,
       authorName: 'Minh Michael',
@@ -31,6 +40,7 @@ describe('Full Post Editing & Story Video Cloud Persistence', () => {
 
     expect(created).not.toBeNull();
     const postId = created!.id;
+    await useSocialStore.getState().waitForPost(postId);
 
     const ok = useSocialStore.getState().editSocialPost(postId, editorId, {
       postKind: 'debate',

@@ -8,11 +8,11 @@ import type {
 } from '../domain/models';
 
 export type CommunityRealtimeEvent =
-  | { type: 'new-post'; post: ThreadPost }
+  | { type: 'new-post'; post?: ThreadPost }
   | { type: 'new-story'; story: ScholarStory };
 
 let communityChannel: any = null;
-const eventListeners = new Set<(ev: CommunityRealtimeEvent) => void>();
+const eventListeners = new Set<() => void>();
 
 function ensureCommunityChannel() {
   if (!supabase) return null;
@@ -28,7 +28,7 @@ function ensureCommunityChannel() {
       if (payload?.type !== 'new-story' && payload?.type !== 'new-post') return;
       eventListeners.forEach((fn) => {
         try {
-          fn(payload);
+          fn();
         } catch {
           // Ignore
         }
@@ -41,12 +41,16 @@ function ensureCommunityChannel() {
 }
 
 export function subscribeCommunityRealtime(
-  onEvent: (ev: CommunityRealtimeEvent) => void
+  onEvent: () => void
 ): () => void {
   eventListeners.add(onEvent);
   ensureCommunityChannel();
   return () => {
     eventListeners.delete(onEvent);
+    if (!eventListeners.size && communityChannel && supabase) {
+      void supabase.removeChannel(communityChannel);
+      communityChannel = null;
+    }
   };
 }
 
@@ -56,7 +60,8 @@ export function broadcastCommunityEvent(ev: CommunityRealtimeEvent): void {
   void ch.send({
     type: 'broadcast',
     event: 'community-ev',
-    payload: ev,
+    // Shared channels carry invalidations only. Content requires an authorized read.
+    payload: { type: ev.type },
   });
 }
 

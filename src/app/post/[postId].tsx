@@ -182,18 +182,19 @@ export default function PostDetailScreen() {
           setQuotingPost(null);
           setEditingPost(null);
         }}
-        onSaveEditedPost={(pid, patch) => {
-          editSocialPost(pid, viewerId, patch);
+        onSaveEditedPost={async (pid, patch) => {
+          if (!editSocialPost(pid,viewerId,patch) || !await useSocialStore.getState().waitForPost(pid)) return false;
           setEditingPost(null);
         }}
-        onPublish={(payload) =>
-          createSocialPost({
+        onPublish={async (payload) => {
+          const post = createSocialPost({
             ...payload,
             authorId: viewerId,
             authorName: viewerName,
             authorAvatar: user?.avatarUrl ?? null,
-          })
-        }
+          });
+          return post ? useSocialStore.getState().waitForPost(post.id) : false;
+        }}
       />
     </Screen>
   );

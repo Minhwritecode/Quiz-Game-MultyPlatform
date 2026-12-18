@@ -8,10 +8,12 @@ import {
   fetchSocialHydrationSnapshot,
   generateClientUuid,
   generatePapyAiPostSummary,
+  markInboxRead,
   persistChatMessageToSupabase,
   persistCommunityMembershipToSupabase,
   persistCommunityToSupabase,
   persistConversationToSupabase,
+  persistSocialRelation,
   persistFollowEdgeToSupabase,
   respondFollowRequestToSupabase,
   persistFriendRequestToSupabase,
@@ -51,7 +53,7 @@ import type {
   UserRelationType,
   YourAlgoConfig,
 } from '../domain/models';
-import { areUsersFriends } from '../domain/rankingAndPermissions';
+import { canViewerAccessPost, canViewerReplyToPost, areUsersBlocked, areUsersFriends } from '../domain/rankingAndPermissions';
 
 const LEGACY_FAKE_USER_IDS = new Set([
   'scholar-khanh',
@@ -124,10 +126,26 @@ type AccountChat = Pick<SocialStoreState, 'conversations' | 'chatMessages'>;
 function chatForMember(chat: AccountChat, uid: string): AccountChat {
   const conversations = chat.conversations.filter(c => uid !== 'guest' && c.memberIds?.includes(uid));
   const ids = new Set(conversations.map(c => c.id));
-  return { conversations, chatMessages: chat.chatMessages.filter(m => ids.has(m.conversationId)) };
+  // An in-flight promise cannot be restored from an account snapshot.
+  return {
+    conversations,
+    chatMessages: chat.chatMessages.filter(m => ids.has(m.conversationId)).map(m =>
+      m.deliveryStatus === 'sending' ? { ...m, deliveryStatus: 'failed' } : m),
+  };
 }
 
+type SocialContent = Pick<SocialStoreState, 'posts' | 'follows' | 'friendRequests' | 'relations' | 'communities' | 'moderationCases' | 'adminDocuments' | 'auditLogs'>;
+function contentOf(state: SocialStoreState): SocialContent {
+  const { posts, follows, friendRequests, relations, communities, moderationCases, adminDocuments, auditLogs } = state;
+  return { posts, follows, friendRequests, relations, communities, moderationCases, adminDocuments, auditLogs };
+}
+const emptyContent = (): SocialContent => ({
+  posts: [], follows: [], friendRequests: [], relations: [], communities: STARTER_COMMUNITIES,
+  moderationCases: [], adminDocuments: [], auditLogs: [],
+});
+
 interface ScopedUserSlice {
+  content?: SocialContent;
   chat?: AccountChat;
   ownProfile?: SocialUserProfile;
   draft: ComposerDraftPayload | null;
@@ -258,6 +276,7 @@ const STARTER_COMMUNITIES: SocialCommunityGroup[] = [
 ];
 
 interface SocialStoreState {
+  chatConnection: 'connecting' | 'online' | 'offline';
   activeScopeUserId: string;
   profilesById: Record<string, SocialUserProfile>;
   follows: FollowEdge[];
@@ -325,6 +344,7 @@ interface SocialStoreState {
   // Composer Drafts & Post Lifecycle
   saveComposerDraft: (userId: string, draft: ComposerDraftPayload | null) => void;
   runScheduledAndGhostSweep: () => void;
+  waitForPost: (id:string)=>Promise<boolean>;
   createSocialPost: (input: {
     authorId: string;
     authorName: string;
@@ -523,6 +543,7 @@ interface SocialStoreState {
   ) => void;
 
   // Trust, Safety, Moderation Queue, Appeals & Admin Document Gift Center
+  reportSaved: (id:string)=>Promise<boolean>;
   submitModerationReport: (input: {
     reporterId: string;
     reporterName: string;
@@ -576,11 +597,64 @@ interface SocialStoreState {
 export const useSocialStore = create<SocialStoreState>()(
   persist(
     (set, get) => {
+      let hydration = 0;
+      const profileWrites = new Map<string,Promise<boolean>>();
+      const reports = new Map<string,Promise<boolean>>();
+      const profileRequests = new Map<string,number>();
+      const canInteract = (actor:string,target:string) => {
+        const state=get();
+        const profile=state.profilesById[target];
+        return actor===state.activeScopeUserId && actor!=='guest' && actor!==target &&
+          (!profile || profile.accountStatus==='active') && !areUsersBlocked(actor,target,state);
+      };
+      // Restore only the edge that failed. Preserve unrelated writes and newer snapshots.
+      function confirmEdge<T>(
+        before: SocialStoreState, read: (state: SocialStoreState) => T[],
+        match: (row: T) => boolean, restore: (rows: T[]) => void, request: Promise<boolean>
+      ) {
+        const optimistic = read(get()).find(match);
+        const previous = read(before).filter(match);
+        void request.catch(() => false).then(ok => {
+          const current = get();
+          if (ok || current.activeScopeUserId !== before.activeScopeUserId) return;
+          const rows = read(current);
+          if (rows.find(match) !== optimistic) return;
+          restore([...rows.filter(row => !match(row)), ...previous]);
+        });
+      }
+      function confirmFollow(before: SocialStoreState, from: string, to: string, request: Promise<boolean>) {
+        confirmEdge(before, s => s.follows, f => f.followerId === from && f.followingId === to,
+          follows => { if (!areUsersBlocked(from, to, get())) set({ follows }); }, request);
+      }
+      function confirmFriend(before: SocialStoreState, edge: FriendRequestRecord, action: 'upsert' | 'delete') {
+        confirmEdge(before, s => s.friendRequests, f => f.id === edge.id,
+          friendRequests => { if (!areUsersBlocked(edge.senderId, edge.receiverId, get())) set({ friendRequests }); },
+          persistFriendRequestToSupabase(edge, action));
+      }
+      const writes = new Map<string,Promise<boolean>>();
+      const save = (post:SocialPostItem, before?:SocialPostItem, engagement=false) => {
+        const scope = get().activeScopeUserId;
+        const request = engagement ? syncPostEngagementToSupabase : persistSocialPostToSupabase;
+        const pending = Promise.resolve(request(post)).catch(()=>false).then(ok=>{
+          if (writes.get(post.id) === pending) writes.delete(post.id);
+          if (get().activeScopeUserId !== scope) return false;
+          if (!ok) {
+            set(s=>({posts:s.posts.flatMap(p=>p!==post ? [p] : before ? [before] : [])}));
+            return false;
+          }
+          hydration++;
+          broadcastCommunityEvent({type:'new-post'});
+          return true;
+        });
+        writes.set(post.id,pending);
+      };
       const alertedMessageIds = new Set<string>();
       const getSlice = (state: SocialStoreState, uid: string): ScopedUserSlice =>
         state.userSlices[uid] ?? emptyScopedSlice(uid);
 
       return {
+        waitForPost: id => writes.get(id) ?? Promise.resolve(false),
+        chatConnection: 'connecting',
         activeScopeUserId: 'guest',
         profilesById: {},
         follows: [],
@@ -599,20 +673,23 @@ export const useSocialStore = create<SocialStoreState>()(
         switchAccountScope: (userId) => {
           const scope = userId || 'guest';
           if (get().activeScopeUserId === scope) return;
+          hydration++;
           alertedMessageIds.clear();
           set((state) => {
             const previous = state.activeScopeUserId;
             const ownProfile = state.profilesById[previous];
             const next = state.userSlices[scope] ?? emptyScopedSlice(scope);
             return {
+              ...next.content ?? emptyContent(),
               activeScopeUserId: scope,
+              chatConnection: 'connecting',
               feedScrollOffset: 0,
               conversations: next.chat?.conversations ?? [],
               chatMessages: next.chat?.chatMessages ?? [],
               profilesById: next.ownProfile ? { [scope]: next.ownProfile } : {},
               userSlices: {
                 ...state.userSlices,
-                [previous]: { ...getSlice(state, previous), ownProfile, chat: chatForMember(state, previous) },
+                [previous]: { ...getSlice(state, previous), content: contentOf(state), ownProfile, chat: chatForMember(state, previous) },
                 [scope]: next,
               },
             };
@@ -871,8 +948,7 @@ export const useSocialStore = create<SocialStoreState>()(
                 followingCount: 0,
                 friendsCount: 0,
                 profileViewsCount: 0,
-                isOnline: true,
-                lastSeenAt: new Date().toISOString(),
+                isOnline: false,
               };
           set((state) => ({
             profilesById: { ...state.profilesById, [input.id]: next },
@@ -881,7 +957,8 @@ export const useSocialStore = create<SocialStoreState>()(
         },
 
         propagateIdentityUpdate: async (userId, patch) => {
-          if (!userId || userId === 'guest') return false;
+          if (!userId || userId === 'guest' || get().activeScopeUserId!==userId) return false;
+          hydration++;
           set((state) => {
             const current = state.profilesById[userId];
             const updatedName =
@@ -954,25 +1031,36 @@ export const useSocialStore = create<SocialStoreState>()(
             };
           });
 
-          return syncUnifiedProfileToSupabase({
-            id: userId,
-            ...patch,
-          } as Partial<SocialUserProfile> & { id: string });
+          const pending=(profileWrites.get(userId) ?? Promise.resolve(true)).then(()=>{
+            if (get().activeScopeUserId!==userId) return false;
+            return syncUnifiedProfileToSupabase({...patch,id:userId} as Partial<SocialUserProfile> & {id:string});
+          }).catch(()=>false);
+          profileWrites.set(userId,pending);
+          const saved=await pending;
+          if (profileWrites.get(userId)!==pending || get().activeScopeUserId!==userId) return false;
+          profileWrites.delete(userId);
+          if (saved) broadcastCommunityEvent({type:'new-post'});
+          return saved;
         },
 
         syncCloudDirectory: async () => {
           void triggerServerPostLifecycleSweep();
+          const revision = ++hydration;
           get().migrateLegacyUserContent();
 
           const scope = get().activeScopeUserId;
           if (scope === 'guest') return;
           const previousPrivacy = get().profilesById[scope]?.privacy;
-          const snap = await fetchSocialHydrationSnapshot();
-          if (get().activeScopeUserId !== scope) return;
+          const pendingIds = new Set(get().chatMessages
+            .filter(m => m.deliveryStatus === 'failed' || m.deliveryStatus === 'sending')
+            .map(m => m.conversationId));
+          const pendingDirectIds = get().conversations.filter(c => c.kind === 'direct' && pendingIds.has(c.id)).map(c => c.id);
+          const snap = await fetchSocialHydrationSnapshot(undefined, pendingDirectIds);
+          if (get().activeScopeUserId !== scope || hydration !== revision) return;
           if (snap && snap.viewerId !== scope) return;
           if (!snap) {
             const remote = await fetchRealProfilesDirectory(50);
-            if (get().activeScopeUserId !== scope) return;
+            if (get().activeScopeUserId !== scope || hydration !== revision) return;
             set((state) => {
               const merged = Object.fromEntries(remote.map(profile => [profile.id, profile]));
               if (state.profilesById[scope]) merged[scope] = state.profilesById[scope];
@@ -981,15 +1069,16 @@ export const useSocialStore = create<SocialStoreState>()(
             return;
           }
 
-          if (snap.stories.length > 0) {
-            useCommunityStore.getState().mergeCloudStories(snap.stories);
+          if (snap.relations) set({relations:snap.relations});
+          if (useCommunityStore.getState().owner===scope) {
+            useCommunityStore.getState().mergeCloudStories(snap.stories.filter(story=>!areUsersBlocked(scope,story.authorId,get())));
           }
 
           set((state) => {
             const mergedProfiles = Object.fromEntries(snap.profiles.map(profile => [profile.id, profile]));
             const own = state.profilesById[scope];
             if (own) {
-              mergedProfiles[scope] = snap.ownSettings?.id === scope && own.privacy === previousPrivacy
+              mergedProfiles[scope] = !profileWrites.has(scope) && snap.ownSettings?.id === scope && own.privacy === previousPrivacy
                 ? { ...own, privacy: { ...own.privacy, ...snap.ownSettings.privacy } }
                 : own;
             }
@@ -997,11 +1086,12 @@ export const useSocialStore = create<SocialStoreState>()(
             // Merge posts by id (remote wins metadata while keeping any unsynced local posts)
             const postMap = new Map<string, SocialPostItem>();
             for (const lp of state.posts) {
-              if (!LEGACY_FAKE_POST_IDS.has(lp.id) && !LEGACY_FAKE_USER_IDS.has(lp.authorId)) {
+              if ((writes.has(lp.id) || lp.authorId === scope) && !LEGACY_FAKE_POST_IDS.has(lp.id) && !LEGACY_FAKE_USER_IDS.has(lp.authorId)) {
                 postMap.set(lp.id, lp);
               }
             }
             for (const rp of snap.posts) {
+              if (writes.has(rp.id) || areUsersBlocked(scope, rp.authorId, state)) continue;
               const prev = postMap.get(rp.id);
               postMap.set(
                 rp.id,
@@ -1040,44 +1130,52 @@ export const useSocialStore = create<SocialStoreState>()(
             // Merge conversations & messages
             const convMap = new Map<string, MessagingConversation>();
             for (const lc of state.conversations) {
-              if (!LEGACY_FAKE_CONV_IDS.has(lc.id)) convMap.set(lc.id, lc);
+              if (lc.kind !== 'direct' && !LEGACY_FAKE_CONV_IDS.has(lc.id) && state.chatMessages.some(m=>m.conversationId===lc.id &&
+                (m.deliveryStatus==='failed' || m.deliveryStatus==='sending'))) convMap.set(lc.id,lc);
             }
             for (const rc of snap.conversations) {
+              if (rc.kind==='direct' && rc.memberIds.some(id=>areUsersBlocked(scope,id,state))) continue;
               const prev = convMap.get(rc.id);
               convMap.set(rc.id, prev ? { ...prev, ...rc } : rc);
             }
 
             const msgMap = new Map<string, DirectOrGroupMessage>();
             for (const lm of state.chatMessages) {
-              if (!LEGACY_FAKE_MSG_IDS.has(lm.id)) msgMap.set(lm.id, lm);
+              if (convMap.has(lm.conversationId) && !LEGACY_FAKE_MSG_IDS.has(lm.id)) msgMap.set(lm.id, lm);
             }
             for (const rm of snap.chatMessages) {
-              if (convMap.get(rm.conversationId)?.memberIds.includes(scope)) msgMap.set(rm.id, rm);
+              if (convMap.get(rm.conversationId)?.memberIds.includes(scope)) {
+                const prior = msgMap.get(rm.id);
+                if (prior?.readByIds.includes(scope) && !rm.readByIds.includes(scope)) rm.readByIds.push(scope);
+                msgMap.set(rm.id, rm);
+              }
             }
 
             // Merge follows & friendRequests if remote returned rows
             const followKey = (f: FollowEdge) => `${f.followerId}->${f.followingId}`;
             const followMap = new Map<string, FollowEdge>();
-            for (const lf of state.follows) followMap.set(followKey(lf), lf);
+
             for (const rf of snap.follows) followMap.set(followKey(rf), rf);
 
             const freqMap = new Map<string, FriendRequestRecord>();
-            for (const lfr of state.friendRequests) {
-              if (!LEGACY_FAKE_FREQ_IDS.has(lfr.id)) {
-                freqMap.set(`${lfr.senderId}->${lfr.receiverId}`, lfr);
-              }
-            }
             for (const rfr of snap.friendRequests) {
               freqMap.set(`${rfr.senderId}->${rfr.receiverId}`, rfr);
             }
 
+            const unread=new Map<string,number>();
+            for (const message of msgMap.values()) {
+              if (message.senderId===scope || message.readByIds.includes(scope)) continue;
+              unread.set(message.conversationId,(unread.get(message.conversationId)??0)+1);
+            }
             return {
               profilesById: mergedProfiles,
               posts: Array.from(postMap.values()).sort(
                 (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
               ),
               communities: Array.from(commBySlug.values()),
-              conversations: Array.from(convMap.values()),
+              conversations: Array.from(convMap.values()).map(c=>({
+                ...c, unreadByUserIds:{...c.unreadByUserIds,[scope]:unread.get(c.id)??0},
+              })),
               chatMessages: Array.from(msgMap.values()).sort(
                 (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)
               ),
@@ -1090,18 +1188,28 @@ export const useSocialStore = create<SocialStoreState>()(
         loadSocialProfile: async (profileId) => {
           if (!profileId) return;
           const scope = get().activeScopeUserId;
+          const ticket=(profileRequests.get(profileId)??0)+1;
+          profileRequests.set(profileId,ticket);
+          const version=hydration;
+          if (areUsersBlocked(scope,profileId,get())) return;
           const snap = await fetchSocialHydrationSnapshot(profileId);
-          if (!snap || (snap.viewerId !== 'guest' && get().activeScopeUserId !== scope)) return;
-          const profile = snap.profiles.find((item) => item.id === profileId);
-          if (profile) set((state) => ({ profilesById: { ...state.profilesById, [profileId]: profile } }));
-          if (snap.posts.length) {
-            set((state) => {
-              const byId = new Map(state.posts.map((post) => [post.id, post]));
-              for (const post of snap.posts) byId.set(post.id, post);
-              return { posts: [...byId.values()].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)) };
-            });
-          }
-          if (snap.stories.length) useCommunityStore.getState().mergeCloudStories(snap.stories);
+          if (!snap || snap.viewerId!==scope || get().activeScopeUserId!==scope || version!==hydration ||
+            ticket!==profileRequests.get(profileId) || areUsersBlocked(scope,profileId,get())) return;
+          const profile = snap.profiles.find(item=>item.id===profileId);
+          set(state=>{
+            const profilesById={...state.profilesById};
+            if (scope!==profileId) {
+              if (profile) profilesById[profileId]=profile;
+              else delete profilesById[profileId];
+            }
+            const byId=new Map(state.posts.filter(p=>p.authorId!==profileId || writes.has(p.id)).map(p=>[p.id,p]));
+            for (const post of snap.posts) if (!writes.has(post.id)) byId.set(post.id,post);
+            return {profilesById,posts:[...byId.values()].sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt))};
+          });
+          const community=useCommunityStore.getState();
+          if (community.owner===scope) community.mergeCloudStories([
+            ...community.stories.filter(s=>s.authorId!==profileId),...snap.stories,
+          ]);
         },
 
         incrementProfileView: (targetUserId, viewerId) => {
@@ -1121,7 +1229,7 @@ export const useSocialStore = create<SocialStoreState>()(
         },
 
         toggleFollowUser: (followerId, targetId) => {
-          if (!followerId || followerId === 'guest' || !targetId || followerId === targetId) {
+          if (!canInteract(followerId,targetId) || !followerId || followerId === 'guest' || !targetId || followerId === targetId) {
             return 'unfollowed';
           }
           const state = get();
@@ -1134,7 +1242,7 @@ export const useSocialStore = create<SocialStoreState>()(
                 (f) => !(f.followerId === followerId && f.followingId === targetId)
               ),
             }));
-            void persistFollowEdgeToSupabase(targetId, 'delete');
+            confirmFollow(state, followerId, targetId, persistFollowEdgeToSupabase(followerId, targetId, 'delete'));
             return 'unfollowed';
           }
           const targetProf = state.profilesById[targetId];
@@ -1153,11 +1261,13 @@ export const useSocialStore = create<SocialStoreState>()(
               },
             ],
           }));
-          void persistFollowEdgeToSupabase(targetId, 'upsert', nextStatus, false);
+          confirmFollow(state, followerId, targetId, persistFollowEdgeToSupabase(followerId, targetId, 'upsert', nextStatus, false));
           return nextStatus === 'pending' ? 'requested' : 'followed';
         },
 
         respondFollowRequest: (ownerId, followerId, accept) => {
+          const before = get();
+          if (!canInteract(ownerId,followerId) || !get().follows.some(f=>f.followingId===ownerId && f.followerId===followerId && f.status==='pending')) return;
           if (!ownerId || ownerId === 'guest') return;
           set((s) => ({
             follows: accept
@@ -1170,10 +1280,12 @@ export const useSocialStore = create<SocialStoreState>()(
                   (f) => !(f.followingId === ownerId && f.followerId === followerId)
                 ),
           }));
-          void respondFollowRequestToSupabase(ownerId, followerId, accept);
+          confirmFollow(before, followerId, ownerId, respondFollowRequestToSupabase(ownerId, followerId, accept));
         },
 
         toggleCloseFriend: (userId, targetId) => {
+          const before = get();
+          if (!canInteract(userId,targetId) || !get().follows.some(f=>f.followerId===userId && f.followingId===targetId && f.status==="accepted")) return;
           if (!userId || userId === 'guest') return;
           let nextClose = false;
           set((s) => ({
@@ -1185,10 +1297,12 @@ export const useSocialStore = create<SocialStoreState>()(
               return f;
             }),
           }));
-          void persistFollowEdgeToSupabase(targetId, 'upsert', 'accepted', nextClose);
+          confirmFollow(before, userId, targetId, persistFollowEdgeToSupabase(userId, targetId, 'upsert', 'accepted', nextClose));
         },
 
         sendFriendRequest: (senderId, receiverId) => {
+          const before = get();
+          if (!canInteract(senderId,receiverId)) return;
           if (!senderId || senderId === 'guest' || !receiverId || senderId === receiverId) return;
           let createdReq: FriendRequestRecord | null = null;
           set((s) => {
@@ -1199,37 +1313,41 @@ export const useSocialStore = create<SocialStoreState>()(
                 (r.status === 'pending' || r.status === 'accepted')
             );
             if (exists) return s;
+            const prior = s.friendRequests.find(r => r.senderId === senderId && r.receiverId === receiverId);
             createdReq = {
-              id: generateClientUuid(),
+              id: prior?.id ?? generateClientUuid(),
               senderId,
               receiverId,
               status: 'pending',
               createdAt: new Date().toISOString(),
             };
             return {
-              friendRequests: [createdReq, ...s.friendRequests],
+              friendRequests: [createdReq, ...s.friendRequests.filter(r => r !== prior)],
             };
           });
           if (createdReq) {
-            void persistFriendRequestToSupabase(createdReq, 'upsert');
+            confirmFriend(before, createdReq, 'upsert');
           }
         },
 
         respondFriendRequest: (requestId, accept) => {
+          const before = get();
           let updatedReq: FriendRequestRecord | null = null;
           set((s) => ({
             friendRequests: s.friendRequests.map((r) => {
-              if (r.id !== requestId) return r;
+              if (r.id !== requestId || r.status!=='pending' || !canInteract(r.receiverId,r.senderId)) return r;
               updatedReq = { ...r, status: accept ? 'accepted' : 'rejected' };
               return updatedReq;
             }),
           }));
           if (updatedReq) {
-            void persistFriendRequestToSupabase(updatedReq, 'upsert');
+            confirmFriend(before, updatedReq, 'upsert');
           }
         },
 
         cancelOrUnfriend: (userId, otherUserId) => {
+          const before = get();
+          if (get().activeScopeUserId!==userId) return;
           if (!userId || userId === 'guest') return;
           const existing = get().friendRequests.find(
             (r) =>
@@ -1246,11 +1364,12 @@ export const useSocialStore = create<SocialStoreState>()(
             ),
           }));
           if (existing) {
-            void persistFriendRequestToSupabase(existing, 'delete');
+            confirmFriend(before, existing, 'delete');
           }
         },
 
         toggleUserRelation: (actorId, targetId, type) => {
+          if (actorId!==get().activeScopeUserId) return false;
           if (!actorId || actorId === 'guest' || !targetId || actorId === targetId) return false;
           const exists = get().relations.some(
             (r) => r.actorId === actorId && r.targetId === targetId && r.type === type
@@ -1281,11 +1400,22 @@ export const useSocialStore = create<SocialStoreState>()(
                       )
                   )
                 : s.friendRequests;
-            return { relations: nextRelations, follows: nextFollows, friendRequests: nextFriendReqs };
+            const blocked = !exists && type==='block';
+            const hidden = new Set(s.conversations.filter(c=>blocked && c.kind==='direct' && c.memberIds.includes(targetId)).map(c=>c.id));
+            return { relations: nextRelations, follows: nextFollows, friendRequests: nextFriendReqs,
+              posts:blocked?s.posts.filter(p=>(p.internalAuthorId||p.authorId)!==targetId):s.posts,
+              conversations:s.conversations.filter(c=>!hidden.has(c.id)),
+              chatMessages:s.chatMessages.filter(m=>!hidden.has(m.conversationId)) };
           });
+          hydration++;
+          if (!exists && type==='block') useCommunityStore.setState(s=>({stories:s.stories.filter(t=>t.authorId!==targetId)}));
+          if (typeof persistSocialRelation==='function') {
+            void persistSocialRelation(actorId,targetId,type,exists).catch(()=>false).then(saved=>{
+              if (saved && get().activeScopeUserId===actorId) void get().syncCloudDirectory();
+            });
+          }
           return !exists;
         },
-
         dismissFriendRecommendation: (userId, targetId) => {
           const scope = userId || 'guest';
           set((s) => {
@@ -1358,6 +1488,10 @@ export const useSocialStore = create<SocialStoreState>()(
           const comm = input.communityId
             ? get().communities.find((c) => c.id === input.communityId)
             : undefined;
+          if (input.authorId !== get().activeScopeUserId ||
+             (input.communityId && !comm?.members.some(m=>m.userId===input.authorId && m.role!=='pending' && m.role!=='banned')) ||
+             (!input.threadParts.some(t=>t.trim()) && !input.longFormBody?.trim() && !input.poll &&
+               !input.attachedQuiz && !input.mediaItems?.length && !input.repostOfId && !input.codeSnippet?.trim())) return null;
           const isScheduledFuture =
             Boolean(input.scheduledFor) && Date.parse(input.scheduledFor!) > Date.now() + 5000;
           const needsApproval = Boolean(
@@ -1438,28 +1572,7 @@ export const useSocialStore = create<SocialStoreState>()(
             ],
           }));
 
-          void persistSocialPostToSupabase(newPost);
-
-          if (status === 'published' && !newPost.isAnonymous && newPost.audience === 'public') {
-            broadcastCommunityEvent({
-              type: 'new-post',
-              post: {
-                id: newPost.id,
-                authorId: newPost.authorId,
-                authorName: newPost.authorName,
-                authorHandle: newPost.authorName,
-                authorAvatar: newPost.authorAvatar,
-                authorLevel: 1,
-                threadParts: newPost.threadParts,
-                tags: newPost.topics,
-                reactions: { heart: [], bulb: [], fire: [], clap: [] },
-                repostedByIds: [],
-                bookmarkedByIds: [],
-                comments: [],
-                createdAt: newPost.createdAt,
-              },
-            });
-          }
+          save(newPost);
 
           return newPost;
         },
@@ -1469,7 +1582,7 @@ export const useSocialStore = create<SocialStoreState>()(
           const target = get().posts.find((p) => p.id === postId);
           if (!target) return false;
           const realOwner = target.internalAuthorId || target.authorId;
-          if (realOwner !== editorId) return false;
+          if (realOwner !== editorId || editorId !== get().activeScopeUserId || writes.has(postId)) return false;
 
           const patch: EditSocialPostPatch = Array.isArray(nextPartsOrPatch)
             ? {
@@ -1537,18 +1650,20 @@ export const useSocialStore = create<SocialStoreState>()(
               return updatedPost;
             }),
           }));
-          if (updatedPost) void persistSocialPostToSupabase(updatedPost);
+          if (updatedPost) save(updatedPost,target);
           return true;
         },
 
         deleteOrArchivePost: (postId, actorId, mode) => {
+          const before = get().posts.find(p=>p.id===postId);
+          if (!before || actorId !== get().activeScopeUserId || writes.has(postId)) return;
           if (!actorId || actorId === 'guest') return;
           let updatedPost: SocialPostItem | null = null;
           set((s) => ({
             posts: s.posts.map((p) => {
               const realOwner = p.internalAuthorId || p.authorId;
               if (p.id !== postId) return p;
-              if (realOwner !== actorId && actorId !== 'admin') return p;
+              if (realOwner !== actorId) return p;
               const nextStatus =
                 mode === 'delete'
                   ? ('removed' as const)
@@ -1559,7 +1674,7 @@ export const useSocialStore = create<SocialStoreState>()(
               return updatedPost;
             }),
           }));
-          if (updatedPost) void persistSocialPostToSupabase(updatedPost);
+          if (updatedPost) save(updatedPost,before);
         },
 
         togglePinPost: (postId, scope) => {
@@ -1639,6 +1754,9 @@ export const useSocialStore = create<SocialStoreState>()(
         },
 
         togglePostEmojiReaction: (postId, reaction, userId) => {
+          const before = get().posts.find(p=>p.id===postId);
+          if (!before || userId!==get().activeScopeUserId || writes.has(postId) ||
+              !canViewerAccessPost(before,userId,get())) return;
           if (!userId || userId === 'guest') return;
           let updatedPost: SocialPostItem | null = null;
           set((s) => ({
@@ -1659,10 +1777,14 @@ export const useSocialStore = create<SocialStoreState>()(
               return updatedPost;
             }),
           }));
-          if (updatedPost) void syncPostEngagementToSupabase(updatedPost);
+          if (updatedPost) save(updatedPost,before,true);
         },
 
         addThreadedReply: (input) => {
+          const before = get().posts.find(p=>p.id===input.postId);
+          if (!before || before.lifecycleStatus !== 'published' || input.authorId!==get().activeScopeUserId ||
+              !canViewerReplyToPost(before,input.authorId,get()) ||
+              (input.parentCommentId && !before.comments.some(c=>c.id===input.parentCommentId))) return null;
           if (!input.authorId || input.authorId === 'guest') return null;
           const clean = input.content.trim();
           if (!clean && !input.mediaItem) return null;
@@ -1689,11 +1811,14 @@ export const useSocialStore = create<SocialStoreState>()(
               return updatedPost;
             }),
           }));
-          if (updatedPost) void syncPostEngagementToSupabase(updatedPost);
+          if (updatedPost) save(updatedPost,before,true);
           return reply;
         },
 
         editOrDeleteComment: (postId, commentId, actorId, newContent) => {
+          const before = get().posts.find(p=>p.id===postId);
+          if (actorId!==get().activeScopeUserId || !before?.comments.some(c=>c.id===commentId && c.authorId===actorId) ||
+            !canViewerAccessPost(before,actorId,get()) || newContent?.trim()==='') return;
           if (!actorId || actorId === 'guest') return;
           let updatedPost: SocialPostItem | null = null;
           set((s) => ({
@@ -1705,8 +1830,7 @@ export const useSocialStore = create<SocialStoreState>()(
                   comments: p.comments.filter(
                     (c) =>
                       !(
-                        (c.id === commentId || c.parentCommentId === commentId) &&
-                        (c.authorId === actorId || actorId === 'admin')
+                        c.id === commentId && c.authorId === actorId
                       )
                   ),
                 };
@@ -1728,7 +1852,14 @@ export const useSocialStore = create<SocialStoreState>()(
               return updatedPost;
             }),
           }));
-          if (updatedPost) void syncPostEngagementToSupabase(updatedPost);
+          if (updatedPost) {
+            const next = updatedPost;
+            void syncPostEngagementToSupabase(next, newContent == null ? commentId : undefined).then(ok=>{
+              if (get().activeScopeUserId!==actorId) return;
+              if (ok) broadcastCommunityEvent({type:'new-post'});
+              else set(s=>({posts:s.posts.map(p=>p===next?before:p)}));
+            });
+          }
         },
 
         toggleCommentReaction: (postId, commentId, reaction, userId) => {
@@ -2327,18 +2458,30 @@ export const useSocialStore = create<SocialStoreState>()(
         receiveChatDelivery: (uid, { conversation, message, inserted }) => {
           const state = get();
           if (uid === 'guest' || state.activeScopeUserId !== uid ||
-              message.conversationId !== conversation.id || !conversation.memberIds.includes(uid)) return false;
+              message.conversationId !== conversation.id || !conversation.memberIds.includes(uid) ||
+              !conversation.memberIds.includes(message.senderId) || areUsersBlocked(uid, message.senderId, state) ||
+              (conversation.kind === 'direct' && conversation.memberIds.length > 2)) return false;
           const prior = state.chatMessages.find(m => m.id === message.id);
+          if (prior && (prior.conversationId !== conversation.id || prior.senderId !== message.senderId)) return false;
           const previous = state.conversations.find(c => c.id === conversation.id);
           const preferences = previous ?? conversation;
-          const notify = inserted && message.senderId !== uid && !preferences.isMuted &&
+          const notify = inserted && !message.readByIds.includes(uid) && message.senderId !== uid && !preferences.isMuted &&
             preferences.requestState !== 'archived' && !alertedMessageIds.has(message.id);
           if (notify) {
             alertedMessageIds.add(message.id);
             if (alertedMessageIds.size > 500) alertedMessageIds.delete(alertedMessageIds.values().next().value!);
           }
           // Hydration can load a message before its INSERT arrives. Only live inserts consume an alert.
-          if (prior && Date.parse(prior.updatedAt ?? prior.createdAt) >= Date.parse(message.updatedAt ?? message.createdAt)) return notify;
+          if (prior && message.readByIds.includes(uid) && !prior.readByIds.includes(uid)) {
+            set(s=>({
+              chatMessages:s.chatMessages.map(m=>m.id===message.id?{...m,readByIds:[...m.readByIds,uid]}:m),
+              conversations:s.conversations.map(c=>c.id===conversation.id?{...c,unreadByUserIds:{
+                ...c.unreadByUserIds,[uid]:Math.max(0,(c.unreadByUserIds[uid]??0)-1),
+              }}:c),
+            }));
+            return false;
+          }
+          if (prior && prior.deliveryStatus !== 'sending' && prior.deliveryStatus !== 'failed' && Date.parse(prior.updatedAt ?? prior.createdAt) >= Date.parse(message.updatedAt ?? message.createdAt)) return notify;
           const latest = previous && Date.parse(previous.lastMessageAt) > Date.parse(message.createdAt)
             ? previous : conversation;
           const next = {
@@ -2348,10 +2491,14 @@ export const useSocialStore = create<SocialStoreState>()(
             isPinned: previous?.isPinned ?? conversation.isPinned,
             isMuted: previous?.isMuted ?? conversation.isMuted,
             requestState: previous?.requestState ?? conversation.requestState,
-            unreadByUserIds: previous?.unreadByUserIds ?? {},
+            unreadByUserIds: {
+              ...previous?.unreadByUserIds,
+              [uid]: Math.max(0, previous?.unreadByUserIds[uid] ?? 0) +
+                (!prior && message.senderId !== uid && !message.readByIds.includes(uid) ? 1 : 0),
+            },
           };
           const messages = state.chatMessages.filter(m => m.id !== message.id);
-          messages.push({ ...message, readByIds: prior?.readByIds ?? message.readByIds });
+          messages.push({ ...message, deliveryStatus:'sent', readByIds:[...new Set([...(prior?.readByIds ?? []), ...message.readByIds])] });
           set({
             conversations: [next, ...state.conversations.filter(c => c.id !== next.id)],
             chatMessages: messages.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)).slice(-500),
@@ -2360,7 +2507,7 @@ export const useSocialStore = create<SocialStoreState>()(
         },
 
         openOrCreateDirectConversation: (me, peer) => {
-          if (!me.id || me.id === 'guest' || me.id !== get().activeScopeUserId || !peer.id || peer.id === 'guest') return null;
+          if (!me.id || me.id === 'guest' || me.id !== get().activeScopeUserId || !peer.id || me.id === peer.id || areUsersBlocked(me.id, peer.id, get()) || peer.id === 'guest') return null;
           const state = get();
           const existing = state.conversations.find(
             (c) =>
@@ -2445,7 +2592,11 @@ export const useSocialStore = create<SocialStoreState>()(
         },
 
         markConversationRead: (conversationId, userId) => {
-          if (!userId || userId === 'guest') return;
+          const state = get();
+          if (!userId || userId === 'guest' || userId !== state.activeScopeUserId ||
+              !state.conversations.some(c=>c.id===conversationId && c.memberIds.includes(userId))) return;
+          const latest = state.chatMessages.filter(m=>m.conversationId===conversationId && m.senderId!==userId).at(-1);
+          if (latest && typeof markInboxRead === 'function') void markInboxRead(conversationId,userId,latest.createdAt).catch(()=>undefined);
           set((s) => ({
             conversations: s.conversations.map((c) =>
               c.id !== conversationId
@@ -2453,7 +2604,7 @@ export const useSocialStore = create<SocialStoreState>()(
                 : { ...c, unreadByUserIds: { ...c.unreadByUserIds, [userId]: 0 } }
             ),
             chatMessages: s.chatMessages.map((m) =>
-              m.conversationId === conversationId && !m.readByIds.includes(userId)
+              m.conversationId === conversationId && m.senderId !== userId && !m.readByIds.includes(userId)
                 ? { ...m, deliveryStatus: 'read', readByIds: [...m.readByIds, userId] }
                 : m
             ),
@@ -2462,8 +2613,10 @@ export const useSocialStore = create<SocialStoreState>()(
 
         sendChatMessage: (input) => {
           const state = get();
+          if (!input.text.trim() && !input.mediaAttachments?.length && !input.poll && !input.quizCard && !input.sharedPost) return null;
           if (input.senderId !== state.activeScopeUserId || input.senderId === 'guest' ||
-              !state.conversations.some(c => c.id === input.conversationId && c.memberIds.includes(input.senderId))) return null;
+              !state.conversations.some(c => c.id === input.conversationId && c.memberIds.includes(input.senderId) &&
+                (c.kind !== 'direct' || (c.memberIds.length <= 2 && !c.memberIds.some(id => areUsersBlocked(id, input.senderId, state)))))) return null;
           const nowIso = new Date().toISOString();
           const msg: DirectOrGroupMessage = {
             id: generateClientUuid(),
@@ -2481,7 +2634,7 @@ export const useSocialStore = create<SocialStoreState>()(
             reactions: {},
             isEdited: false,
             isRecalled: false,
-            deliveryStatus: 'sent',
+            deliveryStatus: 'sending',
             readByIds: [input.senderId],
             createdAt: nowIso,
           };
@@ -2511,11 +2664,11 @@ export const useSocialStore = create<SocialStoreState>()(
             };
           });
 
-          void persistChatMessageToSupabase(activeConv, msg).then(delivered => {
+          void persistChatMessageToSupabase(activeConv, msg).catch(() => false).then(delivered => {
             if (get().activeScopeUserId !== input.senderId) return;
             set(s => ({
-              chatMessages: s.chatMessages.map(m => m.id === msg.id && m.deliveryStatus === 'sent'
-                ? { ...m, deliveryStatus: delivered ? 'delivered' : 'failed' } : m),
+              chatMessages: s.chatMessages.map(m => m === msg && m.deliveryStatus === 'sending'
+                ? { ...m, deliveryStatus: delivered ? 'sent' : 'failed' } : m),
             }));
           });
 
@@ -2528,17 +2681,18 @@ export const useSocialStore = create<SocialStoreState>()(
           const message = state.chatMessages.find((item) => item.id === messageId);
           const conversation = state.conversations.find((item) => item.id === message?.conversationId);
           if (!message || message.senderId !== senderId || message.deliveryStatus !== 'failed' ||
-              !conversation?.memberIds.includes(senderId)) return;
+              !conversation?.memberIds.includes(senderId) || (conversation.kind === 'direct' &&
+              conversation.memberIds.some(id => areUsersBlocked(id,senderId,state)))) return;
+          const attempt = { ...message, deliveryStatus: 'sending' as const };
           set((current) => ({
-            chatMessages: current.chatMessages.map((item) => item.id === messageId
-              ? { ...item, deliveryStatus: 'sent' } : item),
+            chatMessages: current.chatMessages.map(item => item === message ? attempt : item),
           }));
-          void persistChatMessageToSupabase(conversation, { ...message, deliveryStatus: 'sent' })
+          void persistChatMessageToSupabase(conversation, attempt).catch(() => false)
             .then((delivered) => {
               if (get().activeScopeUserId !== senderId) return;
               set((current) => ({
-                chatMessages: current.chatMessages.map((item) => item.id === messageId
-                  ? { ...item, deliveryStatus: delivered ? 'delivered' : 'failed' } : item),
+                chatMessages: current.chatMessages.map((item) => item === attempt && item.deliveryStatus === 'sending'
+                  ? { ...item, deliveryStatus: delivered ? 'sent' : 'failed' } : item),
               }));
             });
         },
@@ -2652,12 +2806,16 @@ export const useSocialStore = create<SocialStoreState>()(
           }
         },
 
+        reportSaved: id=>reports.get(id) ?? Promise.resolve(false),
         submitModerationReport: (input) => {
+          if (get().activeScopeUserId!==input.reporterId || !input.targetId || get().moderationCases.some(c=>
+              c.targetType===input.targetType && c.targetId===input.targetId && c.reporterId===input.reporterId &&
+              c.workflowStatus==='pending_review')) return null;
           if (!input.reporterId || input.reporterId === 'guest') return null;
           const lower = `${input.targetPreview} ${input.details}`.toLowerCase();
           const hasSpamSignal = /(lừa đảo|cá độ|18\+|hack|spam|chửi|xúc phạm)/i.test(lower);
           const item: SocialModerationCase = {
-            id: `mcase-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+            id: generateClientUuid(),
             reporterId: input.reporterId,
             reporterName: input.reporterName,
             targetType: input.targetType,
@@ -2675,7 +2833,13 @@ export const useSocialStore = create<SocialStoreState>()(
             updatedAt: new Date().toISOString(),
           };
           set((s) => ({ moderationCases: [item, ...s.moderationCases] }));
-          void persistModerationCaseToSupabase(item);
+          const pending=Promise.resolve(persistModerationCaseToSupabase(item)).catch(()=>false).then(ok=>{
+            reports.delete(item.id);
+            if (get().activeScopeUserId!==item.reporterId) return false;
+            if (!ok) set(s=>({moderationCases:s.moderationCases.filter(c=>c.id!==item.id || c.workflowStatus!=='pending_review')}));
+            return ok;
+          });
+          reports.set(item.id,pending);
           return item;
         },
 
@@ -3006,19 +3170,23 @@ export const useSocialStore = create<SocialStoreState>()(
           (d) => !LEGACY_FAKE_DOC_IDS.has(d.id)
         );
 
+        if (savedId) {
+          userSlices[savedId] = { ...(userSlices[savedId] ?? emptyScopedSlice(savedId)), content: {
+            ...emptyContent(), ...contentOf({ ...currentState, ...persisted }),
+            follows: cleanFollows, friendRequests: cleanFriendRequests, posts: cleanPosts,
+            communities: cleanCommunities.length ? cleanCommunities : STARTER_COMMUNITIES,
+            adminDocuments: cleanDocs,
+          } };
+        }
         return {
           ...currentState,
           ...persisted,
           activeScopeUserId: scope,
           userSlices,
           profilesById: cleanProfiles,
-          follows: cleanFollows,
-          friendRequests: cleanFriendRequests,
-          posts: cleanPosts,
-          communities: cleanCommunities.length > 0 ? cleanCommunities : STARTER_COMMUNITIES,
+          ...(userSlices[scope]?.content ?? emptyContent()),
           conversations: accountChat?.conversations ?? [],
           chatMessages: accountChat?.chatMessages ?? [],
-          adminDocuments: cleanDocs,
         };
       },
     }

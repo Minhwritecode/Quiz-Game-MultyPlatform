@@ -8,8 +8,9 @@ export async function verifyCurrentUserIsSuperadmin(): Promise<boolean> {
   if (authError || !user) return false;
   const { data, error } = await supabase
     .from('profiles')
-    .select('role')
+    .select('role,account_status,is_suspended')
     .eq('id', user.id)
     .maybeSingle();
-  return !error && data?.role === 'superadmin';
+  return !error && data?.role === 'superadmin' && !data.is_suspended && data.account_status==='active' &&
+    (await supabase.auth.getSession()).data.session?.user.id===user.id;
 }

@@ -8,8 +8,26 @@ import Svg, { Circle, Defs, Line, Path, Pattern, RadialGradient, Rect, Stop } fr
  * - Crisp SVG dot-grid + micro paper flecks across open canvas while keeping Cards smooth.
  * - Minimalist corner astrolabe & scroll geometry watermark for Papyrus brand character.
  */
-export const PapyrusBackdrop = memo(function PapyrusBackdrop({ isDark }: { isDark: boolean }) {
+export const PapyrusBackdrop = memo(function PapyrusBackdrop({ isDark, notebook }: { isDark: boolean; notebook?: boolean }) {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  if (notebook) {
+    const grid = 'ivory-grid-' + uid;
+    const ink = isDark ? '#CBD9FF' : '#294573';
+    return (
+      <View pointerEvents="none" style={StyleSheet.absoluteFill} aria-hidden importantForAccessibility="no-hide-descendants">
+        <Svg width="100%" height="100%">
+          <Defs>
+            <Pattern id={grid} width={48} height={48} patternUnits="userSpaceOnUse">
+              <Path d="M0 0H48 M0 24H48 M0 0V48 M24 0V48" stroke={ink} strokeWidth={0.8} opacity={0.055}/>
+              <Path d="M7 10l3 -1 M34 39l2 1 M17 29h1" stroke={ink} opacity={0.045}/>
+              <Circle cx={24} cy={24} r={1} fill={ink} opacity={0.08}/>
+            </Pattern>
+          </Defs>
+          <Rect width="100%" height="100%" fill={'url(#' + grid + ')'}/>
+        </Svg>
+      </View>
+    );
+  }
   const dotPatternId = `papyrus-dot-${uid}`;
   const copperGlowId = `papyrus-copper-${uid}`;
   const lapisGlowId = `papyrus-lapis-${uid}`;

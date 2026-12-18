@@ -1,5 +1,6 @@
 import { createElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AppState,
   Animated,
   Image,
   Modal,
@@ -14,7 +15,7 @@ import {
 } from 'react-native';
 import { AppIcon } from '@/shared/AppIcon';
 import { useRouter } from 'expo-router';
-import { formatStoryElapsedVi, STORY_GRADIENTS, type ScholarStory } from '../domain/models';
+import { isStoryActive24h, STORY_TTL_MS, formatStoryElapsedVi, STORY_GRADIENTS, type ScholarStory } from '../domain/models';
 import { useCommunityStore } from '../state/useCommunityStore';
 import { useAuthStore } from '@/core/state/useAuthStore';
 import { useSocialStore } from '@/features/social/state/useSocialStore';
@@ -56,7 +57,24 @@ export function StoryViewerModal({
   onReact: (storyId: string, emoji: string) => void;
   onDirectMessage?: (author: { id: string; name: string; replyText?: string }) => void;
 }) {
-  const slideList = stories && stories.length > 0 ? stories : story ? [story] : [];
+  const current = useCommunityStore(s => s.stories);
+  const [, refresh] = useState(0);
+  const requested = stories?.length ? stories : story ? [story] : [];
+  const slideList = requested.flatMap(({ id }) => {
+    const item = current.find(s => s.id === id);
+    return item && (item.pinnedOnProfile || isStoryActive24h(item)) ? [item] : [];
+  });
+  const expires = slideList.reduce((next, item) => {
+    if (item.pinnedOnProfile) return next;
+    const expiry = Date.parse(item.expiresAt ?? '');
+    return Math.min(next, Number.isFinite(expiry) ? expiry : Date.parse(item.createdAt) + STORY_TTL_MS);
+  }, Infinity);
+  useEffect(() => {
+    if (!slideList.length && requested.length) onClose();
+    if (!Number.isFinite(expires)) return;
+    const timer = setTimeout(() => refresh(n => n + 1), Math.max(1, expires - Date.now()));
+    return () => clearTimeout(timer);
+  }, [expires, onClose, slideList.length, requested.length]);
   if (slideList.length === 0) return null;
   const firstUnreadIdx = slideList.findIndex(
     (s) => s.authorId !== viewerId && (!Array.isArray(s.viewedByIds) || !s.viewedByIds.includes(viewerId))
@@ -69,7 +87,7 @@ export function StoryViewerModal({
         : slideList[0]?.authorId === viewerId
           ? slideList.length - 1
           : 0;
-  const groupKey = `${slideList.map((s) => s.id).join('|')}::${defaultIdx}`;
+  const groupKey = `${slideList.map((s) => s.id).join('|')}::${viewerId}`;
   return (
     <StoryViewerModalInner
       key={groupKey}
@@ -128,8 +146,7 @@ function StoryViewerModalInner({
     onMarkViewedRef.current = onMarkViewed;
   }, [onMarkViewed]);
 
-  const rawSlide = slides[activeIndex] ?? slides[0]!;
-  const story = storeStories.find((s) => s.id === rawSlide.id) ?? rawSlide;
+  const story = slides[activeIndex] ?? slides[0]!;
   const isOwnStory = Boolean(viewerId && viewerId !== 'guest' && story.authorId === viewerId);
   const safeAuthorName = story.authorName?.trim() || 'Thành viên Papyrus';
   const safeGrad: [string, string] =
@@ -216,7 +233,15 @@ function StoryViewerModalInner({
       : null;
   const isVideo = Boolean((story.mediaType === 'video' || story.videoUri) && !videoFailedForSlide);
   const isWebVideo = Boolean(isVideo && activePlayableVideo && Platform.OS === 'web');
-  const effectivePaused = paused || inspectorOpen || replyFocused || replyText.trim().length > 0;
+  const [background,setBackground] = useState(AppState.currentState !== 'active');
+  const replyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const replying = useRef(false);
+  const elapsed = useRef({id:'',ms:0});
+  useEffect(()=>{
+    const sub = AppState.addEventListener('change',status=>setBackground(status!=='active'));
+    return ()=>{ sub.remove(); clearTimeout(replyTimer.current); };
+  },[]);
+  const effectivePaused = background || paused || inspectorOpen || replyFocused || replyText.trim().length > 0;
   const elapsedLabel = formatStoryElapsedVi(story.createdAt);
 
   const goNext = useCallback(() => {
@@ -276,18 +301,22 @@ function StoryViewerModalInner({
     const slideDurationMs = isVideo
       ? Math.max(6000, (story.durationSec ?? 15) * 1000)
       : 6500;
-    progressAnim.setValue(0);
+    if (elapsed.current.id!==story.id) {
+      elapsed.current = {id:story.id,ms:0};
+      progressAnim.setValue(0);
+    }
+    const started = Date.now();
     const anim = Animated.timing(progressAnim, {
       toValue: 1,
-      duration: slideDurationMs,
+      duration: Math.max(0,slideDurationMs-elapsed.current.ms),
       useNativeDriver: false,
     });
     anim.start(({ finished }) => {
       if (finished) goNext();
     });
-    return () => anim.stop();
+    return () => { elapsed.current.ms += Date.now()-started; anim.stop(); };
   }, [
-    activeIndex,
+    story.id, activeIndex,
     activePlayableVideo,
     effectivePaused,
     goNext,
@@ -324,6 +353,10 @@ function StoryViewerModalInner({
   }, [activePlayableVideo, effectivePaused, isWebVideo, muted, reduceMotion, story.id]);
 
   const handleSendStoryReply = () => {
+    if (replying.current || !storeStories.some(s=>s.id===story.id && (s.pinnedOnProfile || isStoryActive24h(s)))) {
+      setReplySentBanner('Tin này không còn khả dụng.');
+      return;
+    }
     const clean = replyText.trim();
     if (!clean || !viewerId || viewerId === 'guest') return;
     const authUser = useAuthStore.getState().user;
@@ -339,19 +372,20 @@ function StoryViewerModalInner({
       : story.mediaType === 'video'
         ? 'Tin video'
         : 'Tin ảnh';
-    if (conv) {
-      socialState.sendChatMessage({
+    if (!conv) { setReplySentBanner('Không thể gửi phản hồi.'); return; }
+    const pending = socialState.sendChatMessage({
         conversationId: conv.id,
         senderId: viewerId,
         senderName,
         senderAvatar,
         text: `[Phản hồi Tin 24h · ${storyHint}]\n${clean}`,
       });
-    }
+    if (!pending) { setReplySentBanner('Không thể gửi phản hồi.'); return; }
+    replying.current = true;
     setReplyText('');
     setReplyFocused(false);
-    setReplySentBanner(`Đã gửi phản hồi cho ${safeAuthorName}`);
-    setTimeout(() => setReplySentBanner(null), 3200);
+    setReplySentBanner('Đang gửi. Xem trạng thái trong Tin nhắn.');
+    replyTimer.current = setTimeout(() => { replying.current=false; setReplySentBanner(null); }, 1500);
   };
 
   const triggerEmojiBurst = (emo: string) => {
@@ -1049,7 +1083,7 @@ function StoryComposerModalInner({
         thumbnailUri: thumbnailUri || imageUri,
       };
       const readyMedia = await prepareStoryMedia(draft);
-      onPublish({
+      await onPublish({
         text: text.trim(),
         subtext: subtext.trim(),
         gradient: activeGrad.colors,

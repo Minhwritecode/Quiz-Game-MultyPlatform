@@ -73,3 +73,19 @@ it('keeps a cached public URL out of the viewer when the message is no longer vi
   await expect(lookup(false)).resolves.toBeNull();
   expect(sign).not.toHaveBeenCalled();
 });
+
+it('does not sign references crossing conversation boundaries', async () => {
+  await expect(resolveMessageAttachment('papyrus-chat://other/img','room','msg','img',false)).resolves.toBeNull();
+  expect(sign).not.toHaveBeenCalled();
+});
+
+it('fails closed on private upload failure or invalid MIME', async () => {
+  const item = {id:'photo',kind:'image' as const,uri:'blob:local'};
+  const save = () => storeChatMedia('room','sender','message',[item]);
+  for (const type of ['text/html','image/png']) {
+    (expoFetch as jest.Mock).mockResolvedValue({ok:true,arrayBuffer:async()=>new ArrayBuffer(4),headers:{get:()=>type}});
+    upload.mockResolvedValue({error:new Error('denied')});
+    await expect(save()).rejects.toThrow();
+  }
+  expect(upload).toHaveBeenCalledTimes(1);
+});

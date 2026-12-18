@@ -1,0 +1,41 @@
+# Fixture returns one valid question and partial completion.
+# Signed-in test account, disposable backend and unique RUN_ID only.
+appId: ${APP_ID}
+---
+- launchApp
+- openLink: ${APP_SCHEME}://create/scan
+- scrollUntilVisible:
+    element:
+      id: source-text
+- tapOn:
+    id: source-text
+- inputText: "Water evaporates into vapor. Condensation forms clouds. Precipitation brings rain. Runoff flows into rivers. Infiltration moves water into soil."
+- hideKeyboard
+- tapOn:
+    id: source-continue
+- tapOn:
+    id: set-title
+- inputText: Cycle ${RUN_ID}
+- hideKeyboard
+- tapOn:
+    id: set-subject
+- inputText: Science
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: generate-ai
+- tapOn:
+    id: generate-ai
+- extendedWaitUntil:
+    visible:
+      id: question-0-content
+    timeout: 80000
+- assertNotVisible:
+    id: question-1-content
+- scrollUntilVisible:
+    direction: UP
+    element:
+      id: save-question-set
+- tapOn:
+    id: save-question-set
+- assertVisible: "Cycle ${RUN_ID}"

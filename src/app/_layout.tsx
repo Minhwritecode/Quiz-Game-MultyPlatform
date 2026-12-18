@@ -1,3 +1,4 @@
+import { safeNotificationRoute } from '@/features/notifications/notificationRoute';
 import { AssistantWidget } from '@/features/assistant/presentation/AssistantWidget';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Stack, usePathname, useRouter, type ErrorBoundaryProps } from 'expo-router';
@@ -25,14 +26,15 @@ import { PapyrusMorphLoader } from '@/shared/PapyrusLoader';
 import { PapyrusSplash3D } from '@/shared/visuals/PapyrusSplash3D';
 import { OnboardingIllusionModal } from '@/features/onboarding/presentation/OnboardingIllusionModal';
 import {
-  dispatchExternalNotification,
   dispatchPendingNotificationPush,
   registerDevicePushTokenIfPermitted,
+  watchNativePush,
   registerScholarPresence,
   subscribeCommunityRealtime,
   subscribeRealtimeAdminGifts,
   subscribeRealtimeUserNotifications,
   touchCurrentDeviceSession,
+  gameApi,
 } from '@/composition/platform';
 import { useNotificationStore } from '@/features/notifications/state/useNotificationStore';
 import { palettes, spacing } from '@/core/theme/tokens';
@@ -69,12 +71,19 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 function RootLayout() {
   const router = useRouter();
   const pathname = usePathname();
+  const inRoom = pathname.startsWith('/multiplayer/');
+  const previousRoom=useRef(inRoom);
+  useEffect(()=>{
+    if (previousRoom.current && !inRoom) gameApi.resetSession();
+    previousRoom.current=inRoom;
+  },[inRoom]);
   const pathnameRef = useRef(pathname);
   pathnameRef.current = pathname;
 
   const authUser = useAuthStore((s) => s.user);
   const authStatus = useAuthStore((s) => s.status);
   const guestEntered = useAuthStore((s) => s.guestEntered);
+  useEffect(() => () => gameApi.resetSession(), [authUser?.id]);
   const authScope = authUser?.id ?? 'guest';
   const onboardingVisible = useOnboardingStore((s) => s.visible);
   const checkOnboardingForUser = useOnboardingStore((s) => s.checkAndTriggerForUser);
@@ -173,6 +182,7 @@ function RootLayout() {
     usePapyrusStore.getState().switchAccountScope(authScope);
     useStreakStore.getState().switchAccountScope(authScope);
     useMembershipStore.getState().switchAccountScope(authScope);
+    useCommunityStore.getState().switchAccountScope(authScope);
     useSocialStore.getState().switchAccountScope(authScope);
 
     if (authUser?.id) {
@@ -190,7 +200,7 @@ function RootLayout() {
       void useMembershipStore.getState().hydrateFromCloud();
       void useSocialStore.getState().syncCloudDirectory();
       void touchCurrentDeviceSession().then((res) => {
-        if (res.revoked) {
+        if (res.revoked && useAuthStore.getState().user?.id === authScope) {
           useAuthStore.getState().clear();
           void dependencies.auth.signOut();
           router.replace('/auth');
@@ -215,15 +225,17 @@ function RootLayout() {
   // - Incoming message/notification while INSIDE app on another screen: NO sound, drop down sleek banner!
   useEffect(() => {
     if (process.env.NODE_ENV === 'test') return;
-    return subscribeCommunityRealtime((ev) => {
-      const store = useCommunityStore.getState();
-      if (ev.type === 'new-post') {
-        store.ingestRealtimePost(ev.post);
-      } else if (ev.type === 'new-story') {
-        store.ingestRealtimeStory(ev.story);
-      }
+    if (!authUser?.id) return;
+    let refresh: ReturnType<typeof setTimeout> | undefined;
+    const stop = subscribeCommunityRealtime(() => {
+      if (refresh) return;
+      refresh = setTimeout(() => {
+        refresh = undefined;
+        if (useAuthStore.getState().user?.id === authScope) void useSocialStore.getState().syncCloudDirectory();
+      }, 300);
     });
-  }, []);
+    return () => { stop(); clearTimeout(refresh); };
+  }, [authScope, authUser?.id]);
 
   useEffect(() => {
     const uid = authUser?.id;
@@ -233,15 +245,15 @@ function RootLayout() {
       if (!currentAccount() || !useSocialStore.getState().receiveChatDelivery(uid, event)) return;
       const title = `💬 Tin nhắn mới từ ${event.message.senderName}`;
       const body = event.message.text.slice(0, 120);
-      if (!isAppActivelyForegrounded()) {
-        sfx.playIncomingAlert();
-        void dispatchExternalNotification(title, body, currentAccount);
-      } else if (!pathnameRef.current.startsWith('/messages')) {
+      // Background delivery comes from the durable push queue, never a second local notification.
+      if (isAppActivelyForegrounded() && !pathnameRef.current.startsWith('/messages') && !useNotificationStore.getState().quietModeEnabled) {
         useRouteRefreshStore.getState().showDropBanner({
           kind: 'message', title, body, recipientId: uid,
           actionRoute: '/messages', actionParams: { convId: event.conversation.id },
         });
       }
+    },online=>{
+      if (currentAccount()) useSocialStore.setState({chatConnection:online?'online':'offline'});
     });
     return () => {
       unsubscribe();
@@ -273,23 +285,26 @@ function RootLayout() {
     const unsubscribe = subscribeRealtimeUserNotifications(uid, (notification) => {
       if (!active || !isCurrentAccount() || pathnameRef.current.startsWith('/admin')) return;
       const store = useNotificationStore.getState();
+      if (notification.actorId===uid || (notification.userId && notification.userId!==uid) ||
+        useSocialStore.getState().relations.some(r=>r.type==='block' && r.actorId===uid && r.targetId===notification.actorId)) return;
       const alreadyReceived = store.notifications.some((item) => item.id === notification.id);
       store.pushNotification({
         id: notification.id,
+        actorId: notification.actorId,
         recipientId: notification.userId ?? 'all',
         kind: notification.kind,
         title: notification.title,
         body: notification.body,
-        actionRoute: notification.actionRoute,
+        actionRoute: safeNotificationRoute(notification.actionRoute) ?? '/',
         read: notification.read,
         createdAt: notification.createdAt,
-      }, !isAppActivelyForegrounded());
-      if (alreadyReceived || !isAppActivelyForegrounded() || pathnameRef.current.startsWith('/admin')) return;
+      }, false);
+      if (notification.kind==='message' || store.quietModeEnabled || alreadyReceived || !isAppActivelyForegrounded() || pathnameRef.current.startsWith('/admin')) return;
       useRouteRefreshStore.getState().showDropBanner({
-        kind: 'notification',
+        kind: 'notification', recipientId:uid,
         title: notification.title,
         body: notification.body,
-        actionRoute: notification.actionRoute,
+        actionRoute: safeNotificationRoute(notification.actionRoute) ?? '/',
       });
     });
     return () => {
@@ -310,11 +325,16 @@ function RootLayout() {
   useEffect(() => {
     if (!authUser?.id || process.env.NODE_ENV === 'test') return;
     let active = true;
-    void registerDevicePushTokenIfPermitted().then(() => {
-      if (active) void dispatchPendingNotificationPush();
+    const uid=authUser.id;
+    const cleanup=watchNativePush(uid, target=>{
+      const route=safeNotificationRoute(target);
+      if (active && route && useAuthStore.getState().user?.id===uid) router.push(route as '/');
     });
-    return () => { active = false; };
-  }, [authUser?.id]);
+    void registerDevicePushTokenIfPermitted().then(() => {
+      if (active && useAuthStore.getState().user?.id===uid) void dispatchPendingNotificationPush();
+    });
+    return () => { active = false; cleanup(); };
+  }, [authUser?.id,router]);
 
   useEffect(() => {
     if (process.env.NODE_ENV === 'test') return;

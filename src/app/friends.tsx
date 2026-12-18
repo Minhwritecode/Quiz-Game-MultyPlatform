@@ -21,9 +21,9 @@ export default function FriendsScreen() {
   }, [params.addFriend, user]);
 
   return (
-    <Screen bottomNav>
+    <Screen maxWidth={880} bottomNav>
       <TopBar
-        title="Tìm Bạn Bè & Kết Nối"
+        title="Bạn bè"
         action={
           <Pressable
             accessibilityRole="button"
@@ -39,7 +39,7 @@ export default function FriendsScreen() {
             }}
           >
             <AppIcon name="trophy" size={14} color={palette.gold} />
-            <Text style={{ fontSize: 11.5, fontWeight: '800', color: palette.gold }}>Bảng xếp hạng</Text>
+            <Text style={{ fontSize: 11.5, fontWeight: '800', color: palette.gold }}>Xếp hạng</Text>
           </Pressable>
         }
       />

@@ -1,4 +1,4 @@
-import { fetchSocialHydrationSnapshot } from '@/composition/social';
+import { persistSocialPostToSupabase, persistChatMessageToSupabase, fetchSocialHydrationSnapshot } from '@/composition/social';
 import { answerLocally } from '@/features/assistant/data/localTutor';
 import {
   groupStoriesByAuthor,
@@ -112,6 +112,10 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
     expect(store.receiveChatDelivery('bob', event)).toBe(true);
     expect(store.receiveChatDelivery('bob', event)).toBe(false);
     expect(useSocialStore.getState().chatMessages).toHaveLength(1);
+    expect(useSocialStore.getState().conversations[0]?.unreadByUserIds.bob).toBe(1);
+    store.markConversationRead(conversation.id, 'bob');
+    expect(store.receiveChatDelivery('bob', event)).toBe(false);
+    expect(useSocialStore.getState().conversations[0]?.unreadByUserIds.bob).toBe(0);
     store.switchAccountScope('carol');
     expect(store.receiveChatDelivery('bob', event)).toBe(false);
     expect(store.receiveChatDelivery('carol', event)).toBe(false);
@@ -224,6 +228,7 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
     const comm = useCommunityStore.getState();
     const now = Date.now();
 
+    useCommunityStore.setState({owner:'user-minh'});
     const st1 = comm.addStory({
       authorId: 'user-minh',
       authorName: 'Minh',
@@ -243,6 +248,7 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
       durationSec: 60,
       gradient: ['#065F46', '#0284C7'],
     })!;
+    useCommunityStore.setState({owner:'user-lan'});
     const stOther = comm.addStory({
       authorId: 'user-lan',
       authorName: 'Lan',
@@ -272,6 +278,7 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
 
     // Owner pins `st2` onto their Profile -> only `user-minh` sees/owns it, never leaking to `user-lan`
     expect(comm.togglePinStoryOnProfile(st2.id, 'user-lan')).toBe(false);
+    useCommunityStore.setState({owner:'user-minh'});
     expect(comm.togglePinStoryOnProfile(st2.id, 'user-minh')).toBe(true);
     const updatedSt2 = useCommunityStore.getState().stories.find((s) => s.id === st2.id)!;
     expect(updatedSt2.pinnedOnProfile).toBe(true);
@@ -280,6 +287,7 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
     const refBefore = useCommunityStore.getState().stories;
     comm.markStoryViewed(st1.id, 'user-minh');
     expect(useCommunityStore.getState().stories).toBe(refBefore);
+    useCommunityStore.setState({owner:'user-lan'});
     comm.markStoryViewed(st1.id, 'user-lan');
     expect(
       useCommunityStore.getState().stories.find((s) => s.id === st1.id)!.viewedByIds
@@ -360,6 +368,11 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
     expect(u1.id).not.toBe(u2.id);
     expect(u1.major).not.toBe(u2.major);
 
+    store.joinOrLeaveCommunity('comm-software-ai', {
+      id: 'user-khanh-1',
+      name: 'Khánh Linh',
+      avatar: null,
+    });
     const post = store.createSocialPost({
       authorId: 'user-khanh-1',
       authorName: 'Khánh Linh',
@@ -367,11 +380,6 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
       communityId: 'comm-software-ai',
       threadParts: ['Kiến trúc hệ thống phân tán'],
     })!;
-    store.joinOrLeaveCommunity('comm-software-ai', {
-      id: 'user-khanh-1',
-      name: 'Khánh Linh',
-      avatar: null,
-    });
     store.addThreadedReply({
       postId: post.id,
       parentCommentId: null,
@@ -422,6 +430,7 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
       isPrivateAccount: true,
     });
 
+    useSocialStore.setState({activeScopeUserId:'user-bob'});
     const bobPost = store.createSocialPost({
       authorId: 'user-bob',
       authorName: 'Bob Lê',
@@ -429,8 +438,10 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
       threadParts: ['Bài viết công khai của Bob'],
     })!;
 
+    useSocialStore.setState({activeScopeUserId:'user-alice'});
     expect(store.toggleFollowUser('user-alice', 'user-bob')).toBe('followed');
     expect(store.toggleFollowUser('user-alice', 'user-priv')).toBe('requested');
+    useSocialStore.setState({activeScopeUserId:'user-priv'});
     store.respondFollowRequest('user-priv', 'user-alice', true);
     expect(
       useSocialStore
@@ -439,10 +450,12 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
         ?.status
     ).toBe('accepted');
 
+    useSocialStore.setState({activeScopeUserId:'user-alice'});
     store.sendFriendRequest('user-alice', 'user-bob');
     const req = useSocialStore
       .getState()
       .friendRequests.find((r) => r.senderId === 'user-alice' && r.receiverId === 'user-bob')!;
+    useSocialStore.setState({activeScopeUserId:'user-bob'});
     store.respondFriendRequest(req.id, true);
 
     let s = useSocialStore.getState();
@@ -455,6 +468,7 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
       })
     ).toBe(true);
 
+    useSocialStore.setState({activeScopeUserId:'user-alice'});
     store.toggleUserRelation('user-alice', 'user-bob', 'block');
     s = useSocialStore.getState();
     const graphAfterBlock = {
@@ -469,7 +483,7 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
     expect(canViewerReplyToPost(bobPost, 'user-alice', graphAfterBlock)).toBe(false);
   });
 
-  it('Section 5 & 16.5: Draft auto-save isolation, Edit History, Scheduled publish, Ghost expiry & Anonymous masking', () => {
+  it('Section 5 & 16.5: Draft auto-save isolation, Edit History, Scheduled publish, Ghost expiry & Anonymous masking', async () => {
     const store = useSocialStore.getState();
 
     store.switchAccountScope('user-a');
@@ -503,6 +517,8 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
     expect(guestSlice.favouritePostIds).toHaveLength(0);
 
     const futureSchedule = new Date(Date.now() + 60_000).toISOString();
+    useSocialStore.setState({activeScopeUserId:'user-a'});
+    jest.mocked(persistSocialPostToSupabase).mockResolvedValueOnce(true);
     const scheduled = store.createSocialPost({
       authorId: 'user-a',
       authorName: 'User A',
@@ -549,6 +565,7 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
     const modView = projectSafePostForViewer(anon, 'admin-1', true);
     expect(modView.authorName).toContain('User A Thật');
 
+    await store.waitForPost(scheduled.id);
     expect(store.editSocialPost(scheduled.id, 'user-a', ['Nội dung cập nhật v2'])).toBe(true);
     const edited = useSocialStore.getState().posts.find((p) => p.id === scheduled.id)!;
     expect(edited.threadParts[0]).toBe('Nội dung cập nhật v2');
@@ -566,6 +583,7 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
     store.ensureUserProfile({ id: 'author-1', displayName: 'Minh Quân', major: 'CNTT' });
     store.ensureUserProfile({ id: 'voter-1', displayName: 'Hải Anh', major: 'CNTT' });
 
+    useSocialStore.setState({activeScopeUserId:'author-1'});
     const pollPost = store.createSocialPost({
       authorId: 'author-1',
       authorName: 'Minh Quân',
@@ -649,6 +667,7 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
 
   it('Section 13 & 14.8: Moderation workflow + Appeals restoration + Admin Document Gift distribution & Audit Logs', async () => {
     const store = useSocialStore.getState();
+    useSocialStore.setState({activeScopeUserId:'user-haianh'});
     const targetPost = store.createSocialPost({
       authorId: 'user-haianh',
       authorName: 'Hải Anh',
@@ -658,6 +677,7 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
       threadParts: ['Lời giải chi tiết đề thi thử'],
     })!;
 
+    useSocialStore.setState({activeScopeUserId:'user-minhquan'});
     const modCase = store.submitModerationReport({
       reporterId: 'user-minhquan',
       reporterName: 'Minh Quân',
@@ -716,4 +736,106 @@ describe('Papyrus v3.0 — Real Data Social Platform, 24h Grouped Stories & Gues
     expect(gifted?.giftHistory).toHaveLength(1);
     expect(useSocialStore.getState().auditLogs.length).toBeGreaterThanOrEqual(3);
   });
+});
+
+it('lets the remaining member send a message in a direct conversation', () => {
+  const store = useSocialStore.getState();
+  store.switchAccountScope('remaining');
+  const room = store.openOrCreateDirectConversation(
+    { id: 'remaining', name: 'Me', avatar: null }, { id: 'former', name: 'Peer' }
+  )!;
+  useSocialStore.setState({ conversations: [{ ...room, memberIds: ['remaining'] }] });
+  expect(store.sendChatMessage({
+    conversationId: room.id, senderId: 'remaining', senderName: 'Me', senderAvatar: null, text: 'Note',
+  })).not.toBeNull();
+});
+
+it('rejects forged messages and retries a failed send with the original ID', async () => {
+  const store = useSocialStore.getState();
+  store.switchAccountScope('send-test');
+  const conv = store.openOrCreateDirectConversation({id:'send-test',name:'Me',avatar:null},{id:'recipient',name:'Peer'})!;
+  const input = {conversationId:conv.id, senderId:'send-test',senderName:'Me',senderAvatar:null,text:'Hi'};
+  expect(store.sendChatMessage({...input,senderId:'fake'})).toBeNull();
+  expect(store.sendChatMessage({...input,text:'  '})).toBeNull();
+  expect(store.sendChatMessage({...input,conversationId:'unknown'})).toBeNull();
+  const api = jest.mocked(persistChatMessageToSupabase);
+  api.mockClear().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(true);
+  const msg = store.sendChatMessage(input)!;
+  const messages = () => useSocialStore.getState().chatMessages.filter(m=>m.id === msg.id);
+  expect(messages()[0]?.deliveryStatus).toBe('sending');
+  await Promise.resolve(); await Promise.resolve();
+  expect(messages()[0]?.deliveryStatus).toBe('failed');
+  store.retryChatMessage(msg.id,input.senderId);
+  store.retryChatMessage(msg.id,input.senderId);
+  await Promise.resolve(); await Promise.resolve();
+  expect(messages()).toHaveLength(1);
+  expect(messages()[0]?.deliveryStatus).toBe('sent');
+  expect(api.mock.calls.map(([,m])=>m.id)).toEqual([msg.id,msg.id]);
+
+  api.mockResolvedValueOnce(true);
+  const interrupted = store.sendChatMessage({...input,text:'Another message'})!;
+  store.switchAccountScope('guest');
+  expect(useSocialStore.getState().chatMessages).toEqual([]);
+  store.switchAccountScope('send-test');
+  await Promise.resolve(); await Promise.resolve();
+  expect(useSocialStore.getState().chatMessages.find(m=>m.id===interrupted.id)?.deliveryStatus).toBe('failed');
+});
+
+it('checks active author and rolls back rejected edits and deletes', async () => {
+  const s = useSocialStore.getState();
+  s.switchAccountScope('author-test');
+  const input = {authorId:'author-test',authorName:'Author',authorAvatar:null,threadParts:['original']};
+  expect(s.createSocialPost({...input,authorId:'forged'})).toBeNull();
+  expect(s.createSocialPost({...input,threadParts:['  ']})).toBeNull();
+  jest.mocked(persistSocialPostToSupabase).mockResolvedValueOnce(true);
+  const post = s.createSocialPost(input)!;
+  expect(await s.waitForPost(post.id)).toBe(true);
+  expect(s.editSocialPost(post.id,'other',['hijack'])).toBe(false);
+  expect(s.editSocialPost(post.id,input.authorId,['edited'])).toBe(true);
+  expect(await s.waitForPost(post.id)).toBe(false);
+  expect(useSocialStore.getState().posts[0]?.threadParts).toEqual(['original']);
+  s.deleteOrArchivePost(post.id,input.authorId,'delete');
+  expect(await s.waitForPost(post.id)).toBe(false);
+  expect(useSocialStore.getState().posts[0]?.lifecycleStatus).toBe('published');
+});
+
+it('requires the pending receiver and prevents duplicate, cross and blocked requests', () => {
+  const s=useSocialStore.getState();
+  s.switchAccountScope('requester');
+  s.sendFriendRequest('requester','requester');
+  s.sendFriendRequest('requester','peer');
+  s.sendFriendRequest('requester','peer');
+  const request=useSocialStore.getState().friendRequests[0]!;
+  expect(useSocialStore.getState().friendRequests).toHaveLength(1);
+  s.respondFriendRequest(request.id,true);
+  expect(useSocialStore.getState().friendRequests[0]?.status).toBe('pending');
+  useSocialStore.setState({activeScopeUserId:'peer'});
+  s.sendFriendRequest('peer','requester');
+  expect(useSocialStore.getState().friendRequests).toHaveLength(1);
+  s.respondFriendRequest(request.id,false);
+  s.respondFriendRequest(request.id,true);
+  expect(useSocialStore.getState().friendRequests[0]?.status).toBe('rejected');
+  s.toggleUserRelation('peer','requester','block');
+  expect(s.openOrCreateDirectConversation({id:'peer',name:'P',avatar:null},{id:'requester',name:'R'})).toBeNull();
+  s.sendFriendRequest('peer','requester');
+  expect(useSocialStore.getState().friendRequests).toHaveLength(0);
+  s.toggleUserRelation('peer','requester','block');
+  expect(useSocialStore.getState().friendRequests).toHaveLength(0);
+});
+
+it('normalizes Vietnamese, whitespace and short non-Latin search terms',()=>{
+  expect(matchesVietnameseSearch('Đa    nền tảng','  DA NEN  ')).toBe(true);
+  expect(matchesVietnameseSearch('日本語 入門','日本')).toBe(true);
+});
+
+it('rolls back rejected follow and friendship without dropping other peers', async () => {
+  const s = useSocialStore.getState();
+  s.switchAccountScope('rollback-actor');
+  s.sendFriendRequest('rollback-actor','peer');
+  s.toggleFollowUser('rollback-actor','peer');
+  expect(useSocialStore.getState().follows).toHaveLength(1);
+  expect(useSocialStore.getState().friendRequests).toHaveLength(1);
+  await Promise.resolve(); await Promise.resolve();
+  expect(useSocialStore.getState().follows).toHaveLength(0);
+  expect(useSocialStore.getState().friendRequests).toHaveLength(0);
 });

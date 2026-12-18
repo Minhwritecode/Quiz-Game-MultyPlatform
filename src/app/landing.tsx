@@ -104,6 +104,7 @@ export default function LandingShowcaseScreen() {
   const [quickRoomCode, setQuickRoomCode] = useState('');
   const [interactive3D, setInteractive3D] = useState(false);
   const tier = useMembershipStore((s) => s.tier);
+  const demo = useMembershipStore(s=>s.activeUserId==='guest');
   const toggleTier = useMembershipStore((s) => s.toggleTier);
 
   const handleQuickJoin = () => {
@@ -121,11 +122,11 @@ export default function LandingShowcaseScreen() {
 
       <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
         {/* ── 1. MODERN QUEST ARENA HERO + 3D ASTROLABE STAGE ── */}
-        <Card color={palette.indigo} style={[styles.heroCard, isWide && styles.heroCardWide]}>
+        <Card color="#19397E" style={[styles.heroCard, isWide && styles.heroCardWide]}>
           <View style={styles.heroCopy}>
             <View style={styles.badgeRow}>
-              <Badge tone="reward">✦ Modern Quest Arena</Badge>
-              <Badge tone="success">AI + 3D Interactive</Badge>
+              <Badge tone="reward">Papyrus</Badge>
+              <Badge tone="success">Quiz trực tuyến</Badge>
             </View>
 
             <Text
@@ -139,7 +140,7 @@ export default function LandingShowcaseScreen() {
                 },
               ]}
             >
-              Đấu trường Trắc nghiệm Trí tuệ & Lập trình Trực tuyến
+              Thử sức cùng bạn bè
             </Text>
 
             <Text style={[typography.body, { color: '#E0E7FF', marginTop: spacing.sm, lineHeight: 22 }]}>
@@ -225,7 +226,7 @@ export default function LandingShowcaseScreen() {
               <Text style={[typography.caption, { color: palette.indigo, fontWeight: '800' }]}>
                 TypeScript · PvP Vòng 01
               </Text>
-              <Badge tone="success">● Mô phỏng trực tiếp</Badge>
+              <Badge tone="success">Phòng minh họa</Badge>
             </View>
 
             <Text style={[typography.title, { color: palette.ink, fontSize: 16, marginVertical: spacing.xs }]}>
@@ -409,8 +410,9 @@ export default function LandingShowcaseScreen() {
             <Badge tone={tier === 'archmage' ? 'reward' : 'neutral'}>
               {tier === 'archmage' ? '👑 Bạn đang dùng VIP Archmage' : '📜 Gói hiện tại: Học Giả Free'}
             </Badge>
-            <Button variant={tier === 'archmage' ? 'secondary' : 'reward'} icon="sparkles" onPress={toggleTier}>
-              {tier === 'archmage' ? 'Chuyển về Free (Demo)' : 'Trải nghiệm VIP ngay'}
+            <Button variant={tier === 'archmage' ? 'secondary' : 'reward'} icon="sparkles" onPress={()=>demo ? toggleTier() : router.push('/profile')}>
+              {!demo ? 'Xem gói tài khoản' :
+               tier === 'archmage' ? 'Chuyển về Free (Demo)' : 'Trải nghiệm VIP (Demo)'}
             </Button>
           </View>
         </Card>

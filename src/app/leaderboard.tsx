@@ -97,13 +97,16 @@ const PlayerRow = memo(function PlayerRow({
     <Card
       style={[
         styles.playerCard,
+        { backgroundColor: player.isMe ? palette.indigoTint : palette.paperRaised },
+        (isTop1 || isTop2 || isTop3) && { borderLeftWidth: 4, borderLeftColor: rankFg },
         player.isMe ? { borderColor: palette.indigo, borderWidth: 1.75 } : undefined,
       ]}
     >
       <View style={styles.playerCardInner}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Xem hồ sơ ${player.name}`}
+          disabled={!onOpenProfile}
+          accessibilityLabel={onOpenProfile ? `Xem hồ sơ ${player.name}` : undefined}
           onPress={() => onOpenProfile?.(player.id, player.isMe)}
           style={({ pressed }) => [styles.playerMainTap, { opacity: pressed ? 0.78 : 1 }]}
         >
@@ -163,7 +166,7 @@ export default function LeaderboardScreen() {
   const eloRating = usePapyrusStore((s) => s.eloRating);
   const eloTier = getEloTier(eloRating);
   const localStreak = useStreakStore((s) => s.currentStreak);
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { width } = useWindowDimensions();
 
   const params = useLocalSearchParams<{ addFriend?: string }>();
@@ -173,6 +176,7 @@ export default function LeaderboardScreen() {
   const [timeFilter, setTimeFilter] = useState<LeaderboardTimeframe>('week');
   const [topicFilter, setTopicFilter] = useState<LeaderboardTopic>('all');
   const [page, setPage] = useState(0);
+  const [sample, setSample] = useState(false);
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [battleHistory, setBattleHistory] = useState<BattleHistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -225,6 +229,7 @@ export default function LeaderboardScreen() {
         fetchEntries(),
         dependencies.leaderboard.fetchBattleHistory(8),
       ]);
+      setSample(scope === 'global' && res.source === 'offline');
       setEntries(res.entries);
       setBattleHistory(hist);
     } catch {
@@ -232,13 +237,14 @@ export default function LeaderboardScreen() {
     } finally {
       setRefreshing(false);
     }
-  }, [fetchEntries]);
+  }, [fetchEntries, scope]);
 
   useEffect(() => {
     let active = true;
     void Promise.all([fetchEntries(), dependencies.leaderboard.fetchBattleHistory(8)])
       .then(([res, hist]) => {
         if (!active) return;
+        setSample(scope === 'global' && res.source === 'offline');
         setEntries(res.entries);
         setBattleHistory(hist);
         setLoadError('');
@@ -252,7 +258,7 @@ export default function LeaderboardScreen() {
     return () => {
       active = false;
     };
-  }, [fetchEntries]);
+  }, [fetchEntries, scope]);
 
   useFocusEffect(
     useCallback(() => {
@@ -353,22 +359,26 @@ export default function LeaderboardScreen() {
       message: `Kết bạn với ${user.displayName} trên Papyrus: ${inviteLink}`,
     }).catch(() => undefined);
   };
-  const totalPages = useMemo(() => Math.max(1, Math.ceil(entries.length / PAGE_SIZE)), [entries.length]);
+  // Offline fixtures include a simulated personal result. Keep it out of the list too.
+  const standings = useMemo(() => sample
+    ? entries.filter(entry => !entry.isMe).map((entry, index) => ({ ...entry, rank: index + 1 }))
+    : entries, [entries, sample]);
+  const totalPages = Math.max(1, Math.ceil(standings.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages - 1);
   const paged = useMemo(
-    () => entries.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE),
-    [entries, safePage]
+    () => standings.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE),
+    [standings, safePage]
   );
-  const myEntry = useMemo(() => entries.find((p) => p.isMe), [entries]);
+  const myEntry = sample ? undefined : entries.find(p => p.isMe);
   const keyExtractor = useCallback((item: LeaderboardEntry) => `${item.id}-${item.rank}`, []);
   const renderItem = useCallback(
     ({ item }: { item: LeaderboardEntry }) => (
       <PlayerRow
         player={item}
-        showAddFriend={scope === 'friends' && Boolean(user)}
+        showAddFriend={!sample && scope === 'friends' && Boolean(user)}
         addingId={addingFriendId}
         onAddFriend={(id) => void handleAddFriend(id)}
-        onOpenProfile={(id, isMe) => {
+        onOpenProfile={sample ? undefined : (id, isMe) => {
           if (isMe) {
             router.push('/profile');
           } else {
@@ -377,7 +387,7 @@ export default function LeaderboardScreen() {
         }}
       />
     ),
-    [scope, user, addingFriendId, handleAddFriend, router]
+    [scope, sample, user, addingFriendId, handleAddFriend, router]
   );
 
   return (
@@ -395,25 +405,27 @@ export default function LeaderboardScreen() {
         }
         contentContainerStyle={[
           styles.list,
-          { paddingHorizontal: spacing.lg, maxWidth: Math.min(width, 680), alignSelf: 'center', width: '100%' },
+          { paddingHorizontal: width < 400 ? 0 : spacing.lg, maxWidth: Math.min(width, 1024), alignSelf: 'center', width: '100%' },
         ]}
         renderItem={renderItem}
         ListHeaderComponent={
           <>
-            {/* Prominent TopBar + Compact Header (no duplicate OnlineStatusDot) */}
-            <TopBar title={t.leaderboard.title} />
-            <View style={styles.header}>
-              <Text style={[typography.label, { color: palette.indigo }]}>{t.leaderboard.badge}</Text>
-              <Text style={[typography.caption, { color: palette.inkMuted, marginTop: 2 }]}>
-                {t.leaderboard.sub}
-              </Text>
+            <TopBar title={language === 'vi' ? 'Bảng xếp hạng' : 'Leaderboard'} />
+            <View style={[styles.header, { backgroundColor: palette.indigoTint }]}>
+              <AppIcon name="trophy-outline" size={36} color={palette.indigo} />
+              <View style={{ flex: 1 }}>
+                <Text accessibilityRole="header" style={[typography.heading, { color: palette.indigoDeep }]}>
+                  {language === 'vi' ? 'Thành tích thi đấu' : 'Competition standings'}
+                </Text>
+                <Text style={[typography.caption, { color: palette.inkMuted }]}>{t.leaderboard.sub}</Text>
+              </View>
             </View>
 
             {/* Global vs Friends Scope Switcher */}
             <View style={[styles.tabRow, { marginBottom: spacing.sm }]}>
               {([
-                { key: 'global', label: 'Toàn cầu', icon: 'globe-outline' as const },
-                { key: 'friends', label: 'Bạn bè & Đối thủ', icon: 'people-outline' as const },
+                { key: 'global', label: language === 'vi' ? 'Toàn cầu' : 'Global', icon: 'globe-outline' as const },
+                { key: 'friends', label: language === 'vi' ? 'Bạn bè' : 'Friends', icon: 'people-outline' as const },
               ] as const).map((sc) => (
                 <Pressable
                   key={sc.key}
@@ -460,7 +472,7 @@ export default function LeaderboardScreen() {
                         gap: 4,
                         paddingHorizontal: 10,
                         paddingVertical: 4,
-                        borderRadius: radii.pill,
+                        borderRadius: 10,
                         backgroundColor: palette.indigoTint,
                       }}
                     >
@@ -597,7 +609,7 @@ export default function LeaderboardScreen() {
             ) : null}
 
             {/* Compact Timeframe Segmented Control */}
-            <View style={[styles.timeSegmentedBar, { backgroundColor: palette.paperMuted }]}>
+            <View style={[styles.timeSegmentedBar, { backgroundColor: palette.paperSoft }]}>
               {TIME_TABS.map((tab) => {
                 const active = timeFilter === tab.key;
                 return (
@@ -620,47 +632,39 @@ export default function LeaderboardScreen() {
                         { color: active ? palette.onPrimary : palette.ink, fontWeight: active ? '800' : '700' },
                       ]}
                     >
-                      {tab.label}
+                      {language === 'vi' ? tab.label : ({ week: 'Week', month: 'Month', all: 'All time' })[tab.key]}
                     </Text>
                   </Pressable>
                 );
               })}
             </View>
 
-            {/* Streak highlight card */}
-            <Card color={palette.goldTint} style={styles.streakCard}>
-              <View style={[styles.medal, { backgroundColor: palette.gold }]}>
-                <AppIcon name="flame" size={20} color={palette.onGold} />
-              </View>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={[typography.label, { color: palette.gold }]} numberOfLines={1}>
-                  {t.leaderboard.streakTitle}
-                </Text>
-                <Text style={[typography.title, { color: palette.ink, fontSize: 15, marginTop: 1 }]}>
-                  {localStreak > 0 ? `Chuỗi ${localStreak} ngày liên tiếp` : t.leaderboard.streakSub}
-                </Text>
-                <Text style={[typography.caption, { color: palette.inkMuted, marginTop: 1 }]}>
-                  {t.leaderboard.streakBonus}
-                </Text>
-              </View>
-              <Badge tone="fire">{localStreak > 0 ? `${localStreak} ngày` : '+20% XP'}</Badge>
-            </Card>
-
-            {/* My rank snapshot + ELO */}
-            {myEntry ? (
-              <Card onPress={() => router.push('/profile')} style={[styles.myRank, { borderColor: palette.indigo }]}>
-                <AppIcon name="person-circle" size={20} color={palette.indigo} />
-                <Text style={[typography.caption, { color: palette.indigo, flex: 1, fontWeight: '700' }]} numberOfLines={1}>
-                  Hạng #{myEntry.rank} · {eloTier.badge} {eloRating} ELO
-                </Text>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                  <Text style={[typography.caption, { color: palette.ink, fontWeight: '800' }]}>
-                    {myEntry.scoreLabel}
+            <View style={{ flexDirection: width >= 700 ? 'row' : 'column', gap: 8, marginBottom: 12 }}>
+              {myEntry && (
+                <Card color={palette.indigoTint} onPress={() => router.push('/profile')}
+                  containerStyle={width >= 700 ? { flex: 1 } : undefined}
+                  style={[styles.myRank, { borderColor: palette.indigoBorder }]}>
+                  <Text style={[typography.heading, { color: palette.indigo }]}>#{myEntry.rank}</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[typography.title, { color: palette.ink }]}>{myEntry.scoreLabel}</Text>
+                    <Text style={[typography.caption, { color: palette.inkMuted }]}>{eloTier.badge} {eloRating} ELO</Text>
+                  </View>
+                  <AppIcon name="chevron-forward" size={18} color={palette.indigo} />
+                </Card>
+              )}
+              {!sample && <Card style={[styles.streakCard, width >= 700 && { flex: 1 }]}>
+                <AppIcon name="flame" size={22} color={palette.gold} />
+                <View style={{ flex: 1 }}>
+                  <Text style={[typography.title, { color: palette.ink }]}>
+                    {localStreak > 0 ? (language === 'vi' ? `Chuỗi ${localStreak} ngày` : `${localStreak} day streak`) : (language === 'vi' ? 'Chưa có chuỗi ngày học' : 'No study streak yet')}
                   </Text>
-                  <AppIcon name="chevron-forward" size={14} color={palette.indigo} />
+                  <Text style={[typography.caption, { color: palette.inkMuted }]}>{language === 'vi' ? 'Chuỗi ngày học của bạn' : 'Your study streak'}</Text>
                 </View>
-              </Card>
-            ) : null}
+              </Card>}
+              {sample && <Text accessibilityLiveRegion="polite" style={[typography.body, { flexShrink: 1, color: palette.gold }]}>
+                {language === 'vi' ? 'Dữ liệu minh họa · Chưa tải được thứ hạng trực tuyến.' : 'Sample data · Live rankings unavailable.'}
+              </Text>}
+            </View>
 
             {/* Recent Personal Battle History */}
             {battleHistory.length > 0 && (
@@ -740,7 +744,7 @@ export default function LeaderboardScreen() {
             )}
 
             <Text style={[typography.title, { color: palette.ink, marginTop: spacing.md, marginBottom: spacing.sm }]}>
-              {scope === 'friends' ? 'Bảng xếp hạng bạn bè & đối thủ' : t.leaderboard.topPlayers}
+              {scope === 'friends' ? (language === 'vi' ? 'Bạn bè và đối thủ' : 'Friends and rivals') : (language === 'vi' ? 'Thứ hạng' : 'Standings')}
             </Text>
           </>
         }
@@ -818,7 +822,7 @@ export default function LeaderboardScreen() {
 
 const styles = StyleSheet.create({
   list: { paddingBottom: spacing.xxl },
-  header: { marginTop: spacing.xs, marginBottom: spacing.sm },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 18, borderRadius: 16, marginBottom: 14 },
   tabRow: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.sm },
   tab: {
     flex: 1,
@@ -826,23 +830,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingVertical: spacing.sm,
-    borderRadius: radii.md,
-    borderWidth: 1.5,
+    minHeight: 44,
+    borderRadius: 10,
+    borderWidth: 1,
   },
   timeSegmentedBar: {
     flexDirection: 'row',
     gap: 4,
     padding: 3,
-    borderRadius: radii.pill,
+    borderRadius: 10,
     marginBottom: spacing.sm,
   },
   timeSegmentBtn: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 6,
-    borderRadius: radii.pill,
+    minHeight: 44,
+    borderRadius: 8,
   },
   friendSearchRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   friendInput: {
@@ -867,22 +871,21 @@ const styles = StyleSheet.create({
     gap: 5,
     paddingHorizontal: spacing.md,
     paddingVertical: 8,
-    borderRadius: radii.pill,
+    borderRadius: 10,
   },
-  streakCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.md, marginBottom: spacing.sm },
+  streakCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.md },
   medal: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
   myRank: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    marginBottom: spacing.sm,
-    borderWidth: 1.5,
+    borderWidth: 1,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   },
   chipScroll: { gap: spacing.sm, paddingVertical: 2, paddingRight: spacing.md },
-  chip: { paddingHorizontal: spacing.md, paddingVertical: 6, borderRadius: radii.pill },
-  playerCard: { padding: 0, marginBottom: spacing.sm },
+  chip: { paddingHorizontal: spacing.md, paddingVertical: 6, borderRadius: 10 },
+  playerCard: { padding: 0, borderRadius: 0, borderWidth: 0, borderBottomWidth: 1 },
   playerCardInner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -907,7 +910,7 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: radii.pill,
+    borderRadius: 10,
     borderWidth: 1,
   },
   pagination: { flexDirection: 'row', justifyContent: 'center', gap: spacing.sm, paddingVertical: spacing.xl },
