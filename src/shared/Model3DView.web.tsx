@@ -31,6 +31,7 @@ interface Model3DViewProps {
   pulseTrigger?: number;
   autoplay?: boolean;
   showcase?: boolean;
+  bossHeat?: 0 | 1 | 2;
 }
 
 const LazyModel3DCanvas = lazy(() => import('./Model3DCanvas.web'));

@@ -244,7 +244,7 @@ function LoadedGlbStage({
       const idleYaw = showcase && autoRotate ? Math.sin(t * 0.62) * 0.19 : 0;
       const reactionYaw = showcase && actionEffect === 'attack' ? Math.sin(impulse * Math.PI) * 0.28 : 0;
       containerRef.current.rotation.y += (dragRotationYRef.current + idleYaw + reactionYaw - containerRef.current.rotation.y) * 0.14;
-      const displayPitch = showcase && model === 'archerBow' ? 0.84 : 0;
+      const displayPitch = model === 'archerBow' ? (showcase ? 0.84 : 1.14) : 0;
       containerRef.current.rotation.x += (dragRotationXRef.current + displayPitch - containerRef.current.rotation.x) * 0.14;
 
       // Gameplay-driven lively transform feedback (float, attack lunge, hurt shake, victory hop)
@@ -321,7 +321,7 @@ export default function Model3DCanvasWeb(props: Model3DCanvasWebProps) {
     tapImpulseRef.current = 0;
   }, [props.model, props.showcase, defaultTiltX]);
 
-  const cameraPos: [number, number, number] = alchemy ? [0, 0, 3.25] : props.showcase
+  const cameraPos: [number, number, number] = props.model === 'archerBow' && !props.showcase ? [0, 0, 4.6] : alchemy ? [0, 0, 3.25] : props.showcase
     ? [0, 0, 4.55]
     : isCharacter
     ? [0, 0.18, 3.25]

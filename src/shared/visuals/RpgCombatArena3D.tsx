@@ -108,6 +108,7 @@ export const RpgCombatArena3D = memo(function RpgCombatArena3D({
           <Model3DErrorBoundary>
             <Model3DView
               model="bossGolem"
+              bossHeat={bossPct <= 25 ? 2 : bossPct <= 55 ? 1 : 0}
               height={height - 32}
               autoRotate={false}
               autoplay={!reduceMotion}

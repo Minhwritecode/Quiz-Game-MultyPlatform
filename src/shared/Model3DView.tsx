@@ -30,6 +30,7 @@ interface Model3DViewProps {
   pulseTrigger?: number;
   autoplay?: boolean;
   showcase?: boolean;
+  bossHeat?: 0 | 1 | 2;
 }
 
 export function Model3DView({
@@ -42,6 +43,7 @@ export function Model3DView({
   animationName = 'Idle',
   autoplay = true,
   showcase = false,
+  bossHeat,
 }: Model3DViewProps) {
   const webviewRef = useRef<any>(null);
   const [modelDataUri, setModelDataUri] = useState<string | null>(null);
@@ -70,8 +72,8 @@ export function Model3DView({
 
   // Replay the current clip once the new model has loaded inside the WebView.
   const sendAnimation = React.useCallback(() => {
-    webviewRef.current?.postMessage(JSON.stringify({ type: 'SET_ANIMATION', animationName, autoplay }));
-  }, [animationName, autoplay]);
+    webviewRef.current?.postMessage(JSON.stringify({ type: 'SET_ANIMATION', animationName, autoplay, bossHeat }));
+  }, [animationName, autoplay, bossHeat]);
 
   useEffect(sendAnimation, [sendAnimation]);
 
@@ -139,6 +141,12 @@ export function Model3DView({
       try {
         var data = JSON.parse(event.data);
         if (data.type === 'SET_ANIMATION') {
+          if (data.bossHeat != null && viewer.model) {
+            var colors = [[0.86, 0.02, 0.003], [1, 0.14, 0.004], [1, 0.88, 0.32]];
+            viewer.model.materials.forEach(function(material) {
+              if (material.name === 'M_Molten_Lava') material.setEmissiveFactor(colors[data.bossHeat]);
+            });
+          }
           viewer.animationName = data.animationName;
           if (data.autoplay && viewer.play) viewer.play();
         }

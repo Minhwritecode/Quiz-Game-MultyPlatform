@@ -1,3 +1,4 @@
+import { Meteor } from '@/shared/visuals/Meteor';
 import { playable } from '@/features/study/domain/gameDeck';
 import { AppIcon } from '@/shared/AppIcon';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -30,15 +31,14 @@ interface FallingMeteor {
   isTarget: boolean;
   color: string;
   border: string;
-  emoji: string;
   shattered?: boolean;
 }
 
 const METEOR_PALETTES = [
-  { color: 'rgba(249, 115, 22, 0.28)', border: '#FB923C', emoji: '☄️' },
-  { color: 'rgba(6, 182, 212, 0.28)', border: '#22D3EE', emoji: '💎' },
-  { color: 'rgba(168, 85, 247, 0.28)', border: '#C084FC', emoji: '🔮' },
-  { color: 'rgba(16, 185, 129, 0.28)', border: '#34D399', emoji: '🟢' },
+  { color: 'rgba(249, 115, 22, 0.28)', border: '#FB923C' },
+  { color: 'rgba(6, 182, 212, 0.28)', border: '#22D3EE' },
+  { color: 'rgba(168, 85, 247, 0.28)', border: '#C084FC' },
+  { color: 'rgba(16, 185, 129, 0.28)', border: '#34D399' },
 ];
 
 /**
@@ -49,6 +49,7 @@ const METEOR_PALETTES = [
 export default function RuneArcherGameScreen() {
   const router = useRouter();
   const { setId } = useLocalSearchParams<{ setId?: string }>();
+  const reduceMotion = usePapyrusStore(s => s.reduceMotion);
   const storeSets = usePapyrusStore((s) => s.questionSets);
   const recordGameResult = usePapyrusStore((s) => s.recordGameResult);
 
@@ -139,7 +140,6 @@ export default function RuneArcherGameScreen() {
           isTarget: item.isTarget,
           color: pal.color,
           border: pal.border,
-          emoji: pal.emoji,
         };
       });
 
@@ -162,6 +162,7 @@ export default function RuneArcherGameScreen() {
       return;
     }
     setFrozenUntil(0);
+    setCombatState('idle');
     spawnWave(wave);
     return () => {
       waveResolvedRef.current = true;
@@ -188,7 +189,7 @@ export default function RuneArcherGameScreen() {
       setMeteors((prev) => prev.map((m) => (m.id === meteor.id ? { ...m, shattered: true } : m)));
       nextTimer.current = setTimeout(() => {
         setWave((w) => w + 1);
-      }, 520);
+      }, 920);
     } else {
       // Decoy meteor hit — shakes castle shield!
       sfx.playWrong();
@@ -223,6 +224,7 @@ export default function RuneArcherGameScreen() {
       if (waveResolvedRef.current) return;
       const remaining = (1 - cur) * Math.max(6800, 11500 - wave * 380);
       thawTimer.current = setTimeout(() => {
+        setFrozenUntil(0);
         if (!waveResolvedRef.current) drop(Math.max(1, remaining));
       }, 4500);
     });
@@ -308,6 +310,7 @@ export default function RuneArcherGameScreen() {
         <RpgCombatArena3D
           combatState={combatState}
           combo={combo}
+          reduceMotion={reduceMotion}
           triggerKey={triggerKey}
           playerHp={shieldHp}
           playerMaxHp={4}
@@ -327,7 +330,10 @@ export default function RuneArcherGameScreen() {
                 <Model3DView
                   model="archerBow"
                   height={56}
-                  autoRotate
+                  autoRotate={false}
+                  autoplay={!reduceMotion}
+                  cameraOrbit="0deg 21deg 110%"
+                  animationName={combatState === 'player_attack' ? 'Cast_Spell' : 'Idle'}
                   interactive={false}
                   style={{ borderWidth: 0, backgroundColor: 'transparent' }}
                 />
@@ -357,7 +363,7 @@ export default function RuneArcherGameScreen() {
                         {
                           translateY: fallAnim.interpolate({
                             inputRange: [0, 1],
-                            outputRange: [4, 152],
+                            outputRange: [0, 114],
                           }),
                         },
                       ],
@@ -376,7 +382,7 @@ export default function RuneArcherGameScreen() {
                         },
                       ]}
                     >
-                      <Text style={{ fontSize: 20 }}>{m.emoji}</Text>
+                      <Meteor color={m.border} lane={m.lane} paused={reduceMotion || frozenUntil > 0 || gameOver} />
                       <Text style={styles.meteorText} numberOfLines={3}>
                         {m.label}
                       </Text>
@@ -502,7 +508,7 @@ const styles = StyleSheet.create({
   clueEyebrow: { color: '#22D3EE', fontSize: 10.5, fontWeight: '900', letterSpacing: 0.5 },
   cluePrompt: { color: '#FFFFFF', fontSize: 15.5, fontWeight: '800', marginTop: 3, lineHeight: 22 },
   skyBox: {
-    minHeight: 258,
+    minHeight: 284,
     borderRadius: radii.lg,
     backgroundColor: 'rgba(15, 23, 66, 0.72)',
     borderWidth: 1.5,

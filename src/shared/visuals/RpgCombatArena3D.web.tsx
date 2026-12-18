@@ -46,6 +46,7 @@ function disposeObj(root: any) {
 }
 
 function ArenaBattleScene({
+  bossPct,
   combatState,
   triggerKey = 0,
   spell,
@@ -58,6 +59,7 @@ function ArenaBattleScene({
   spell: RpgSpellElement;
   combo: number;
   arenaTheme: 'colosseum' | 'sanctuary' | 'library';
+  bossPct: number;
   orbitYawRef: React.MutableRefObject<number>;
 }) {
   const worldRef = useRef<any>(null);
@@ -76,6 +78,16 @@ function ArenaBattleScene({
 
   const [heroScene, setHeroScene] = useState<any>(null);
   const [bossScene, setBossScene] = useState<any>(null);
+
+  const heat = bossPct <= 25 ? 2 : bossPct <= 55 ? 1 : 0;
+  useEffect(() => {
+    bossScene?.traverse((node: { material?: { name: string; emissive: { set(color: string): void }; emissiveIntensity: number } }) => {
+      const material = node.material;
+      if (material?.name !== 'M_Molten_Lava') return;
+      material.emissive.set(heat === 2 ? '#FFF098' : heat === 1 ? '#FF660A' : '#EF2608');
+      material.emissiveIntensity = 0.8 + heat * 0.65;
+    });
+  }, [bossScene, heat]);
 
   // Timeline 0 -> 1.35s per combat trigger
   const animProgressRef = useRef(99);
@@ -447,6 +459,14 @@ function ArenaBattleScene({
             <cylinderGeometry args={[0.045, 0.045, 1.05, 10]} />
             <meshStandardMaterial color={spellCfg.glow} emissive={spellCfg.color} emissiveIntensity={3.2} />
           </mesh>
+          {spell === 'fire_arrow' && [0, 1, 2].map(i => (
+            <group key={i} rotation={[0, 0, i * Math.PI * 2 / 3]}>
+              <mesh position={[0.065, 0, -0.41]} scale={[0.095, 0.022, 0.19]} rotation={[0, -0.32, 0]}>
+                <octahedronGeometry args={[1]} />
+                <meshStandardMaterial color="#FFBF49" emissive="#F45716" />
+              </mesh>
+            </group>
+          ))}
           <mesh position={[0, 0, 0.62]} rotation={[Math.PI / 2, 0, 0]}>
             <coneGeometry args={[0.16, 0.42, 10]} />
             <meshStandardMaterial color={spellCfg.color} emissive={spellCfg.color} emissiveIntensity={4.2} />
@@ -547,6 +567,7 @@ export const RpgCombatArena3D = memo(function RpgCombatArena3D({
               style={{ width: '100%', height: '100%', background: 'transparent' }}
             >
               <ArenaBattleScene
+                bossPct={bossPct}
                 combatState={combatState}
                 triggerKey={triggerKey}
                 spell={spell}
