@@ -1,3 +1,4 @@
+import { MomentRail } from '@/features/moments/MomentRail';
 import { useI18n } from '@/core/i18n';
 import { fetchOlderMessages } from '@/composition/social';
 import { useFocusEffect } from 'expo-router';
@@ -789,6 +790,15 @@ export default function DedicatedMessagesScreen() {
                   ) : null}
                 </View>
 
+                {!isGuest && !searchQuery && <MomentRail key={viewerId} me={viewerId} name={viewerName} avatar={viewerAvatar}
+                  toast={showToast} chat={id => {
+                    showToast('Đã gửi trả lời riêng');
+                    void useSocialStore.getState().syncCloudDirectory().then(() => {
+                      if (useAuthStore.getState().user?.id !== viewerId) return;
+                      selectChat(id);
+                      setMobileRoomOpen(true);
+                    }).catch(() => showToast('Đã gửi. Kéo xuống để tải lại hộp thư.'));
+                  }} />}
                 {/* Inbox Category Tabs */}
                 <ScrollView
                   horizontal

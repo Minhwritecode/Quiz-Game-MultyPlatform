@@ -8,6 +8,7 @@ import { AppIcon, type IconName } from '@/shared/AppIcon';
 import { useRouter, usePathname } from 'expo-router';
 import { createContext, useContext, memo, useEffect, useMemo, useRef, useState, type ComponentRef, type PropsWithChildren, type ReactNode } from 'react';
 import {
+  ActivityIndicator,
   Animated,
   Easing,
   Platform,
@@ -1007,6 +1008,24 @@ export const BottomNav = memo(function BottomNav() {
   const hapticsEnabled = usePapyrusStore((s) => s.haptics);
   const reduceMotion = usePapyrusStore((s) => s.reduceMotion);
 
+  const [pending, setPending] = useState<string | null>(null);
+  const [arrival] = useState(() => new Animated.Value(1));
+  useEffect(() => {
+    setPending(null);
+    if (reduceMotion) { arrival.setValue(1); return; }
+    arrival.setValue(0);
+    const animation = Animated.spring(arrival, {
+      toValue: 1, stiffness: 230, damping: 16, mass: 0.8, useNativeDriver: Platform.OS !== 'web',
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [pathname, reduceMotion, arrival]);
+  useEffect(() => {
+    if (!pending) return;
+    const timer = setTimeout(() => setPending(null), 3200);
+    return () => clearTimeout(timer);
+  }, [pending]);
+
   const webDockStyle =
     Platform.OS === 'web'
       ? ({
@@ -1035,15 +1054,19 @@ export const BottomNav = memo(function BottomNav() {
     >
       {items.map((item) => {
         const active = item.route === '/' ? pathname === '/' : pathname.startsWith(item.route);
+        const busy = pending === item.route;
         return (
           <Pressable
             key={item.route}
             accessibilityRole="tab"
             accessibilityLabel={item.label}
-            accessibilityState={{ selected: active }}
+            accessibilityState={{ selected: active, busy }}
+            aria-selected={active}
+            aria-busy={busy}
             {...(Platform.OS === 'web' && active ? ({ 'aria-current': 'page' } as object) : {})}
             onPress={() => {
-              if (active) return;
+              if (active || busy) return;
+              setPending(item.route);
               if (hapticsEnabled && Platform.OS !== 'web') {
                 void Haptics.selectionAsync().catch(() => undefined);
               }
@@ -1051,17 +1074,20 @@ export const BottomNav = memo(function BottomNav() {
             }}
             style={({ pressed }) => [
               styles.navItem,
-              active ? { backgroundColor: palette.indigoTint } : undefined,
+              active || busy ? { backgroundColor: palette.indigoTint } : undefined,
               pressed ? { opacity: 0.78, transform: reduceMotion ? undefined : [{ scale: 0.96 }] } : undefined,
             ]}
           >
-            {active ? <View style={[styles.navActiveBar, { backgroundColor: palette.indigo }]} /> : null}
+            {active ? <Animated.View style={[styles.navActiveBar, { backgroundColor: palette.indigo, transform: [{ scaleX: arrival }] }]} /> : null}
+            {busy && !reduceMotion ? <ActivityIndicator size="small" color={palette.indigo} style={{ height: 21 }} /> :
+            <Animated.View style={active ? { transform: [{ translateY: arrival.interpolate({ inputRange: [0, 1], outputRange: [4, 0] }) }] } : undefined}>
             <AppIcon
               name={item.icon}
               emphasized={active}
               size={21}
               color={active ? palette.indigo : palette.inkMuted}
             />
+            </Animated.View>}
             <Text
               numberOfLines={1}
               style={[

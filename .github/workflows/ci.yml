@@ -52,12 +52,14 @@ jobs:
         run: supabase start
       - name: SQL permission, lifecycle and account cleanup tests
         run: |
-          for file in supabase/tests/battle_security.sql supabase/tests/battle_lifecycle.sql supabase/tests/account_cleanup.sql supabase/tests/user_profiles.sql supabase/tests/user_notifications.sql supabase/tests/learning_sync.sql supabase/tests/quiz_generation.sql supabase/tests/platform_and_rag.sql supabase/tests/battle_lifecycle_and_friends.sql supabase/tests/social_multiplayer_permissions.sql; do
+          for file in supabase/tests/battle_security.sql supabase/tests/battle_lifecycle.sql supabase/tests/account_cleanup.sql supabase/tests/user_profiles.sql supabase/tests/user_notifications.sql supabase/tests/learning_sync.sql supabase/tests/quiz_generation.sql supabase/tests/platform_and_rag.sql supabase/tests/battle_lifecycle_and_friends.sql supabase/tests/social_multiplayer_permissions.sql supabase/tests/inbox_moments.sql; do
             echo "=== Running $file ==="
             docker exec -i supabase_db_papyrus-local psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 < "$file"
           done
       - name: Verify private chat delivery over Realtime
         run: node scripts/test-private-chat-local.mjs
+      - name: Verify private Instant delivery over Realtime
+        run: node scripts/test-inbox-moments-local.mjs
       - name: Verify social visibility and durable notifications
         run: node scripts/test-social-delivery-local.mjs
       - name: Start local functions and validate auth boundaries

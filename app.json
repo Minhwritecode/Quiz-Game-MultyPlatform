@@ -19,7 +19,9 @@
     "newArchEnabled": true,
     "plugins": [
       "expo-router",
-      ["expo-image-picker", {"cameraPermission": "Allow Papyrus to scan your study notes on this device.", "photosPermission": "Allow Papyrus to read selected study material.", "microphonePermission": false}],
+      ["expo-image-picker", {"cameraPermission": "Allow Papyrus to scan your study notes and capture Instants.", "photosPermission": "Allow Papyrus to read selected study material and photos for Instants.", "microphonePermission": false}],
+      ["expo-camera", {"cameraPermission": "Allow Papyrus to scan your study notes and capture Instants.", "microphonePermission": false, "recordAudioAndroid": false}],
+      ["expo-audio", {"microphonePermission": false, "recordAudioAndroid": false, "enableBackgroundPlayback": false}],
       "expo-sqlite",
       "expo-secure-store"
     ],
