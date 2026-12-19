@@ -1,3 +1,4 @@
+import { HealthBar } from './visuals/HealthBar';
 import { useEffect, useRef } from 'react';
 import { Animated, Image, StyleSheet, Text, View } from 'react-native';
 import { radii, spacing, typography } from '@/core/theme/tokens';
@@ -37,8 +38,8 @@ interface CharacterHeroProps {
 export function CharacterHero({
   action = 'idle',
   size = 'md',
-  hp = 3,
-  maxHp = 3,
+  hp = 100,
+  maxHp = 100,
   name = 'Papyrus Scholar',
   showHealthBar = false,
   lightContent = false,
@@ -58,7 +59,7 @@ export function CharacterHero({
 
   // Gentle floating animation for 2D mode
   useEffect(() => {
-    if (activeMode === '3d') return;
+    if (activeMode === '3d' || reduceMotion) return;
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(floatAnim, {
@@ -75,11 +76,11 @@ export function CharacterHero({
     );
     loop.start();
     return () => loop.stop();
-  }, [floatAnim, activeMode]);
+  }, [floatAnim, activeMode, reduceMotion]);
 
   // Action-driven triggers for 2D mode
   useEffect(() => {
-    if (activeMode === '3d') return;
+    if (activeMode === '3d' || reduceMotion) return;
     if (action === 'attack') {
       Animated.sequence([
         Animated.timing(scaleAnim, { toValue: 1.15, duration: 150, useNativeDriver: true }),
@@ -98,7 +99,7 @@ export function CharacterHero({
         Animated.timing(scaleAnim, { toValue: 1.0, duration: 200, useNativeDriver: true }),
       ]).start();
     }
-  }, [action, scaleAnim, shakeAnim, activeMode]);
+  }, [action, scaleAnim, shakeAnim, activeMode, reduceMotion]);
 
   return (
     <View style={styles.container}>
@@ -108,16 +109,8 @@ export function CharacterHero({
           <Text style={[typography.caption, { color: lightContent ? '#F8FAFC' : palette.ink, fontWeight: '800' }]}>
             {isVip ? `👑 ${name}` : name}
           </Text>
-          <View style={[styles.hpTrack, { backgroundColor: lightContent ? 'rgba(255,255,255,0.2)' : palette.paperMuted }]}>
-            <View
-              style={[
-                styles.hpFill,
-                {
-                  width: `${Math.max(0, Math.min(100, (hp / maxHp) * 100))}%`,
-                  backgroundColor: hp > 1 ? '#10B981' : '#F43F5E',
-                },
-              ]}
-            />
+          <View style={{ width: 100 }}>
+            <HealthBar hp={hp} max={maxHp} reduceMotion={reduceMotion} />
           </View>
         </View>
       )}
@@ -196,16 +189,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: spacing.xs,
     gap: 4,
-  },
-  hpTrack: {
-    width: 90,
-    height: 7,
-    borderRadius: radii.pill,
-    overflow: 'hidden',
-  },
-  hpFill: {
-    height: '100%',
-    borderRadius: radii.pill,
   },
   spriteWrapper: {
     alignItems: 'center',

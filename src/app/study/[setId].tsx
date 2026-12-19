@@ -365,7 +365,7 @@ function StudySession({ owner }: { owner?: string }) {
           bossHp={bossHp}
           bossMaxHp={bossMaxHp}
           damageAmount={studyCombatState === 'enemy_attack' ? hpLossPerWrong : 20}
-          playerLabel={`Đại Pháp Sư · Lv.${level} (${playerHp}/100 HP)`}
+          playerLabel={`Đại Pháp Sư · Lv.${level}`}
           bossLabel="Hộ Pháp Cổ Ngữ"
           arenaTheme="sanctuary"
           height={210}

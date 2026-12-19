@@ -1,3 +1,4 @@
+import { HealthBar } from '@/shared/visuals/HealthBar';
 import { errorMessage } from '@/core/domain/failure';
 import Constants from 'expo-constants';
 import { roomInvite } from '@/features/room-battle/domain/invite';
@@ -12,7 +13,7 @@ import { dependencies } from '@/composition/dependencies';
 import { roomApi } from '@/composition/platform';
 import { seedQuestionSets } from '@/composition/preferences';
 import { useAuthStore } from '@/core/state/useAuthStore';
-import type { Battle } from '@/features/room-battle/domain/battle';
+import { battleHp, battleWinner, type Battle } from '@/features/room-battle/domain/battle';
 import { radii, spacing, typography } from '@/core/theme/tokens';
 import { useI18n } from '@/core/i18n';
 import { GameEnvironment } from '@/shared/GameEnvironment';
@@ -93,6 +94,7 @@ export default function BattleScreen() {
   const palette = usePalette(true);
   const { language, t } = useI18n();
   const user = useAuthStore((s) => s.user);
+  const reduceMotion = usePapyrusStore(s => s.reduceMotion);
   const localQuestionSets = usePapyrusStore((s) => s.questionSets);
   const recordGameResult = usePapyrusStore((s) => s.recordGameResult);
   const isVip = useMembershipStore((state) => state.tier === 'archmage');
@@ -120,7 +122,8 @@ export default function BattleScreen() {
   const [openingSetKey, setOpeningSetKey] = useState<string | null>(null);
   const [inlineSetError, setInlineSetError] = useState<{ setId: string; message: string } | null>(null);
   const [showConfetti, setShowConfetti] = useState(false);
-  const recordedRef = useRef(false);
+  const recordedRef = useRef<string | null>(null);
+  const refreshRef = useRef<(() => Promise<void>) | null>(null);
 
   const mergedLocalPool = useMemo(() => {
     const seenIds = new Set(localQuestionSets.map((s) => s.id));
@@ -145,18 +148,20 @@ export default function BattleScreen() {
   }, [battle]);
   // Record game result + show confetti when finished
   useEffect(() => {
-    if (battle?.phase !== 'finished' || recordedRef.current) return;
+    if (battle?.phase !== 'finished' || recordedRef.current === battle.id) return;
     const mePlayer = battle.players.find((p) => p.userId === user?.id);
     if (!mePlayer || !user || !Number.isFinite(mePlayer.score) || mePlayer.score < 0 || battle.players.length < 2) return;
-    recordedRef.current = true;
+    recordedRef.current = battle.id;
     const myScore = mePlayer.score;
-    const isWin = battle.players.length > 0 && battle.players[0]?.userId === user?.id;
-    if (battle.players.filter(p => p.score === myScore).length === 1) {
+    const winner = battleWinner(battle);
+    const isWin = winner === user.id;
+    if (battle.mode === 'survival' ? winner != null : battle.players.filter(p => p.score === myScore).length === 1) {
       recordGameResult(myScore, isWin, undefined, {owner:user.id, id:battle.id});
     }
+    if (!isWin || reduceMotion) return;
     setShowConfetti(true);
     const tid = setTimeout(() => setShowConfetti(false), 3000);
-    return () => clearTimeout(tid);
+    return () => { clearTimeout(tid); setShowConfetti(false); };
   }, [battle?.phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const roomOwner = user?.id ?? 'guest';
@@ -237,6 +242,7 @@ export default function BattleScreen() {
     if (!roomId || finishedRoom) return;
     let active = true;
     let fetching = false;
+    let refreshQueued = false;
     let realtimeConnected = false;
     let poll: ReturnType<typeof setTimeout> | undefined;
     let consecutiveSnapshotFailures = 0;
@@ -253,7 +259,12 @@ export default function BattleScreen() {
     };
 
     const refresh = async () => {
-      if (!active || fetching || AppState.currentState === 'background') return;
+      if (!active || AppState.currentState === 'background') return;
+      if (fetching) {
+        refreshQueued = true;
+        return;
+      }
+      refreshQueued = false;
       clearTimeout(poll);
       let nextPollMs = 3000;
       fetching = true;
@@ -269,7 +280,8 @@ export default function BattleScreen() {
             setError('');
             return;
           }
-          const fallbackMs = realtimeConnected ? 10000 : 3000;
+          const fallbackMs = next.mode === 'survival' && next.phase === 'question_open'
+            ? 2000 : realtimeConnected ? 10000 : 3000;
           if (next.phase === 'question_open' && next.question) {
             const untilClose = Date.parse(next.question.closesAt) - Date.parse(next.serverTime);
             nextPollMs = Math.min(fallbackMs, Math.max(250, untilClose));
@@ -305,7 +317,7 @@ export default function BattleScreen() {
         }
       } finally {
         fetching = false;
-        if (active) poll = setTimeout(() => void refresh(), nextPollMs);
+        if (active) poll = setTimeout(() => void refresh(), refreshQueued ? 0 : nextPollMs);
       }
     };
 
@@ -332,6 +344,7 @@ export default function BattleScreen() {
         });
     };
 
+    refreshRef.current = refresh;
     heartbeat(true);
     const unsubscribe = dependencies.battle.subscribe(roomId, () => void refresh(), (connected) => {
       realtimeConnected = connected;
@@ -347,6 +360,7 @@ export default function BattleScreen() {
     return () => {
       active = false;
       clearTimeout(poll);
+      refreshRef.current = null;
       clearInterval(lease);
       unsubscribe();
       appState.remove();
@@ -392,6 +406,8 @@ export default function BattleScreen() {
 
   const me = battle?.players.find((p) => p.userId === user?.id);
   const question = battle?.question;
+  const winnerId = battle && battleWinner(battle);
+  const spectator = Boolean(me?.forfeited || (battle?.mode === 'survival' && me && battleHp(me) === 0));
 
   const enrichedSets = useMemo(() => {
     return sets.map((s) => {
@@ -540,7 +556,7 @@ export default function BattleScreen() {
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={[typography.title, { color: palette.ink }]}>{t.survival.title}</Text>
                   <Text style={[typography.caption, { color: palette.inkMuted, marginTop: 2 }]}>
-                    Đứng trực diện trên sàn đấu 3D: trả lời đúng bắn tên lửa hạ Golem, sai bị Golem hất đá chôn vùi!
+                    Chọn phép để đánh Golem. Trả lời sai hoặc hết giờ sẽ mất HP, đôi khi trúng đòn chí mạng!
                   </Text>
                 </View>
                 <AppIcon name="chevron-forward" size={20} color={palette.indigo} />
@@ -586,7 +602,7 @@ export default function BattleScreen() {
           <RankedDuelArena
             playerName={user?.displayName || 'Bạn'}
             onMatchFinished={(_score, isWin) => {
-              if (isWin) {
+              if (isWin && !reduceMotion) {
                 setShowConfetti(true);
                 setTimeout(() => setShowConfetti(false), 3000);
               }
@@ -602,6 +618,7 @@ export default function BattleScreen() {
             totalRounds={Math.min(Math.max(3, questionCount), 8)}
             maxPlayers={maxPlayers}
             onFinish={() => {
+              if (reduceMotion) return;
               setShowConfetti(true);
               setTimeout(() => setShowConfetti(false), 3000);
             }}
@@ -1181,9 +1198,9 @@ export default function BattleScreen() {
                 <Badge tone="reward">
                   {battle.phase === 'waiting'
                     ? (language === 'vi' ? 'ĐANG CHỜ NGƯỜI CHƠI' : 'WAITING FOR PLAYERS')
-                    : battle.phase === 'question_open'
-                      ? (language === 'vi' ? 'ĐANG THI ĐẤU' : 'LIVE BATTLE')
-                      : (language === 'vi' ? 'KẾT THÚC' : 'FINISHED')}
+                    : battle.phase === 'finished'
+                      ? (language === 'vi' ? 'KẾT THÚC' : 'FINISHED')
+                      : (language === 'vi' ? 'ĐANG THI ĐẤU' : 'LIVE BATTLE')}
                 </Badge>
                 <Badge tone="primary">
                   {battle.players.length}/{battle.maxPlayers ?? maxPlayers} {language === 'vi' ? 'người' : 'players'}
@@ -1195,11 +1212,11 @@ export default function BattleScreen() {
                 {battle.players.slice(0, 4).map((p, idx) => {
                   let action: 'idle' | 'attack' | 'hurt' | 'victory' = 'idle';
                   if (battle.phase === 'finished') {
-                    action = idx === 0 ? 'victory' : 'idle';
-                  } else if (battle.answered && p.userId === user?.id) {
-                    action = 'attack';
-                  } else if (battle.mode === 'survival' && (p.lives ?? 3) < 3) {
+                    action = p.userId === winnerId ? 'victory' : 'idle';
+                  } else if (battle.mode === 'survival' && battle.phase === 'question_result' && p.damage) {
                     action = 'hurt';
+                  } else if (battle.answered && p.userId === user?.id && battle.phase === 'question_open') {
+                    action = 'attack';
                   }
 
                   return (
@@ -1214,6 +1231,11 @@ export default function BattleScreen() {
                         reconnectCountdown={30}
                         hasGoldenAura={p.userId === user?.id && isVip}
                       />
+                      {battle.mode === 'survival' && (
+                        <View style={{ width: 64, marginTop: 4 }}>
+                          <HealthBar hp={battleHp(p)} reduceMotion={reduceMotion} compact />
+                        </View>
+                      )}
                       {p.userId === battle.hostId && (
                         <View style={styles.hostCrown}>
                           <Text style={{ fontSize: 11 }}>👑</Text>
@@ -1224,6 +1246,19 @@ export default function BattleScreen() {
                 })}
               </View>
 
+              {battle.mode === 'survival' && (
+                <Text style={[typography.caption, { color: palette.white, textAlign: 'center', flexShrink: 1 }]}>
+                  {battle.phase === 'finished'
+                    ? winnerId
+                      ? (language === 'vi' ? 'Chiến thắng · ' : 'Winner · ') + battle.players.find(p => p.userId === winnerId)?.name
+                      : (language === 'vi' ? 'Không còn người sống sót · Hòa' : 'No survivors · Draw')
+                    : spectator
+                      ? (language === 'vi' ? 'Bạn đã bị loại · Đang xem trận đấu' : 'Eliminated · Spectating')
+                      : language === 'vi'
+                        ? '100 HP · Sai hoặc hết giờ sẽ mất máu ngẫu nhiên. Có 1% cơ hội mất hết HP trong một đòn.'
+                        : '100 HP · Wrong or late answers cost random HP, with a 1% chance of a knockout.'}
+                </Text>
+              )}
               {battle.phase === 'waiting' && <InviteQr code={battle.code} />}
               <View style={styles.battleHeroButtons}>
                 <Button
@@ -1302,12 +1337,12 @@ export default function BattleScreen() {
                     <Button
                       key={index}
                       variant={battle.answered ? (question.correctIndex === index ? 'success' : 'ghost') : 'secondary'}
-                      disabled={busy || battle.answered || remainingSeconds === 0 || battle.phase !== 'question_open'}
+                      disabled={busy || spectator || battle.answered || remainingSeconds === 0 || battle.phase !== 'question_open'}
                       onPress={() =>
                         void run(async () => {
                           sfx.playSpellCast();
                           await dependencies.battle.answer(roomId!, question.position, index);
-                          setBattle(await dependencies.battle.snapshot(roomId!));
+                          await refreshRef.current?.();
                         })
                       }
                       fullWidth
@@ -1317,7 +1352,7 @@ export default function BattleScreen() {
                   ))}
                 </View>
 
-                {battle.answered && (
+                {battle.answered && battle.phase === 'question_open' && (
                   <Text style={[typography.caption, { color: palette.inkMuted, textAlign: 'center', marginTop: spacing.sm }]}>
                     {language === 'vi'
                       ? 'Đáp án của bạn đã được ghi nhận. Đang chờ kết quả từ đối thủ…'
@@ -1354,14 +1389,14 @@ export default function BattleScreen() {
                   >
                     <View style={styles.playerRank}>
                       <Text style={{ fontWeight: '800', color: i === 0 ? palette.gold : palette.ink }}>
-                        {i === 0 ? '🥇 1' : i === 1 ? '🥈 2' : i === 2 ? '🥉 3' : `${i + 1}`}
+                        {winnerId === null ? '—' : i === 0 ? '🥇 1' : i === 1 ? '🥈 2' : i === 2 ? '🥉 3' : `${i + 1}`}
                       </Text>
                     </View>
                     <View style={{ marginRight: 8 }}>
                       <CharacterAvatar
                         color={SCHOLAR_COLORS[i % SCHOLAR_COLORS.length]}
                         name={p.name}
-                        action={battle.phase === 'finished' && i === 0 ? 'victory' : 'idle'}
+                        action={p.userId === winnerId ? 'victory' : 'idle'}
                         size={36}
                         showName={false}
                         isDisconnected={!p.connected}
@@ -1373,7 +1408,9 @@ export default function BattleScreen() {
                         {p.name} {p.userId === battle.hostId && (language === 'vi' ? '(Chủ phòng)' : '(Host)')} {p.userId === user?.id && (language === 'vi' ? (isVip ? '(Bạn 👑 VIP)' : '(Bạn)') : (isVip ? '(You 👑 VIP)' : '(You)'))}
                       </Text>
                       <Text style={[typography.caption, { color: palette.inkMuted }]}>
-                        {p.connected
+                        {p.forfeited ? (language === 'vi' ? 'Bỏ cuộc' : 'Forfeit')
+                          : battle.mode === 'survival' && battleHp(p) === 0 ? (language === 'vi' ? 'Đã bị loại' : 'Eliminated')
+                          : p.connected
                           ? p.ready
                             ? (language === 'vi' ? 'Sẵn sàng' : 'Ready')
                             : (language === 'vi' ? 'Chưa sẵn sàng' : 'Not ready')
@@ -1385,10 +1422,13 @@ export default function BattleScreen() {
                         {p.score} {language === 'vi' ? 'điểm' : 'pts'}
                       </Text>
                       {battle.mode === 'survival' && (
-                        <View style={{ flexDirection: 'row', gap: 2, marginTop: 3 }}>
-                          <AppIcon name={(p.lives ?? 3) >= 1 ? 'heart' : 'heart-dislike'} size={14} color={(p.lives ?? 3) >= 1 ? '#EF4444' : '#94A3B8'} />
-                          <AppIcon name={(p.lives ?? 3) >= 2 ? 'heart' : 'heart-dislike'} size={14} color={(p.lives ?? 3) >= 2 ? '#EF4444' : '#94A3B8'} />
-                          <AppIcon name={(p.lives ?? 3) >= 3 ? 'heart' : 'heart-dislike'} size={14} color={(p.lives ?? 3) >= 3 ? '#EF4444' : '#94A3B8'} />
+                        <View style={{ width: 80, marginTop: 3 }}>
+                          <HealthBar hp={battleHp(p)} reduceMotion={reduceMotion} compact />
+                          {!!p.damage && (battle.phase === 'question_result' || battle.phase === 'finished') && (
+                            <Text numberOfLines={1} adjustsFontSizeToFit style={[typography.caption, { color: palette.danger, textAlign: 'right', fontWeight: '800' }]}>
+                              {p.critical ? (language === 'vi' ? 'Chí mạng ' : 'Crit ') : ''}−{p.damage}
+                            </Text>
+                          )}
                         </View>
                       )}
                     </View>

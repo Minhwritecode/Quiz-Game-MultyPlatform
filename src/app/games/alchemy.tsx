@@ -1,3 +1,5 @@
+import { MAX_HP, takeHit } from '@/features/study/domain/combatHealth';
+import { HealthBar } from '@/shared/visuals/HealthBar';
 import { alchemyGroups } from '@/features/study/domain/gameDeck';
 import { AppIcon } from '@/shared/AppIcon';
 import { useRouter } from 'expo-router';
@@ -66,7 +68,8 @@ export default function AlchemySorterGameScreen() {
   const [orbIndex, setOrbIndex] = useState(0);
   const [score, setScore] = useState(0);
   const [combo, setCombo] = useState(0);
-  const [lives, setLives] = useState(3);
+  const [hp, setHp] = useState(MAX_HP);
+  const reduceMotion = usePapyrusStore(s => s.reduceMotion);
   const [effect, setEffect] = useState<Model3DActionEffect>('idle');
   const [pulse, setPulse] = useState(0);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
@@ -101,15 +104,18 @@ export default function AlchemySorterGameScreen() {
       setEffect('hurt');
       setPulse((p) => p + 1);
       sfx.playWrong();
+      const hit = takeHit(hp);
+      setHp(hit.remaining);
       setFeedback({
         ok: false,
-        text: `💥 Nổ lò giả kim! Viên tinh thể này thuộc lò "${correctSet?.subject || correctSet?.title}".`,
+        text: `${hit.critical ? 'Chí mạng' : 'Nổ lò'} −${hit.damage} HP. Viên tinh thể này thuộc lò "${correctSet?.subject || correctSet?.title}".`,
       });
-      const nextLives = lives - 1;
-      setLives(nextLives);
-      if (nextLives <= 0) {
-        setFinished(true);
-        recordGameResult(score, false);
+      if (hit.remaining === 0) {
+        pending.current = setTimeout(() => {
+          pending.current = null;
+          setFinished(true);
+          recordGameResult(score, false);
+        }, 900);
         return;
       }
     }
@@ -137,7 +143,7 @@ export default function AlchemySorterGameScreen() {
     setOrbIndex(0);
     setScore(0);
     setCombo(0);
-    setLives(3);
+    setHp(MAX_HP);
     setFeedback(null);
     setFinished(false);
   };
@@ -173,12 +179,8 @@ export default function AlchemySorterGameScreen() {
             Tinh thể {Math.min(orbIndex + 1, deck.length)}/{deck.length}
           </Badge>
           {combo >= 2 ? <Badge tone="fire">🔥 x{combo}</Badge> : null}
-          <View style={{ marginLeft: 'auto', flexDirection: 'row', gap: 4 }}>
-            {[0, 1, 2].map((i) => (
-              <Text key={i} style={{ fontSize: 16, opacity: i < lives ? 1 : 0.25 }}>
-                ❤️‍🔥
-              </Text>
-            ))}
+          <View style={{ flexGrow: 1, minWidth: 95 }}>
+            <HealthBar hp={hp} reduceMotion={reduceMotion} />
           </View>
         </View>
 
@@ -259,9 +261,9 @@ export default function AlchemySorterGameScreen() {
         <Modal visible={finished} transparent animationType="fade">
           <View style={styles.modalBackdrop}>
             <Card color="#0F172A" style={styles.modalCard}>
-              <Text style={{ fontSize: 42 }}>{lives > 0 ? '🧪✨' : '💥🏺'}</Text>
-              <Text style={[typography.heading, { color: lives > 0 ? '#34D399' : '#F87171', textAlign: 'center' }]}>
-                {lives > 0 ? 'Bậc Thầy Đại Giả Kim!' : 'Lò Luyện Kim Quá Tải!'}
+              <Text style={{ fontSize: 42 }}>{hp > 0 ? '🧪✨' : '💥🏺'}</Text>
+              <Text style={[typography.heading, { color: hp > 0 ? '#34D399' : '#F87171', textAlign: 'center' }]}>
+                {hp > 0 ? 'Bậc Thầy Đại Giả Kim!' : 'Lò Luyện Kim Quá Tải!'}
               </Text>
               <Text style={{ color: '#CBD5E1', textAlign: 'center' }}>
                 Điểm tinh luyện đạt được: <Text style={{ color: '#FDE68A', fontWeight: '900' }}>{score} XP</Text>

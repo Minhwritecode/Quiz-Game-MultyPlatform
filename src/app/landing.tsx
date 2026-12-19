@@ -55,7 +55,7 @@ const QUEST_PILLARS = [
     icon: 'flash-outline' as const,
     tag: '02 · PVP DUELS',
     title: 'Đấu trí nhanh, rõ, kịch tính',
-    desc: 'Hỗ trợ đầy đủ Đấu tốc độ, Sinh tồn 3 mạng và PvP chọn đề theo lượt với hệ thống tính điểm tốc độ 10 bậc công bằng.',
+    desc: 'Hỗ trợ đầy đủ Đấu tốc độ, Sinh tồn và PvP chọn đề theo lượt với hệ thống tính điểm tốc độ 10 bậc công bằng.',
   },
   {
     icon: 'trophy-outline' as const,

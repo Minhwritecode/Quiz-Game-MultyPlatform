@@ -1,3 +1,4 @@
+import { MAX_HP, takeHit } from '@/features/study/domain/combatHealth';
 import { Meteor } from '@/shared/visuals/Meteor';
 import { playable } from '@/features/study/domain/gameDeck';
 import { AppIcon } from '@/shared/AppIcon';
@@ -63,7 +64,8 @@ export default function RuneArcherGameScreen() {
   );
 
   const [wave, setWave] = useState(0);
-  const [shieldHp, setShieldHp] = useState(4);
+  const [shieldHp, setShieldHp] = useState(MAX_HP);
+  const [hit, setHit] = useState<ReturnType<typeof takeHit> | null>(null);
   const [score, setScore] = useState(0);
   const [combo, setCombo] = useState(0);
   const [freezeCharges, setFreezeCharges] = useState(2);
@@ -78,22 +80,25 @@ export default function RuneArcherGameScreen() {
 
   const fallAnim = useRef(new Animated.Value(0)).current;
   const waveResolvedRef = useRef(false);
+  const spentMeteors = useRef(new Set<string>());
 
   const deck = useMemo(() => currentSet?.questions.filter(playable) ?? [], [currentSet]);
   const currentClue = deck[wave % Math.max(1, deck.length)];
 
   const nextTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const thawTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const hpRef = useRef(4);
+  const hpRef = useRef(MAX_HP);
   const scoreRef = useRef(0);
   const [session, setSession] = useState(0);
   const damage = useCallback(() => {
-    hpRef.current = Math.max(0, hpRef.current - 1);
+    const strike = takeHit(hpRef.current);
+    setHit(strike);
+    hpRef.current = strike.remaining;
     setShieldHp(hpRef.current);
     if (hpRef.current > 0) return true;
     waveResolvedRef.current = true;
     fallAnim.stopAnimation();
-    setGameOver(true);
+    nextTimer.current = setTimeout(() => setGameOver(true), 1150);
     setVictory(false);
     recordGameResult(scoreRef.current, false);
     return false;
@@ -107,7 +112,7 @@ export default function RuneArcherGameScreen() {
       setCombo(0);
       setCombatState('enemy_attack');
       setTriggerKey(k => k + 1);
-      if (damage()) nextTimer.current = setTimeout(() => setWave(w => w + 1), 650);
+      if (damage()) nextTimer.current = setTimeout(() => setWave(w => w + 1), 1100);
     });
   }, [damage, fallAnim]);
 
@@ -115,6 +120,7 @@ export default function RuneArcherGameScreen() {
     (waveIdx: number) => {
       if (deck.length === 0) return;
       waveResolvedRef.current = false;
+      spentMeteors.current.clear();
       setSpellInput('');
       const q = deck[waveIdx % deck.length]!;
       const targetText = q.options[q.correctIndex]!.trim();
@@ -173,7 +179,8 @@ export default function RuneArcherGameScreen() {
   }, [wave, gameOver, deck.length, session, activeSetId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fireAtMeteor = (meteor: FallingMeteor) => {
-    if (waveResolvedRef.current || gameOver || meteor.shattered) return;
+    if (waveResolvedRef.current || gameOver || meteor.shattered || spentMeteors.current.has(meteor.id)) return;
+    spentMeteors.current.add(meteor.id);
     if (meteor.isTarget) {
       waveResolvedRef.current = true;
       fallAnim.stopAnimation();
@@ -231,7 +238,7 @@ export default function RuneArcherGameScreen() {
   };
 
   const activateMeteorStorm = () => {
-    if (stormCharges <= 0) return;
+    if (waveResolvedRef.current || stormCharges <= 0) return;
     setStormCharges((c) => c - 1);
     let cleared = 0;
     setMeteors((prev) =>
@@ -247,12 +254,13 @@ export default function RuneArcherGameScreen() {
   };
 
   const restartGame = () => {
-    hpRef.current = 4;
+    hpRef.current = MAX_HP;
+    setHit(null);
     scoreRef.current = 0;
     setSession(n => n + 1);
     setMeteors([]);
     setWave(0);
-    setShieldHp(4);
+    setShieldHp(MAX_HP);
     setScore(0);
     setCombo(0);
     setFreezeCharges(2);
@@ -297,13 +305,6 @@ export default function RuneArcherGameScreen() {
             Đợt {Math.min(wave + 1, totalWaves)}/{totalWaves}
           </Badge>
           {combo >= 2 ? <Badge tone="fire">🔥 Combo x{combo}</Badge> : null}
-          <View style={{ marginLeft: 'auto', flexDirection: 'row', gap: 3 }}>
-            {Array.from({ length: 4 }, (_, i) => (
-              <Text key={i} style={{ fontSize: 16, opacity: i < shieldHp ? 1 : 0.25 }}>
-                🛡️
-              </Text>
-            ))}
-          </View>
         </View>
 
         {/* Live 3D RPG Archer vs Meteor Golem Stage */}
@@ -313,9 +314,11 @@ export default function RuneArcherGameScreen() {
           reduceMotion={reduceMotion}
           triggerKey={triggerKey}
           playerHp={shieldHp}
-          playerMaxHp={4}
-          bossHp={Math.max(1, totalWaves - wave)}
-          bossMaxHp={totalWaves}
+          playerMaxHp={MAX_HP}
+          critical={combatState === 'enemy_attack' && hit?.critical}
+          damageAmount={combatState === 'enemy_attack' ? hit?.damage : 10}
+          bossHp={Math.max(0, totalWaves - wave - (combatState === 'player_attack' ? 1 : 0)) * 10}
+          bossMaxHp={totalWaves * 10}
           playerLabel="Cung Thủ Cổ Ngữ"
           bossLabel="Chúa Tể Thiên Thạch"
           arenaTheme="sanctuary"

@@ -1,8 +1,11 @@
+import { ArenaFallback } from './ArenaFallback';
+import { SPELLS, type RpgCombatState } from './CombatHud';
 import { ArenaSky } from './ArenaSky';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { AppIcon, type IconName } from '@/shared/AppIcon';
+import { StyleSheet, View } from 'react-native';
+import { CombatHud, GOLEM_IMPACT, HERO_IMPACT, type RpgCombatArena3DProps, type RpgSpellElement } from './CombatHud';
+export type { RpgCombatArena3DProps, RpgSpellElement, RpgCombatState } from './CombatHud';
 // @ts-expect-error -- three ships ESM without bundled @types/three
 import * as THREE from 'three';
 // @ts-expect-error -- three examples loader is untyped JS
@@ -11,39 +14,39 @@ import { loadModelBuffer } from '@/composition/modelAssets';
 import { Model3DErrorBoundary } from '@/shared/Model3DErrorBoundary';
 import { radii } from '@/core/theme/tokens';
 
-export type RpgCombatState = 'idle' | 'player_attack' | 'enemy_attack' | 'victory';
-export type RpgSpellElement = 'fire_arrow' | 'lightning_spear' | 'frost_meteor';
-
-export interface RpgCombatArena3DProps {
-  combatState: RpgCombatState;
-  combo?: number;
-  triggerKey?: number;
-  playerHp?: number;
-  playerMaxHp?: number;
-  bossHp?: number;
-  bossMaxHp?: number;
-  damageAmount?: number;
-  playerLabel?: string;
-  bossLabel?: string;
-  arenaTheme?: 'colosseum' | 'sanctuary' | 'library';
-  height?: number;
-  reduceMotion?: boolean;
-}
-
-const SPELLS: Array<{ id: RpgSpellElement; label: string; color: string; glow: string; icon: IconName }> = [
-  { id: 'fire_arrow', label: 'Tên Lửa', color: '#F97316', glow: '#FBBF24', icon: 'bow' },
-  { id: 'lightning_spear', label: 'Thương Sét', color: '#22D3EE', glow: '#818CF8', icon: 'flash' },
-  { id: 'frost_meteor', label: 'Băng Tinh', color: '#38BDF8', glow: '#A78BFA', icon: 'snow' },
-];
-
 function disposeObj(root: any) {
   root?.traverse?.((child: any) => {
     child.geometry?.dispose?.();
     const mats = Array.isArray(child.material) ? child.material : child.material ? [child.material] : [];
     for (const m of mats) {
+      for (const texture of Object.values(m ?? {}) as any[]) {
+        if (texture?.isTexture) texture.dispose();
+      }
       m?.dispose?.();
     }
   });
+}
+
+// Bolt geometry is built once per cast type. The two branches share the main strike's joints.
+function LightningBolt() {
+  const paths = useMemo(() => [
+    [[0, 0], [0.46, 0.23], [0.87, -0.04], [1.36, 0.35], [1.29, 0.09], [1.91, 0.19], [2.18, -0.07], [2.6, 0.2]],
+    [[0.87, -0.04], [0.82, -0.31], [1.22, -0.24], [1.51, -0.52]],
+    [[1.91, 0.19], [1.8, 0.59], [2.18, 0.48], [2.46, 0.8]],
+  ].map(points => new THREE.CatmullRomCurve3(points.map(([x, y]) =>
+    new THREE.Vector3(x, y, -x! * 1.15 / 2.6)), false, 'catmullrom', 0.01)), []);
+  return <>{paths.map((path, index) => (
+    <group key={index}>
+      <mesh>
+        <tubeGeometry args={[path, 28, index ? 0.013 : 0.034, 5, false]} />
+        <meshBasicMaterial color="#FAF7FF" />
+      </mesh>
+      <mesh>
+        <tubeGeometry args={[path, 28, index ? 0.046 : 0.105, 5, false]} />
+        <meshBasicMaterial color="#AD75FF" transparent opacity={0.52} depthWrite={false} blending={THREE.AdditiveBlending} />
+      </mesh>
+    </group>
+  ))}</>;
 }
 
 function ArenaBattleScene({
@@ -54,7 +57,9 @@ function ArenaBattleScene({
   combo = 0,
   arenaTheme = 'colosseum',
   orbitYawRef,
+  critical,
 }: {
+  critical: boolean;
   combatState: RpgCombatState;
   triggerKey: number;
   spell: RpgSpellElement;
@@ -77,6 +82,7 @@ function ArenaBattleScene({
   const bossMixerRef = useRef<any>(null);
   const bossActionsRef = useRef<Map<string, any>>(new Map());
 
+  const [loadFailed, setLoadFailed] = useState(false);
   const [heroScene, setHeroScene] = useState<any>(null);
   const [bossScene, setBossScene] = useState<any>(null);
 
@@ -102,6 +108,7 @@ function ArenaBattleScene({
     let hRoot: any = null;
     let bRoot: any = null;
     const loader = new GLTFLoader();
+    const fail = () => { if (mounted) setLoadFailed(true); };
 
     Promise.all([loadModelBuffer('character'), loadModelBuffer('bossGolem')])
       .then(([heroBuffer, bossBuffer]) => {
@@ -130,7 +137,7 @@ function ArenaBattleScene({
           }
           hRoot = root;
           setHeroScene(root);
-        });
+        }, fail);
 
         loader.parse(bossBuffer, '', (gltf: any) => {
           if (!mounted) {
@@ -156,9 +163,9 @@ function ArenaBattleScene({
           }
           bRoot = root;
           setBossScene(root);
-        });
+        }, fail);
       })
-      .catch(() => undefined);
+      .catch(fail);
 
     return () => {
       mounted = false;
@@ -215,7 +222,7 @@ function ArenaBattleScene({
   useFrame((state, rawDelta) => {
     // Leave enough room for both silhouettes on narrow portrait screens.
     const aspect = state.size.width / Math.max(1, state.size.height);
-    state.camera.position.z = Math.max(4.88, 0.72 + 6.35 / Math.max(1, aspect));
+    state.camera.position.z = Math.max(5.28, 0.72 + 6.35 / Math.max(1, aspect));
     const dt = Math.min(rawDelta, 0.08);
     const elapsed = state.clock.elapsedTime;
     heroMixerRef.current?.update(dt);
@@ -230,7 +237,7 @@ function ArenaBattleScene({
 
     const attacking = mode === 'player_attack';
     // First rock launches at 120 ms and flies for 340 ms.
-    const impact = attacking ? 0.32 : 0.46;
+    const impact = (attacking ? HERO_IMPACT : GOLEM_IMPACT) / 1000;
     const sinceHit = p - impact;
     if (attacking || mode === 'enemy_attack') {
       if (previous < impact && p >= impact) {
@@ -250,7 +257,7 @@ function ArenaBattleScene({
       shakeX = Math.sin(elapsed * 65) * 0.042 * k;
       shakeY = Math.cos(elapsed * 55) * 0.03 * k;
     } else if (mode === 'enemy_attack' && sinceHit > 0 && p < 0.85) {
-      const k = 1 - sinceHit / 0.39;
+      const k = (1 - sinceHit / 0.39) * (critical ? 1.55 : 1);
       shakeX = Math.sin(elapsed * 72) * 0.064 * k;
       shakeY = Math.cos(elapsed * 62) * 0.045 * k;
     }
@@ -299,54 +306,65 @@ function ArenaBattleScene({
       bossGroupRef.current.position.set(bx, by, bz);
     }
 
-    // 1. 3D BLAZING FIRE ARROW / SPEAR PROJECTILE (Hero -> Boss)
-    if (arrowGroupRef.current) {
-      if (mode === 'player_attack' && p >= 0.08 && p <= impact) {
-        const u = (p - 0.08) / (impact - 0.08);
-        arrowGroupRef.current.visible = true;
-        const ax = THREE.MathUtils.lerp(heroBase[0] + 0.35, bossBase[0] - 0.15, u);
-        const ay = THREE.MathUtils.lerp(1.05, 1.25, u) + Math.sin(u * Math.PI) * 0.42;
-        const az = THREE.MathUtils.lerp(heroBase[2] - 0.15, bossBase[2] + 0.1, u);
-        arrowGroupRef.current.position.set(ax, ay, az);
-        // Orient the local +Z axis along the tangent, even while orbiting.
+    const frost = spell === 'frost_meteor';
+    const lightning = spell === 'lightning_spear';
+    const projectile = arrowGroupRef.current;
+    if (projectile) {
+      const u = THREE.MathUtils.clamp((p - 0.08) / (impact - 0.08), 0, 1);
+      projectile.visible = attacking && p >= 0.08 && sinceHit <= 0;
+      if (lightning) {
+        const flash = sinceHit >= -0.055 && (sinceHit <= 0.055 || (sinceHit > 0.09 && sinceHit < 0.17));
+        projectile.visible = attacking && flash;
+        projectile.position.set(-1.2, 1.05, 0.57);
+        projectile.rotation.set(0, 0, 0);
+        projectile.scale.set(1, sinceHit > 0.09 ? 1.45 : 1, 1);
+      } else if (projectile.visible && frost) {
+        projectile.position.set(0.68 + 0.72 * u, 3.15 - 1.9 * u * u, -0.58);
+        projectile.rotation.set(0, p * 6, 0.28);
+        projectile.scale.setScalar(0.55 + u * 0.55);
+      } else if (projectile.visible) {
+        projectile.scale.setScalar(1);
+        projectile.position.set(-1.2 + 2.6 * u, 1.05 + 0.2 * u + Math.sin(u * Math.PI) * 0.42, 0.57 - 1.15 * u);
         const slope = 0.2 + Math.cos(u * Math.PI) * Math.PI * 0.42;
-        arrowGroupRef.current.rotation.set(-Math.atan2(slope, Math.hypot(2.6, 1.15)), Math.atan2(2.6, -1.15), 0, 'YXZ');
-      } else {
-        arrowGroupRef.current.visible = false;
+        projectile.rotation.set(-Math.atan2(slope, Math.hypot(2.6, 1.15)), Math.atan2(2.6, -1.15), 0, 'YXZ');
       }
     }
 
-    // Impact Shockwave Ring + Exploding 3D Fire Sparks on Boss!
-    if (shockRingRef.current) {
-      if (mode === 'player_attack' && sinceHit >= 0 && p <= 0.82) {
-        const u = sinceHit / 0.50;
-        shockRingRef.current.visible = true;
-        shockRingRef.current.position.set(bossBase[0] - 0.1, 1.15, bossBase[2] + 0.1);
-        shockRingRef.current.material.opacity = (1 - u) ** 2;
-        shockRingRef.current.scale.setScalar(0.35 + u * 2.4);
-      } else {
-        shockRingRef.current.visible = false;
+    const ring = shockRingRef.current;
+    if (ring) {
+      ring.visible = attacking && !lightning && sinceHit >= 0 && sinceHit < 0.5;
+      if (ring.visible) {
+        const u = sinceHit / 0.5;
+        ring.position.set(1.45, frost ? 0.1 : 1.15, -0.58);
+        ring.rotation.x = frost ? Math.PI / 2 : Math.PI / 3;
+        ring.material.opacity = (1 - u) ** 2;
+        ring.scale.setScalar(0.35 + u * 2.4);
       }
     }
 
-    if (sparksGroupRef.current) {
-      if (mode === 'player_attack' && sinceHit >= 0 && p <= 0.90) {
-        const u = sinceHit / 0.58;
-        sparksGroupRef.current.visible = true;
-        sparksGroupRef.current.children.forEach((child: any, idx: number) => {
-          const dir = sparkDirs[idx % sparkDirs.length]!;
-          child.position.set(
-            bossBase[0] + dir.vx * u,
-            1.15 + dir.vy * u - 1.4 * u * u,
-            bossBase[2] + dir.vz * u
-          );
-          child.rotation.x += dt * 8;
-          child.rotation.y += dt * 9;
-          child.scale.setScalar(Math.max(0.01, (1 - u) * 0.14));
-        });
-      } else {
-        sparksGroupRef.current.visible = false;
-      }
+    const sparks = sparksGroupRef.current;
+    if (sparks) {
+      const u = sinceHit / (lightning ? 0.3 : 0.58);
+      sparks.visible = attacking && u >= 0 && u < 1;
+      if (sparks.visible) sparks.children.forEach((child: any, idx: number) => {
+        const dir = sparkDirs[idx]!;
+        if (frost) {
+          const growth = Math.min(1, u * 4) * Math.min(1, (1 - u) * 2.5);
+          child.position.set(1.55 + dir.vx * 0.57, growth * dir.vy * 0.46, -0.68 + dir.vz * 0.62);
+          child.rotation.set(dir.vz * 0.48, idx, -dir.vx * 0.35);
+          child.scale.set(0.14 * growth, dir.vy * 0.7 * growth, 0.15 * growth);
+        } else if (lightning) {
+          const angle = idx * Math.PI / 7;
+          const radius = 0.42 + u * 0.66;
+          child.position.set(1.55 + radius * Math.cos(angle), 1.2 + radius * Math.sin(angle), -0.06);
+          child.rotation.set(0, 0, angle + Math.PI / 2);
+          child.scale.set(0.036, (1 - u) * (idx % 2 ? 0.32 : 0.56), 0.036);
+        } else {
+          child.position.set(1.55 + dir.vx * u, 1.15 + dir.vy * u - 1.4 * u * u, -0.68 + dir.vz * u);
+          child.rotation.set(u * 5, u * 6, idx);
+          child.scale.setScalar((1 - u) * 0.14);
+        }
+      });
     }
 
     // 2. 3D CRUSHING ROCK AVALANCHE / BOULDER BURIAL (Boss -> Hero!)
@@ -370,13 +388,13 @@ function ArenaBattleScene({
             rock.position.set(rx, ry, rz);
             rock.rotation.x += dt * cfg.rotSpeed;
             rock.rotation.z += dt * cfg.rotSpeed;
-            rock.scale.setScalar(cfg.scale);
+            rock.scale.setScalar(cfg.scale * (critical ? 1.3 : 1));
           } else {
             // Boulders pile & settle around the buried Hero, then crumble away
             const settleU = Math.min(1, (localP - flightDur) / 0.55);
             const bounce = Math.abs(Math.sin(settleU * Math.PI * 2)) * (1 - settleU) * 0.28;
             rock.position.set(heroBase[0] + cfg.dx * 1.15, 0.22 + bounce, heroBase[2] + cfg.dz * 1.15);
-            rock.scale.setScalar(cfg.scale * Math.max(0.05, 1 - settleU * 0.85));
+            rock.scale.setScalar(cfg.scale * (critical ? 1.3 : 1) * Math.max(0.05, 1 - settleU * 0.85));
           }
         });
       } else {
@@ -386,7 +404,7 @@ function ArenaBattleScene({
 
     if (impactLightRef.current) {
       if (attacking && p < impact) {
-        impactLightRef.current.position.copy(arrowGroupRef.current.position);
+        if (projectile) impactLightRef.current.position.copy(projectile.position);
         if (p < 0.08) impactLightRef.current.position.set(-1.2, 1.1, 0.6);
         impactLightRef.current.color.set(spellCfg.color);
         impactLightRef.current.intensity = 1.8 + p * 5;
@@ -406,6 +424,7 @@ function ArenaBattleScene({
     }
   });
 
+  if (loadFailed) throw new Error('Arena model unavailable');
   const floorColor =
     arenaTheme === 'sanctuary' ? '#0D3B38' : arenaTheme === 'library' ? '#2A1842' : '#16143A';
   const ringColor =
@@ -478,24 +497,45 @@ function ArenaBattleScene({
           {bossScene ? <primitive object={bossScene} /> : null}
         </group>
 
-        {/* 3D Blazing Fire Arrow / Lightning Spear Projectile */}
+        {/* Local +Z points along the arrow shaft. */}
         <group ref={arrowGroupRef} visible={false}>
-          <mesh rotation={[Math.PI / 2, 0, 0]}>
-            <cylinderGeometry args={[0.045, 0.045, 1.05, 10]} />
-            <meshStandardMaterial color={spellCfg.glow} emissive={spellCfg.color} emissiveIntensity={3.2} />
-          </mesh>
-          {spell === 'fire_arrow' && [0, 1, 2].map(i => (
-            <group key={i} rotation={[0, 0, i * Math.PI * 2 / 3]}>
-              <mesh position={[0.065, 0, -0.41]} scale={[0.095, 0.022, 0.19]} rotation={[0, -0.32, 0]}>
-                <octahedronGeometry args={[1]} />
-                <meshStandardMaterial color="#FFBF49" emissive="#F45716" />
+          {spell === 'lightning_spear' ? <LightningBolt /> : spell === 'frost_meteor' ? (
+            <>
+              <mesh scale={[0.35, 0.6, 0.35]}>
+                <octahedronGeometry />
+                <meshStandardMaterial color="#A6F5FF" emissive="#2075DD" flatShading />
               </mesh>
-            </group>
-          ))}
-          <mesh position={[0, 0, 0.62]} rotation={[Math.PI / 2, 0, 0]}>
-            <coneGeometry args={[0.16, 0.42, 10]} />
-            <meshStandardMaterial color={spellCfg.color} emissive={spellCfg.color} emissiveIntensity={4.2} />
-          </mesh>
+              {[-1, 1].map(side => (
+                <mesh key={side} position={[side * 0.22, 0.33, 0]} scale={[0.11, 0.46, 0.12]}>
+                  <octahedronGeometry />
+                  <meshBasicMaterial color="#C7FFFF" transparent opacity={0.78} />
+                </mesh>
+              ))}
+            </>
+          ) : (
+            <>
+            <mesh position={[0, 0, -0.68]} rotation={[-Math.PI / 2, 0, 0]}>
+              <coneGeometry args={[0.14, 1.1, 7]} />
+              <meshBasicMaterial color="#FF630B" transparent opacity={0.78} depthWrite={false} blending={THREE.AdditiveBlending} />
+            </mesh>
+            <mesh rotation={[Math.PI / 2, 0, 0]}>
+              <cylinderGeometry args={[0.045, 0.045, 1.05, 10]} />
+              <meshStandardMaterial color={spellCfg.glow} emissive={spellCfg.color} emissiveIntensity={3.2} />
+            </mesh>
+            {[0, 1, 2].map(i => (
+              <group key={i} rotation={[0, 0, i * Math.PI * 2 / 3]}>
+                <mesh position={[0.065, 0, -0.41]} scale={[0.095, 0.022, 0.19]} rotation={[0, -0.32, 0]}>
+                  <octahedronGeometry args={[1]} />
+                  <meshStandardMaterial color="#FFBF49" emissive="#F45716" />
+                </mesh>
+              </group>
+            ))}
+            <mesh position={[0, 0, 0.62]} rotation={[Math.PI / 2, 0, 0]}>
+              <coneGeometry args={[0.16, 0.42, 10]} />
+              <meshStandardMaterial color={spellCfg.color} emissive={spellCfg.color} emissiveIntensity={4.2} />
+            </mesh>
+            </>
+          )}
         </group>
 
         {/* 3D Expanding Impact Shockwave */}
@@ -510,9 +550,9 @@ function ArenaBattleScene({
             <mesh key={i}>
               <octahedronGeometry args={[1, 0]} />
               <meshStandardMaterial
-                color={i % 2 === 0 ? spellCfg.color : '#FDE047'}
-                emissive={i % 2 === 0 ? spellCfg.color : '#F59E0B'}
-                emissiveIntensity={3.5}
+                color={i % 2 === 0 ? spellCfg.color : spellCfg.glow}
+                emissive={i % 2 === 0 ? spellCfg.color : spellCfg.glow}
+                emissiveIntensity={spell === 'frost_meteor' ? 0.55 : 1.8}
               />
             </mesh>
           ))}
@@ -526,7 +566,8 @@ function ArenaBattleScene({
               <meshStandardMaterial
                 color={i % 2 === 0 ? '#451A03' : '#312E81'}
                 emissive="#EA580C"
-                emissiveIntensity={1.25}
+                emissiveIntensity={critical ? 0.85 : 0.36}
+                flatShading
                 roughness={0.55}
               />
             </mesh>
@@ -537,36 +578,21 @@ function ArenaBattleScene({
   );
 }
 
-export const RpgCombatArena3D = memo(function RpgCombatArena3D({
-  combatState,
-  combo = 0,
-  triggerKey = 0,
-  playerHp = 3,
-  playerMaxHp = 3,
-  bossHp = 100,
-  bossMaxHp = 100,
-  damageAmount = 20,
-  playerLabel = 'Đại Pháp Sư (Bạn)',
-  bossLabel = 'Golem Hắc Thạch',
-  arenaTheme = 'colosseum',
-  height = 228,
-  reduceMotion = false,
-}: RpgCombatArena3DProps) {
+export const RpgCombatArena3D = memo(function RpgCombatArena3D(props: RpgCombatArena3DProps) {
+  const { combatState, triggerKey = 0, bossHp = 100, bossMaxHp = 100, arenaTheme = 'colosseum',
+    height = 228, reduceMotion = false } = props;
+  const combo = props.combo ?? 0;
   const [spell, setSpell] = useState<RpgSpellElement>('fire_arrow');
   const orbitYawRef = useRef(0);
   const draggingRef = useRef(false);
   const lastXRef = useRef(0);
 
-  const playerPct = Math.max(0, Math.min(100, Math.round((playerHp / Math.max(1, playerMaxHp)) * 100)));
   const bossPct = Math.max(0, Math.min(100, Math.round((bossHp / Math.max(1, bossMaxHp)) * 100)));
-  const playerHpColor =
-    playerPct <= 25 ? '#EF4444' : playerPct <= 55 ? '#F59E0B' : '#10B981';
-
   return (
     <View style={[styles.container, { height }]}>
       <ArenaSky theme={arenaTheme} />
       {!reduceMotion ? (
-        <Model3DErrorBoundary>
+        <Model3DErrorBoundary fallback={<ArenaFallback />}>
           <div
             style={{ width: '100%', height: '100%', cursor: 'grab', touchAction: 'pan-y' }}
             onPointerDown={(e) => {
@@ -600,68 +626,14 @@ export const RpgCombatArena3D = memo(function RpgCombatArena3D({
                 combo={combo}
                 arenaTheme={arenaTheme}
                 orbitYawRef={orbitYawRef}
+                critical={Boolean(props.critical)}
               />
             </Canvas>
           </div>
         </Model3DErrorBoundary>
-      ) : null}
+      ) : <ArenaFallback />}
 
-      {/* Top Versus RPG HUD */}
-      <View style={styles.hudTop} pointerEvents="none">
-        <View style={styles.fighterHud}>
-          <Text style={styles.fighterName} numberOfLines={1}>
-            🧙‍♂️ {playerLabel}
-          </Text>
-          <View style={styles.hpTrack}>
-            <View style={[styles.hpFill, { width: `${playerPct}%`, backgroundColor: playerHpColor }]} />
-          </View>
-        </View>
-
-        <View style={styles.vsBadge}>
-          <Text style={styles.vsText}>{combo >= 2 ? `🔥 x${combo}` : 'VS'}</Text>
-        </View>
-
-        <View style={[styles.fighterHud, { alignItems: 'flex-end' }]}>
-          <Text style={[styles.fighterName, { color: '#FCA5A5' }]} numberOfLines={1}>
-            {bossLabel} 👹
-          </Text>
-          <View style={styles.hpTrack}>
-            <View style={[styles.hpFill, { width: `${bossPct}%`, backgroundColor: '#EF4444' }]} />
-          </View>
-        </View>
-      </View>
-
-      {/* Dynamic Combat Callout Banner */}
-      {combatState === 'player_attack' ? (
-        <View style={[styles.calloutPill, { backgroundColor: 'rgba(16, 185, 129, 0.88)' }]} pointerEvents="none">
-          <Text style={styles.calloutText}>🏹 BẮN TRÚNG ĐÍCH! (-{damageAmount} HP Golem) 🔥</Text>
-        </View>
-      ) : combatState === 'enemy_attack' ? (
-        <View style={[styles.calloutPill, { backgroundColor: 'rgba(220, 38, 38, 0.90)' }]} pointerEvents="none">
-          <Text style={styles.calloutText}>🪨 GOLEM HẤT ĐÁ CHÔN VÙI! (-{damageAmount} HP)</Text>
-        </View>
-      ) : null}
-
-      {/* Bottom Interactive Spell/Weapon Selector */}
-      <View style={styles.weaponRow}>
-        {SPELLS.map((s) => {
-          const active = spell === s.id;
-          return (
-            <Pressable
-              key={s.id}
-              accessibilityRole="button"
-              onPress={() => setSpell(s.id)}
-              style={[
-                styles.weaponChip,
-                active && { backgroundColor: 'rgba(251, 191, 36, 0.25)', borderColor: '#FBBF24' },
-              ]}
-            >
-              <AppIcon name={s.icon} size={13} color={active ? s.glow : '#F8FAFC'} />
-              <Text style={styles.weaponText}>{s.label}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      <CombatHud {...props} spell={spell} onSpell={setSpell} />
     </View>
   );
 });
@@ -676,90 +648,5 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(129, 140, 248, 0.38)',
     position: 'relative',
     marginBottom: 12,
-  },
-  hudTop: {
-    position: 'absolute',
-    top: 8,
-    left: 10,
-    right: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  fighterHud: {
-    flex: 1,
-    gap: 3,
-  },
-  fighterName: {
-    color: '#E0E7FF',
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  hpTrack: {
-    width: '100%',
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: 'rgba(15, 23, 42, 0.78)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
-    overflow: 'hidden',
-  },
-  hpFill: {
-    height: '100%',
-    borderRadius: 4,
-  },
-  vsBadge: {
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: radii.pill,
-    backgroundColor: 'rgba(245, 158, 11, 0.24)',
-    borderWidth: 1,
-    borderColor: '#F59E0B',
-  },
-  vsText: {
-    color: '#FDE68A',
-    fontSize: 11,
-    fontWeight: '900',
-  },
-  calloutPill: {
-    position: 'absolute',
-    top: 44,
-    alignSelf: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: radii.pill,
-  },
-  calloutText: {
-    color: '#FFFFFF',
-    fontSize: 11.5,
-    fontWeight: '900',
-    letterSpacing: 0.4,
-  },
-  weaponRow: {
-    position: 'absolute',
-    bottom: 8,
-    left: 8,
-    right: 8,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 6,
-    flexWrap: 'wrap',
-  },
-  weaponChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: radii.pill,
-    backgroundColor: 'rgba(15, 23, 42, 0.75)',
-    borderWidth: 1,
-    borderColor: 'rgba(165, 180, 252, 0.28)',
-  },
-  weaponText: {
-    color: '#F8FAFC',
-    fontSize: 10.5,
-    fontWeight: '800',
   },
 });

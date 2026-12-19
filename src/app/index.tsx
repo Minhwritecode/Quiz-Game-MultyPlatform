@@ -669,7 +669,7 @@ export default function HomeScreen() {
                   icon: 'shield-outline' as const,
                   tint: 'danger' as const,
                   title: 'Sinh tồn 3D',
-                  description: 'Thử thách 3 mạng',
+                  description: 'Đấu trường sinh tồn',
                   onPress: () => router.push('/games/survival'),
                 },
                 {

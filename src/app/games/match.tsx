@@ -1,3 +1,4 @@
+import { MAX_HP, takeHit } from '@/features/study/domain/combatHealth';
 import { uniquePairs } from '@/features/study/domain/gameDeck';
 import { AppIcon } from '@/shared/AppIcon';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -271,6 +272,9 @@ export default function MatchGameScreen() {
   const [isEvaluating, setIsEvaluating] = useState(false);
   const [matchedPairs, setMatchedPairs] = useState(0);
   const [totalPairs, setTotalPairs] = useState(0);
+  const reduceMotion = usePapyrusStore(s => s.reduceMotion);
+  const [hit, setHit] = useState<ReturnType<typeof takeHit> | null>(null);
+  const hp = hit?.remaining ?? MAX_HP;
   const [moves, setMoves] = useState(0);
   const [combo, setCombo] = useState(0);
   const [maxCombo, setMaxCombo] = useState(0);
@@ -336,6 +340,8 @@ export default function MatchGameScreen() {
     setTotalPairs(questionsPool.length);
     setMatchedPairs(0);
     setMoves(0);
+    setHit(null);
+    setCharacterAction('idle');
     setCombo(0);
     setMaxCombo(0);
     setSeconds(0);
@@ -374,7 +380,7 @@ export default function MatchGameScreen() {
   }, [isTimerRunning, isGameOver]);
 
   const handleCardPress = useCallback((card: MatchCard) => {
-    if (isEvaluating || card.state === 'matched' || card.state === 'flipped') return;
+    if (hp === 0 || isEvaluating || card.state === 'matched' || card.state === 'flipped') return;
 
     sfx.playCardFlip();
 
@@ -437,9 +443,10 @@ export default function MatchGameScreen() {
             setCharacterAction('idle');
             scheduleTimeout(() => setMascotAction('idle'), 800);
           }
-        }, 400);
+        }, 760);
       } else {
-        // MISMATCH!
+        const strike = takeHit(hp);
+        setHit(strike);
         sfx.playWrong();
         setCombo(0);
         setCharacterAction('hurt');
@@ -460,12 +467,17 @@ export default function MatchGameScreen() {
           );
           setSelectedCards([]);
           setIsEvaluating(false);
-          setCharacterAction('idle');
-          scheduleTimeout(() => setMascotAction('idle'), 400);
+          if (strike.remaining === 0) {
+            setIsTimerRunning(false);
+            setIsGameOver(true);
+          } else {
+            setCharacterAction('idle');
+            scheduleTimeout(() => setMascotAction('idle'), 400);
+          }
         }, 900);
       }
     }
-  }, [cards, combo, isEvaluating, isTimerRunning, matchedPairs, maxCombo, scheduleTimeout, selectedCards, totalPairs]);
+  }, [hp, cards, combo, isEvaluating, isTimerRunning, matchedPairs, maxCombo, scheduleTimeout, selectedCards, totalPairs]);
 
   // Calculations for Victory
   const starsEarned = useMemo(() => {
@@ -494,7 +506,7 @@ export default function MatchGameScreen() {
   const cardWidth = Math.min((width - 48 - (columns - 1) * 12) / columns, 240);
 
   const matchCombatState =
-    characterAction === 'attack' || characterAction === 'victory'
+    characterAction === 'victory' ? 'victory' : characterAction === 'attack'
       ? 'player_attack'
       : characterAction === 'hurt'
       ? 'enemy_attack'
@@ -527,10 +539,12 @@ export default function MatchGameScreen() {
         combatState={matchCombatState}
         combo={combo}
         triggerKey={matchedPairs * 10 + moves + particleTrigger}
-        playerHp={Math.max(1, totalPairs - Math.floor(moves / 3))}
-        playerMaxHp={Math.max(1, totalPairs)}
-        bossHp={Math.max(0, totalPairs - matchedPairs)}
-        bossMaxHp={Math.max(1, totalPairs)}
+        playerHp={hp}
+        reduceMotion={reduceMotion}
+        critical={matchCombatState === 'enemy_attack' && hit?.critical}
+        damageAmount={matchCombatState === 'enemy_attack' ? hit?.damage : 10}
+        bossHp={Math.max(0, totalPairs - matchedPairs - (matchCombatState === 'player_attack' ? 1 : 0)) * 10}
+        bossMaxHp={Math.max(1, totalPairs) * 10}
         playerLabel="Đại Pháp Sư (Bạn)"
         bossLabel="Thủ Thư Hắc Ám"
         arenaTheme="library"
@@ -699,21 +713,21 @@ export default function MatchGameScreen() {
         <View style={styles.modalOverlay}>
           <View style={[styles.victoryModal, { backgroundColor: palette.paper }]}>
             <View style={{ alignItems: 'center', marginBottom: spacing.xs }}>
-              <CharacterHero action="victory" size="md" />
+              <CharacterHero action={hp ? 'victory' : 'hurt'} size="md" />
             </View>
 
             <Text style={[typography.display, { color: palette.ink, textAlign: 'center', fontSize: 26 }]}>
-              {t.match.victoryTitle}
+              {hp ? t.match.victoryTitle : t.survival.knockoutTitle}
             </Text>
             <Text style={[typography.body, { color: palette.inkMuted, textAlign: 'center', marginTop: 6 }]}>
-              {t.match.victorySubtitle}
+              {hp ? t.match.victorySubtitle : t.survival.knockoutSub}
             </Text>
 
             {/* Stars row */}
             <View style={styles.starsRow}>
-              <AppIcon name={starsEarned >= 1 ? 'star' : 'star-outline'} size={38} color={palette.gold} />
-              <AppIcon name={starsEarned >= 2 ? 'star' : 'star-outline'} size={46} color={palette.gold} style={{ marginHorizontal: 8 }} />
-              <AppIcon name={starsEarned >= 3 ? 'star' : 'star-outline'} size={38} color={palette.gold} />
+              <AppIcon name={hp > 0 && starsEarned >= 1 ? 'star' : 'star-outline'} size={38} color={palette.gold} />
+              <AppIcon name={hp > 0 && starsEarned >= 2 ? 'star' : 'star-outline'} size={46} color={palette.gold} style={{ marginHorizontal: 8 }} />
+              <AppIcon name={hp > 0 && starsEarned >= 3 ? 'star' : 'star-outline'} size={38} color={palette.gold} />
             </View>
 
             {/* Scorecard */}
@@ -734,7 +748,7 @@ export default function MatchGameScreen() {
                 <Text style={[typography.title, { color: palette.indigo }]}>
                   {isVip ? `${t.match.xpEarned} (👑 ×2 VIP)` : t.match.xpEarned}
                 </Text>
-                <Text style={[typography.display, { color: palette.gold, fontSize: 24 }]}>+{xpEarned} XP</Text>
+                <Text style={[typography.display, { color: palette.gold, fontSize: 24 }]}>+{hp ? xpEarned : 0} XP</Text>
               </View>
             </View>
 
@@ -749,7 +763,7 @@ export default function MatchGameScreen() {
                 fullWidth
                 icon="folder-open"
                 onPress={() => {
-                  setIsGameOver(false);
+                  initGame();
                   setShowSetPicker(true);
                 }}
               >

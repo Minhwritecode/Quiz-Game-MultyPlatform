@@ -1,3 +1,5 @@
+import { MAX_HP, takeHit } from '@/features/study/domain/combatHealth';
+import { HealthBar } from '@/shared/visuals/HealthBar';
 import { playable } from '@/features/study/domain/gameDeck';
 import { AppIcon, type IconName } from '@/shared/AppIcon';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -5,7 +7,6 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,11 +16,10 @@ import {
 } from 'react-native';
 import { useI18n } from '@/core/i18n';
 import { usePapyrusStore } from '@/core/state/usePapyrusStore';
-import { colors, radii, shadows, spacing, typography } from '@/core/theme/tokens';
-import { Badge, Button, Card, Screen, TopBar, usePalette } from '@/shared/ui';
+import { radii, shadows, spacing, typography } from '@/core/theme/tokens';
+import { Badge, Button, Card, Screen, TopBar } from '@/shared/ui';
 import { CharacterHero, CharacterAction } from '@/shared/CharacterHero';
 import { GameEnvironment } from '@/shared/GameEnvironment';
-import { MagicParticles } from '@/shared/MagicParticles';
 import { RpgCombatArena3D } from '@/shared/visuals/RpgCombatArena3D';
 import { sfx } from '@/core/audio/sfx';
 import { SoundToggle } from '@/shared/SoundToggle';
@@ -29,7 +29,6 @@ import { seedQuestionSets } from '@/composition/preferences';
 
 // ─── Color palette ────────────────────────────────────────────────────────
 const INDIGO = '#4F46E5';
-const VIOLET = '#7C3AED';
 const GOLD = '#FBBF24';
 const CYAN = '#06B6D4';
 const DARK = '#0F172A';
@@ -38,137 +37,20 @@ interface Competitor {
   id: string;
   name: string;
   avatar: IconName;
-  lives: number;
+  hp: number;
   score: number;
   isBot: boolean;
   status: 'alive' | 'knocked_out';
 }
 
-// ─── Boss character ────────────────────────────────────────────────────────
-const BossCharacter = memo(function BossCharacter({ hp, maxHp }: { hp: number; maxHp: number }) {
-  const pulseAnim = useRef(new Animated.Value(1)).current;
-  const shakeAnim = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulseAnim, { toValue: 1.08, duration: 900, useNativeDriver: true }),
-        Animated.timing(pulseAnim, { toValue: 1, duration: 900, useNativeDriver: true }),
-      ])
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [pulseAnim]);
-
-  const hpRatio = Math.max(0, hp / maxHp);
-  const size = 56 + hpRatio * 24; // boss shrinks as hp drops
-
-  return (
-    <View style={{ alignItems: 'center' }}>
-      <Animated.View
-        style={{
-          width: size,
-          height: size,
-          borderRadius: size / 2,
-          backgroundColor: '#7F1D1D',
-          borderWidth: 2,
-          borderColor: '#EF4444',
-          justifyContent: 'center',
-          alignItems: 'center',
-          transform: [{ scale: pulseAnim }, { translateX: shakeAnim }],
-          shadowColor: '#EF4444',
-          shadowRadius: 15,
-          shadowOpacity: 0.8,
-          elevation: 15,
-        }}
-      >
-        <Text style={{ fontSize: 22 }}>👹</Text>
-      </Animated.View>
-      <Text style={{ color: '#EF4444', fontSize: 11, fontWeight: '800', marginTop: 4 }}>BOSS</Text>
-      {/* Boss HP bar */}
-      <View style={{ width: 60, height: 5, backgroundColor: '#450A0A', borderRadius: 3, marginTop: 3 }}>
-        <View
-          style={{
-            width: `${hpRatio * 100}%`,
-            height: '100%',
-            backgroundColor: '#EF4444',
-            borderRadius: 3,
-          }}
-        />
-      </View>
-    </View>
-  );
-});
-
-// ─── Knowledge Beam ────────────────────────────────────────────────────────
-const KnowledgeBeam = memo(function KnowledgeBeam({ visible }: { visible: boolean }) {
-  const scaleXAnim = useRef(new Animated.Value(0)).current;
-  const opacityAnim = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    if (!visible) return;
-    scaleXAnim.setValue(0.01);
-    opacityAnim.setValue(1);
-    const anim = Animated.parallel([
-      Animated.timing(scaleXAnim, { toValue: 1, duration: 500, useNativeDriver: true }),
-      Animated.sequence([
-        Animated.delay(400),
-        Animated.timing(opacityAnim, { toValue: 0, duration: 300, useNativeDriver: true }),
-      ]),
-    ]);
-    anim.start();
-    return () => anim.stop();
-  }, [visible, scaleXAnim, opacityAnim]);
-
-  if (!visible) return null;
-
-  return (
-    <Animated.View
-      style={{
-        height: 4,
-        width: '100%',
-        backgroundColor: CYAN,
-        borderRadius: 2,
-        opacity: opacityAnim,
-        transformOrigin: 'left',
-        transform: [{ scaleX: scaleXAnim }],
-        shadowColor: CYAN,
-        shadowRadius: 8,
-        shadowOpacity: 1,
-        elevation: 20,
-        marginVertical: 4,
-      }}
-    />
-  );
-});
-
-// ─── Crystal Heart ─────────────────────────────────────────────────────────
-const CrystalHeart = memo(function CrystalHeart({ alive, breaking }: { alive: boolean; breaking: boolean }) {
-  const breakAnim = useRef(new Animated.Value(1)).current;
-
-  useEffect(() => {
-    if (!breaking) return;
-    const anim = Animated.sequence([
-      Animated.timing(breakAnim, { toValue: 1.3, duration: 100, useNativeDriver: true }),
-      Animated.timing(breakAnim, { toValue: 0.6, duration: 200, useNativeDriver: true }),
-      Animated.timing(breakAnim, { toValue: 1, duration: 100, useNativeDriver: true }),
-    ]);
-    anim.start();
-    return () => anim.stop();
-  }, [breaking, breakAnim]);
-
-  return (
-    <Animated.Text
-      style={{
-        fontSize: 20,
-        transform: [{ scale: breakAnim }],
-        opacity: alive ? 1 : 0.3,
-      }}
-    >
-      {alive ? '❤️‍🔥' : '🩶'}
-    </Animated.Text>
-  );
-});
+function createRoster(language: string): Competitor[] {
+  return [
+      { id: 'user', name: language === 'vi' ? 'Bạn' : 'You', avatar: 'person', hp: MAX_HP, score: 0, isBot: false, status: 'alive' },
+      { id: 'bot-1', name: 'Alpha', avatar: 'shield', hp: MAX_HP, score: 0, isBot: true, status: 'alive' },
+      { id: 'bot-2', name: 'Reflex', avatar: 'flash', hp: MAX_HP, score: 0, isBot: true, status: 'alive' },
+      { id: 'bot-3', name: 'Rookie', avatar: 'fitness', hp: MAX_HP, score: 0, isBot: true, status: 'alive' },
+  ];
+}
 
 // ─── Timer Orb ─────────────────────────────────────────────────────────────
 const TimerOrb = memo(function TimerOrb({ seconds, maxSeconds = 12 }: { seconds: number; maxSeconds?: number }) {
@@ -179,7 +61,8 @@ const TimerOrb = memo(function TimerOrb({ seconds, maxSeconds = 12 }: { seconds:
     '#EF4444';
 
   const pulseAnim = useRef(new Animated.Value(1)).current;
-  const isUrgent = seconds <= 3;
+  const reduceMotion = usePapyrusStore(state => state.reduceMotion);
+  const isUrgent = !reduceMotion && seconds <= 3;
 
   useEffect(() => {
     if (!isUrgent) {
@@ -226,7 +109,6 @@ const TimerOrb = memo(function TimerOrb({ seconds, maxSeconds = 12 }: { seconds:
 export default function SurvivalGameScreen() {
   const router = useRouter();
   const { setId } = useLocalSearchParams<{ setId?: string }>();
-  const palette = usePalette();
   const isVip = useMembershipStore((state) => state.tier === 'archmage');
   const { t, language } = useI18n();
   const { width } = useWindowDimensions();
@@ -257,28 +139,25 @@ export default function SurvivalGameScreen() {
   const [isAnswerLocked, setIsAnswerLocked] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(12);
   const [isGameOver, setIsGameOver] = useState(false);
-  const [isUserKnockedOut, setIsUserKnockedOut] = useState(false);
   const [isVictory, setIsVictory] = useState(false);
   const [roundsSurvived, setRoundsSurvived] = useState(0);
   const [correctAnswersCount, setCorrectAnswersCount] = useState(0);
   const [characterAction, setCharacterAction] = useState<CharacterAction>('idle');
 
   // Visual state
-  const [beamVisible, setBeamVisible] = useState(false);
+  const reduceMotion = usePapyrusStore(state => state.reduceMotion);
+  const roundLocked = useRef(false);
+  const deadline = useRef(0);
+  const [hit, setHit] = useState<ReturnType<typeof takeHit> | null>(null);
   const [particleTrigger, setParticleTrigger] = useState(0);
-  const [breakingHeart, setBreakingHeart] = useState<number | null>(null);
-  const [bossHp, setBossHp] = useState(10);
+  const bossMaxHp = Math.max(1, questions.length) * 10;
+  const bossHp = Math.max(0, bossMaxHp - correctAnswersCount * 10);
 
   // Score display animation
   const scoreDisplayAnim = useRef(new Animated.Value(1)).current;
 
   // Competitors Roster: User + 3 AI Challengers
-  const [competitors, setCompetitors] = useState<Competitor[]>([
-    { id: 'user', name: 'Bạn (Player)', avatar: 'person', lives: 3, score: 0, isBot: false, status: 'alive' },
-    { id: 'bot-1', name: 'Bot Cao Thủ', avatar: 'shield', lives: 3, score: 0, isBot: true, status: 'alive' },
-    { id: 'bot-2', name: 'Bot Phản Xạ', avatar: 'flash', lives: 3, score: 0, isBot: true, status: 'alive' },
-    { id: 'bot-3', name: 'Bot Tân Binh', avatar: 'fitness', lives: 3, score: 0, isBot: true, status: 'alive' },
-  ]);
+  const [competitors, setCompetitors] = useState(() => createRoster(language));
 
   const timerAnim = useRef(new Animated.Value(1)).current;
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -312,18 +191,12 @@ export default function SurvivalGameScreen() {
     setCharacterAction('idle');
     setSecondsLeft(12);
     setIsGameOver(false);
-    setIsUserKnockedOut(false);
     setIsVictory(false);
     setRoundsSurvived(0);
     setCorrectAnswersCount(0);
-    setBeamVisible(false);
-    setBossHp(10);
-    setCompetitors([
-      { id: 'user', name: language === 'vi' ? 'Bạn (You)' : 'You', avatar: 'person', lives: 3, score: 0, isBot: false, status: 'alive' },
-      { id: 'bot-1', name: 'Bot Alpha ⚡', avatar: 'shield', lives: 3, score: 0, isBot: true, status: 'alive' },
-      { id: 'bot-2', name: 'Bot Reflex 🎯', avatar: 'flash', lives: 3, score: 0, isBot: true, status: 'alive' },
-      { id: 'bot-3', name: 'Bot Rookie 🛡️', avatar: 'fitness', lives: 3, score: 0, isBot: true, status: 'alive' },
-    ]);
+    roundLocked.current = false;
+    setHit(null);
+    setCompetitors(createRoster(language));
   };
 
   useEffect(() => {
@@ -332,7 +205,7 @@ export default function SurvivalGameScreen() {
 
   // Round Timer & Countdown
   useEffect(() => {
-    if (isGameOver || !currentQuestion) return;
+    if (isGameOver || !currentQuestion || showSetPicker || isAnswerLocked) return;
 
     setSecondsLeft(12);
     timerAnim.setValue(1);
@@ -346,37 +219,35 @@ export default function SurvivalGameScreen() {
 
     if (timerRef.current) clearInterval(timerRef.current);
 
+    deadline.current = Date.now() + 12000;
+    roundLocked.current = false;
     timerRef.current = setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          clearInterval(timerRef.current!);
-          handleTimeOut();
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
+      const remaining = Math.max(0, Math.ceil((deadline.current - Date.now()) / 1000));
+      setSecondsLeft(remaining);
+      if (remaining <= 0) {
+        clearInterval(timerRef.current!);
+        resolveRound(null);
+      }
+    }, 250);
 
     return () => {
       barAnim.stop();
       if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, [questionIndex, isGameOver, currentQuestion]);
-
-  const handleTimeOut = () => {
-    if (isAnswerLocked) return;
-    resolveRound(null);
-  };
+  }, [questionIndex, isGameOver, currentQuestion, showSetPicker, isAnswerLocked]);
 
   const handleOptionPress = (index: number) => {
-    if (isAnswerLocked || isGameOver || (userPlayer && userPlayer.lives <= 0)) return;
+    if (roundLocked.current || isAnswerLocked || isGameOver || !userPlayer?.hp) return;
     if (timerRef.current) clearInterval(timerRef.current);
     timerAnim.stopAnimation();
-    setSelectedOption(index);
-    resolveRound(index);
+    const choice = Date.now() < deadline.current ? index : null;
+    setSelectedOption(choice);
+    resolveRound(choice);
   };
 
   const resolveRound = (userChoice: number | null) => {
+    if (roundLocked.current || isGameOver || !currentQuestion) return;
+    roundLocked.current = true;
     setIsAnswerLocked(true);
 
     const isUserCorrect =
@@ -389,13 +260,7 @@ export default function SurvivalGameScreen() {
       sfx.playCorrect();
       setCorrectAnswersCount((c) => c + 1);
       setCharacterAction('attack');
-      // Trigger beam and particles
-      setBeamVisible(false);
-      scheduleTimeout(() => setBeamVisible(true), 50);
-      scheduleTimeout(() => setBeamVisible(false), 700);
-      setParticleTrigger((t) => t + 1);
-      // Boss takes damage
-      setBossHp((hp) => Math.max(0, hp - 1));
+      setParticleTrigger(t => t + 1);
       // Animate score
       Animated.sequence([
         Animated.timing(scoreDisplayAnim, { toValue: 1.2, duration: 150, useNativeDriver: true }),
@@ -405,39 +270,21 @@ export default function SurvivalGameScreen() {
       sfx.playWrong();
       sfx.playCrystalBreak();
       setCharacterAction('hurt');
-      // Break a heart
-      const curLives = userPlayer?.lives ?? 3;
-      setBreakingHeart(curLives - 1);
-      scheduleTimeout(() => setBreakingHeart(null), 500);
     }
 
-    // Resolve AI Bots responses
-    const nextCompetitors = competitors.map((c) => {
-      if (c.id === 'user') {
-        if (c.lives <= 0) return c;
-        const newLives = isUserCorrect ? c.lives : Math.max(0, c.lives - 1);
-        const basePoints = 1000 + secondsLeft * 50;
-        const newScore = isUserCorrect ? c.score + Math.round(basePoints * (isVip ? 2 : 1)) : c.score;
-        return {
-          ...c,
-          lives: newLives,
-          score: newScore,
-          status: (newLives <= 0 ? 'knocked_out' : 'alive') as 'alive' | 'knocked_out',
-        };
+    const hitTaken = isUserCorrect ? null : takeHit(userPlayer?.hp ?? MAX_HP);
+    setHit(hitTaken);
+    const nextCompetitors = competitors.map((c): Competitor => {
+      if (c.hp <= 0) return c;
+      const accuracy = c.id === 'bot-1' ? 0.8 : c.id === 'bot-2' ? 0.65 : 0.5;
+      const correct = c.isBot ? Math.random() < accuracy : isUserCorrect;
+      if (correct) {
+        const points = c.isBot ? 800 + Math.floor(Math.random() * 400)
+          : (1000 + secondsLeft * 50) * (isVip ? 2 : 1);
+        return { ...c, score: c.score + points };
       }
-
-      if (c.status === 'knocked_out') return c;
-      const botAccuracy = c.id === 'bot-1' ? 0.8 : c.id === 'bot-2' ? 0.65 : 0.5;
-      const botCorrect = Math.random() < botAccuracy;
-      const newLives = botCorrect ? c.lives : Math.max(0, c.lives - 1);
-      const newScore = botCorrect ? c.score + 800 + Math.floor(Math.random() * 400) : c.score;
-
-      return {
-        ...c,
-        lives: newLives,
-        score: newScore,
-        status: (newLives <= 0 ? 'knocked_out' : 'alive') as 'alive' | 'knocked_out',
-      };
+      const hp = c.isBot ? takeHit(c.hp).remaining : hitTaken?.remaining ?? c.hp;
+      return { ...c, hp, status: hp === 0 ? 'knocked_out' : 'alive' };
     });
 
     setCompetitors(nextCompetitors);
@@ -449,17 +296,10 @@ export default function SurvivalGameScreen() {
     setRoundsSurvived((r) => r + 1);
 
     scheduleTimeout(() => {
-      if (updatedUser.lives <= 0) {
-        setIsUserKnockedOut(true);
+      if (updatedUser.hp <= 0) {
         setIsGameOver(true);
         setCharacterAction('hurt');
-      } else if (aliveCount === 1 && updatedUser.status === 'alive') {
-        sfx.playLevelUp();
-        useStreakStore.getState().recordActivity('study_quiz');
-        setIsVictory(true);
-        setIsGameOver(true);
-        setCharacterAction('victory');
-      } else if (isLastRound) {
+      } else if (aliveCount === 1 || isLastRound) {
         sfx.playLevelUp();
         useStreakStore.getState().recordActivity('study_quiz');
         setIsVictory(true);
@@ -472,20 +312,6 @@ export default function SurvivalGameScreen() {
         setCharacterAction('idle');
       }
     }, 1800);
-  };
-
-  const renderHearts = (lives: number) => {
-    return (
-      <View style={styles.heartsRow}>
-        {[0, 1, 2].map((i) => (
-          <CrystalHeart
-            key={i}
-            alive={lives > i}
-            breaking={breakingHeart === i}
-          />
-        ))}
-      </View>
-    );
   };
 
   const timerColor = secondsLeft <= 3 ? '#EF4444' : secondsLeft <= 6 ? '#F59E0B' : CYAN;
@@ -503,7 +329,7 @@ export default function SurvivalGameScreen() {
     <GameEnvironment gameMode="survival" enable3DToggle={false} actionEffect={characterAction} pulseTrigger={particleTrigger}>
       <Screen scroll={true} transparent>
         <TopBar
-          title={t.survival.title}
+          title={width < 480 ? t.survival.modeSurvival : t.survival.title}
           lightContent
           action={
             <Pressable
@@ -524,11 +350,13 @@ export default function SurvivalGameScreen() {
         {/* Hero Stats */}
         <View style={styles.gameHeader}>
           <View style={styles.badgeRow}>
-            <Badge tone="danger">{t.survival.tag}</Badge>
             <Badge tone="primary">
               {t.survival.round} {questionIndex + 1}/{questions.length}
             </Badge>
-            <View style={{ flex: 1 }} />
+            <Animated.Text numberOfLines={1} style={{ color: GOLD, fontWeight: '900', flexShrink: 1,
+              transform: [{ scale: reduceMotion ? 1 : scoreDisplayAnim }] }}>
+              ★ {userPlayer?.score ?? 0} pts {isVip ? '×2' : ''}
+            </Animated.Text>
             <SoundToggle />
           </View>
 
@@ -541,12 +369,9 @@ export default function SurvivalGameScreen() {
                   {secondsLeft} {t.survival.secondsLeft}
                 </Text>
               </View>
-              <View style={styles.userHearts}>
-                <Text style={[typography.caption, { color: 'rgba(255,255,255,0.6)', marginRight: 6 }]}>
-                  {t.survival.livesLabel}:
-                </Text>
-                {renderHearts(userPlayer?.lives ?? 0)}
-              </View>
+              <Text style={{ color: '#CFFAFE', fontSize: 12, flexShrink: 1 }} numberOfLines={1}>
+                {language === 'vi' ? 'Sai hoặc hết giờ sẽ mất HP' : 'Miss or time out to lose HP'}
+              </Text>
             </View>
 
             {/* Animated Countdown Bar (GPU native-driver scaleX) */}
@@ -569,85 +394,38 @@ export default function SurvivalGameScreen() {
           </View>
         </View>
 
-        {/* Arena Roster Bar */}
-        <Text style={[typography.label, { color: CYAN, marginTop: spacing.xs, marginBottom: spacing.xs }]}>
-          {t.survival.challengersTitle}
-        </Text>
         <View style={styles.rosterContainer}>
-          {competitors.map((c) => {
-            const isAlive = c.status === 'alive';
-            const isMe = c.id === 'user';
-            return (
-              <View
-                key={c.id}
-                style={[
-                  styles.rosterCard,
-                  {
-                    backgroundColor: isMe ? 'rgba(79,70,229,0.2)' : 'rgba(255,255,255,0.05)',
-                    borderColor: isAlive ? (isMe ? INDIGO : 'rgba(255,255,255,0.15)') : '#450A0A',
-                    opacity: isAlive ? 1 : 0.45,
-                  },
-                ]}
-              >
-                <View style={[styles.rosterAvatar, { backgroundColor: isMe ? 'rgba(79,70,229,0.3)' : 'rgba(255,255,255,0.08)' }]}>
-                  <AppIcon
-                    name={isAlive ? c.avatar : 'skull'}
-                    size={16}
-                    color={isAlive ? (isMe ? INDIGO : '#E0E7FF') : '#EF4444'}
-                  />
-                </View>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={[typography.caption, { fontWeight: '700', color: '#E0E7FF' }]} numberOfLines={1}>
-                    {c.name}
-                  </Text>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2 }}>
-                    {isAlive ? (
-                      renderHearts(c.lives)
-                    ) : (
-                      <Text style={{ fontSize: 11, fontWeight: '800', color: '#EF4444' }}>
-                        {t.survival.eliminated}
-                      </Text>
-                    )}
-                  </View>
-                </View>
-                {/* Score */}
-                <Text style={{ color: GOLD, fontWeight: '800', fontSize: 12 }}>{c.score}</Text>
+          {competitors.filter(c => c.isBot).map(c => (
+            <View key={c.id} style={[styles.rosterCard, c.hp === 0 && { opacity: 0.6 }]}>
+              <View style={styles.rosterName}>
+                <AppIcon name={c.hp ? c.avatar : 'skull'} size={13} color={c.hp ? '#87DAFF' : '#FDA4AF'} />
+                <Text style={{ flexShrink: 1, color: '#E0E7FF', fontWeight: '700', fontSize: 12 }} numberOfLines={1}>
+                  {c.name}
+                </Text>
               </View>
-            );
-          })}
+              <HealthBar hp={c.hp} compact reduceMotion={reduceMotion} delay={460} />
+              <Text numberOfLines={1} style={{ color: c.hp ? GOLD : '#FCA5A5', fontWeight: '800', fontSize: 11 }}>
+                {c.hp ? `${c.score} pts` : t.survival.eliminated}
+              </Text>
+            </View>
+          ))}
         </View>
 
-        {/* Immersive Arena-Floor 3D RPG Battle Stage (Fire Arrows vs Crushing Magma Boulders!) */}
         <RpgCombatArena3D
           combatState={rpgCombatState}
           triggerKey={questionIndex * 10 + (isAnswerLocked ? 1 : 0) + particleTrigger}
-          playerHp={userPlayer?.lives ?? 3}
-          playerMaxHp={3}
+          playerHp={userPlayer?.hp ?? MAX_HP}
+          playerMaxHp={MAX_HP}
+          reduceMotion={reduceMotion}
+          critical={hit?.critical}
+          damageAmount={hit?.damage ?? 10}
           bossHp={bossHp}
-          bossMaxHp={10}
+          bossMaxHp={bossMaxHp}
           playerLabel={userPlayer?.name ?? 'Đại Pháp Sư (Bạn)'}
           bossLabel="Golem Hắc Thạch"
           arenaTheme="colosseum"
           height={232}
         />
-
-        {/* Score display */}
-        <View style={{ alignItems: 'center', marginBottom: spacing.sm }}>
-          <Animated.Text
-            style={[
-              typography.display,
-              {
-                color: GOLD,
-                fontSize: 20,
-                transform: [{ scale: scoreDisplayAnim }],
-                textShadowColor: GOLD,
-                textShadowRadius: 8,
-              },
-            ]}
-          >
-            ⭐ {userPlayer?.score ?? 0} pts {isVip ? '👑 ×2' : ''}
-          </Animated.Text>
-        </View>
 
         {/* Question Card — glass-morphism */}
         {!questions.length && <Button onPress={() => setShowSetPicker(true)}>
@@ -675,7 +453,7 @@ export default function SurvivalGameScreen() {
                     key={index}
                     variant={btnVariant}
                     fullWidth
-                    disabled={isAnswerLocked || (userPlayer?.lives ?? 0) <= 0}
+                    disabled={isAnswerLocked || (userPlayer?.hp ?? 0) <= 0}
                     onPress={() => handleOptionPress(index)}
                   >
                     {String.fromCharCode(65 + index)}. {option}
@@ -796,8 +574,8 @@ export default function SurvivalGameScreen() {
                   </Text>
                 </View>
                 <View style={styles.statRowItem}>
-                  <Text style={[typography.body, { color: 'rgba(255,255,255,0.6)' }]}>{t.survival.livesLabel} còn lại</Text>
-                  <View>{renderHearts(userPlayer?.lives ?? 0)}</View>
+                  <Text style={[typography.body, { color: 'rgba(255,255,255,0.6)' }]}>{t.survival.livesLabel}</Text>
+                  <View style={{ width: 100 }}><HealthBar hp={userPlayer?.hp ?? 0} /></View>
                 </View>
                 <View style={[styles.statRowItem, { borderTopWidth: 1, borderColor: 'rgba(255,255,255,0.1)', paddingTop: 10 }]}>
                   <Text style={[typography.title, { color: INDIGO }]}>
@@ -820,7 +598,7 @@ export default function SurvivalGameScreen() {
                   fullWidth
                   icon="folder-open"
                   onPress={() => {
-                    setIsGameOver(false);
+                    startNewGame();
                     setShowSetPicker(true);
                   }}
                 >
@@ -853,7 +631,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 999,
     backgroundColor: 'rgba(6, 182, 212, 0.15)',
-    maxWidth: 160,
+    maxWidth: 135,
   },
   pickerPillText: {
     fontSize: 13,
@@ -861,9 +639,11 @@ const styles = StyleSheet.create({
   },
   gameHeader: {
     marginTop: spacing.xs,
-    marginBottom: spacing.md,
+    marginBottom: spacing.sm,
   },
   badgeRow: {
+    flexWrap: 'wrap',
+    gap: 6,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -885,15 +665,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
-  userHearts: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  heartsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-  },
   progressBarTrack: {
     height: 8,
     borderRadius: 4,
@@ -912,27 +683,15 @@ const styles = StyleSheet.create({
   },
   rosterCard: {
     flex: 1,
-    minWidth: '46%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    padding: 10,
+    minWidth: 76,
+    gap: 5,
+    padding: 7,
     borderRadius: radii.sm,
     borderWidth: 1,
+    borderColor: '#39446C',
+    backgroundColor: '#161E3B',
   },
-  rosterAvatar: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  battleStage: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginVertical: spacing.sm,
-    minHeight: 90,
-  },
+  rosterName: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   glassCard: {
     backgroundColor: 'rgba(15, 23, 42, 0.8)',
     borderRadius: radii.lg,

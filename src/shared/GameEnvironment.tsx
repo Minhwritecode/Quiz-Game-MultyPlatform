@@ -1,3 +1,4 @@
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import React, { ReactNode, memo, useEffect, useRef, useState } from 'react';
 import { Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -432,6 +433,7 @@ export function GameEnvironment({
   const reduceMotion = usePapyrusStore((s) => s.reduceMotion);
   const [show3D, setShow3D] = useState(() => show3DByDefault && !reduceMotion);
   const config = CONFIGS[gameMode];
+  const gradientId = React.useId().replace(/[^a-zA-Z0-9]/g, '');
 
   const backdrop =
     gameMode === 'survival' ? (
@@ -447,8 +449,18 @@ export function GameEnvironment({
   return (
     <View style={[styles.container, { backgroundColor: config.bgColor }]}>
       {/* Subtle Cosmic Gradient Ambience (kept strictly behind content) */}
-      <View style={[styles.gradientTop, { backgroundColor: config.gradientTop }]} pointerEvents="none" />
-      <View style={[styles.gradientBottom, { backgroundColor: config.gradientBottom }]} pointerEvents="none" />
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        <Svg width="100%" height="100%">
+          <Defs>
+            <LinearGradient id={gradientId} x1="0%" y1="0%" x2="0%" y2="100%">
+              <Stop offset="0" stopColor={config.gradientTop} />
+              <Stop offset="0.5" stopColor={config.bgColor} />
+              <Stop offset="1" stopColor={config.gradientBottom} />
+            </LinearGradient>
+          </Defs>
+          <Rect width="100%" height="100%" fill={`url(#${gradientId})`} />
+        </Svg>
+      </View>
 
       {/* Architectural Backdrop (softened so foreground text stays readable) */}
       <View style={[StyleSheet.absoluteFill, { opacity: 0.38 }]} pointerEvents="none">
@@ -533,20 +545,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     position: 'relative',
-  },
-  gradientTop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 240,
-  },
-  gradientBottom: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: 240,
   },
   monolithPillar: {
     position: 'absolute',
