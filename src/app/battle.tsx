@@ -518,6 +518,21 @@ export default function BattleScreen() {
         {/* Dedicated 3D & Non-Quiz Arcade Modes Hub (Clean IconTile, zero duplicate emojis) */}
         {!roomId && !turnPvpActive && arenaTab === 'arcade' ? (
           <View style={styles.lobbySections}>
+            <Card onPress={() => router.push('/games/forge')} style={styles.cardSection}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                <IconTile icon="hammer" tint="fire" />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Badge tone="fire">3D</Badge>
+                  <Text style={[typography.title, { color: palette.ink, marginTop: 4 }]} numberOfLines={2}>
+                    {language === 'vi' ? 'Lò rèn cổ ngữ' : 'Runeforge'}
+                  </Text>
+                  <Text style={[typography.caption, { color: palette.inkMuted, marginTop: 2 }]} numberOfLines={3}>
+                    {language === 'vi' ? 'Giải ba câu hỏi, canh nhịp búa và tôi kiếm Huyền thoại.' : 'Solve three questions and time your strikes to forge a Legendary blade.'}
+                  </Text>
+                </View>
+                <AppIcon name="chevron-forward" size={20} color={palette.indigo} />
+              </View>
+            </Card>
             <Card onPress={() => router.push('/games/archer')} style={styles.cardSection}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
                 <IconTile icon="flame" tint="fire" />

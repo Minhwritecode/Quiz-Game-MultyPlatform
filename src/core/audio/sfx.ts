@@ -162,6 +162,42 @@ class SoundEffectsManager {
 
   // --- SOUND EFFECTS (SFX) ---
 
+  public playForgeStrike(perfect: boolean) {
+    if (this.sfxMuted) return;
+    void Haptics.impactAsync(perfect ? Haptics.ImpactFeedbackStyle.Heavy : Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [211, 587, 1394, 2555].forEach((f, i) => {
+      const note = ctx.createOscillator();
+      const gain = ctx.createGain();
+      note.frequency.value = f;
+      gain.gain.setValueAtTime(.16 / (i + 1), now);
+      gain.gain.exponentialRampToValueAtTime(.0001, now + (perfect && i ? .68 : .19));
+      note.connect(gain).connect(ctx.destination);
+      note.start(now);
+      note.stop(now + .7);
+    });
+  }
+
+  public playQuench() {
+    if (this.sfxMuted) return;
+    void Haptics.selectionAsync().catch(() => undefined);
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const hiss = ctx.createBufferSource();
+    const buffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * .85), ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * .17 * (1 - i / data.length) ** 2;
+    hiss.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(5700, ctx.currentTime);
+    filter.frequency.exponentialRampToValueAtTime(900, ctx.currentTime + .85);
+    hiss.connect(filter).connect(ctx.destination);
+    hiss.start();
+  }
+
   /**
    * Chuông báo tinh tế khi có tin nhắn / thông báo đến lúc ứng dụng đang ở nền (ngoài màn hình chính)
    */

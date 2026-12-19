@@ -386,6 +386,19 @@ export default function LibraryScreen() {
 
                 <View style={styles.sheetList}>
                   {menuSet.questions.length >= 3 && (
+                    <Pressable accessibilityRole="button" style={styles.sheetItem}
+                      onPress={() => {
+                        const id = menuSet.id;
+                        setMenuSet(null);
+                        router.push({ pathname: '/games/forge', params: { setId: id } });
+                      }}>
+                      <AppIcon name="hammer" size={20} color={palette.gold} />
+                      <Text style={[typography.body, { color: palette.ink, flexShrink: 1 }]}>
+                        {language === 'vi' ? 'Chơi Lò rèn cổ ngữ 3D' : 'Play Runeforge 3D'}
+                      </Text>
+                    </Pressable>
+                  )}
+                  {menuSet.questions.length >= 3 && (
                     <>
                       <Pressable
                         accessibilityRole="button"

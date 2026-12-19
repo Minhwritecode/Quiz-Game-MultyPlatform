@@ -85,3 +85,6 @@ expo-env.d.ts
 video-onboarding/node_modules/
 video-onboarding/out/
 .vercel/
+
+# Copied by Metro from the installed Three.js package
+/assets/models/forge-decoder.bin

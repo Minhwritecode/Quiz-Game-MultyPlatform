@@ -649,6 +649,14 @@ export default function HomeScreen() {
             {chunkItems(
               [
                 {
+                  id: 'forge',
+                  icon: 'hammer' as const,
+                  tint: 'fire' as const,
+                  title: language === 'vi' ? 'Lò rèn cổ ngữ' : 'Runeforge',
+                  description: language === 'vi' ? 'Rèn kiếm 3D theo nhịp' : 'Time your strikes in 3D',
+                  onPress: () => router.push('/games/forge'),
+                },
+                {
                   id: 'archer',
                   icon: 'locate-outline' as const,
                   tint: 'fire' as const,
@@ -939,6 +947,7 @@ const QuickAction = memo(function QuickAction({
   palette,
 }: {
   icon:
+  | 'hammer'
   | 'locate-outline'
   | 'flask-outline'
   | 'shield-outline'
