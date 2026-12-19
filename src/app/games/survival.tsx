@@ -1,3 +1,4 @@
+import { SwordGuard, useSwordGuard } from '@/features/forge/SwordGuard';
 import { MAX_HP, takeHit } from '@/features/study/domain/combatHealth';
 import { HealthBar } from '@/shared/visuals/HealthBar';
 import { playable } from '@/features/study/domain/gameDeck';
@@ -107,6 +108,7 @@ const TimerOrb = memo(function TimerOrb({ seconds, maxSeconds = 12 }: { seconds:
 
 // ─── Main Screen ───────────────────────────────────────────────────────────
 export default function SurvivalGameScreen() {
+  const guard = useSwordGuard();
   const router = useRouter();
   const { setId } = useLocalSearchParams<{ setId?: string }>();
   const isVip = useMembershipStore((state) => state.tier === 'archmage');
@@ -272,7 +274,7 @@ export default function SurvivalGameScreen() {
       setCharacterAction('hurt');
     }
 
-    const hitTaken = isUserCorrect ? null : takeHit(userPlayer?.hp ?? MAX_HP);
+    const hitTaken = isUserCorrect ? null : guard.strike(userPlayer?.hp ?? MAX_HP);
     setHit(hitTaken);
     const nextCompetitors = competitors.map((c): Competitor => {
       if (c.hp <= 0) return c;
@@ -347,6 +349,7 @@ export default function SurvivalGameScreen() {
           }
         />
 
+        <SwordGuard sword={guard.sword} blocked={guard.blocked} />
         {/* Hero Stats */}
         <View style={styles.gameHeader}>
           <View style={styles.badgeRow}>

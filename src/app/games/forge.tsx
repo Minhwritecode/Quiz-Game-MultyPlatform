@@ -1,6 +1,9 @@
 import { type ComponentRef, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Animated, AppState, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { randomUUID } from 'expo-crypto';
+import { useArmory } from '@/features/forge/useArmory';
+import { useAuthStore } from '@/core/state/useAuthStore';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { seedQuestionSets } from '@/composition/preferences';
 import { sfx } from '@/core/audio/sfx';
@@ -57,6 +60,10 @@ function Session({ deck, select, replay, hidden }: { deck: Deck; hidden: boolean
   const { language } = useI18n();
   const vi = language === 'vi';
   const reduced = usePapyrusStore(s => s.reduceMotion);
+  const router = useRouter();
+  const armory = useArmory();
+  const [weaponId] = useState(() => randomUUID());
+  const stored = armory.swords.some(item => item.id === weaponId);
   const [questions] = useState(() => drawThree(deck.questions));
   const [game, dispatch] = useReducer(forgeStep, initialForge);
   const { marks, phase, streak, wrong } = game;
@@ -79,6 +86,11 @@ function Session({ deck, select, replay, hidden }: { deck: Deck; hidden: boolean
   const step = phase === 'heat' ? 0 : phase === 'aim' || phase === 'strike' ? 1 : 2;
   const hit = marks[marks.length - 1];
   const recorded = useRef(false);
+  const completed = useRef<number | null>(null);
+  const saveSword = () => {
+    completed.current ??= Date.now();
+    void armory.save({ id: weaponId, forged_at: completed.current, marks });
+  };
 
   useEffect(() => {
     if (phase === 'strike') {
@@ -93,6 +105,7 @@ function Session({ deck, select, replay, hidden }: { deck: Deck; hidden: boolean
     }
     if (phase === 'done' && !recorded.current) {
       recorded.current = true;
+      saveSword();
       sfx.playLevelUp();
       useStreakStore.getState().recordActivity('study_quiz');
     }
@@ -172,8 +185,18 @@ function Session({ deck, select, replay, hidden }: { deck: Deck; hidden: boolean
         {phase === 'done' && <>
           <Text style={styles.eyebrow}>{grade(game)}/3 {vi ? 'dấu ấn phát sáng' : 'glowing marks'}</Text>
           <Text accessibilityLiveRegion="polite" style={[styles.question, { color: quality.color, fontSize: 24, lineHeight: 31 }]}>
-            {vi ? 'Kiếm Bình Minh · ' + quality.vi : 'Dawnblade · ' + quality.en}
+            {vi ? quality.vi : quality.en}
           </Text>
+          <Text style={styles.hint} accessibilityLiveRegion="polite">
+            {armory.saveFailed ? (vi ? 'Chưa lưu được kiếm trên thiết bị.' : 'Could not save the sword on this device.')
+              : !stored || armory.saving ? (vi ? 'Đang lưu…' : 'Saving…')
+              : armory.owner === 'guest' ? (vi ? 'Đã lưu vào kho khách trên thiết bị này.' : 'Saved to this device’s guest armory.')
+              : armory.pending.includes(weaponId) ? (vi ? 'Đã lưu trên máy · Chờ đồng bộ' : 'Saved locally · Sync pending')
+              : (vi ? 'Đã lưu vào kho của bạn.' : 'Saved to your armory.')}
+          </Text>
+          {armory.saveFailed && <Action cold label={vi ? 'Lưu lại' : 'Retry save'} onPress={saveSword} />}
+          {stored && <Action cold label={vi ? 'Xem kiếm trong kho' : 'Inspect in armory'}
+            onPress={() => router.push({ pathname: '/games/armory', params: { id: weaponId } })} />}
           <Action label={vi ? 'Rèn thanh kiếm mới' : 'Forge again'} onPress={replay} />
         </>}
       </View>
@@ -197,6 +220,7 @@ export default function ForgeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { setId } = useLocalSearchParams<{ setId?: string }>();
+  const owner = useAuthStore(s => s.user?.id ?? 'guest');
   const sets = usePapyrusStore(s => s.questionSets);
   const decks = useMemo(() => {
     const list = sets.map(s => ({ ...s, questions: forgeQuestions(s.questions) })).filter(s => s.questions.length >= 3);
@@ -226,8 +250,13 @@ export default function ForgeScreen() {
           <AppIcon name={muted ? 'volume-mute-outline' : 'volume-high-outline'} color={gold} size={20} />
         </Pressable>
       </View>
+      <Pressable accessibilityRole="button" onPress={() => router.push('/games/armory')} style={styles.armory}>
+        <AppIcon name="sword" size={18} color={gold} />
+        <Text style={[styles.link, { flex: 1 }]}>{vi ? 'Kho vũ khí' : 'Armory'}</Text>
+        <AppIcon name="chevron-forward" size={17} color={gold} />
+      </Pressable>
       {deck && <View style={pick ? { display: 'none' } : undefined}>
-        <Session key={deck.id + '-' + run} deck={deck} hidden={pick} select={() => setPick(true)}
+        <Session key={owner + ':' + deck.id + '-' + run} deck={deck} hidden={pick} select={() => setPick(true)}
           replay={() => { next(); scroll.current?.scrollTo({ y: 0, animated: false }); }} />
       </View>}
       {(pick || !deck) && <View style={styles.panel}>
@@ -244,6 +273,8 @@ export default function ForgeScreen() {
 }
 
 const styles = StyleSheet.create({
+  armory: { flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingHorizontal: 14, gap: 9,
+    backgroundColor: '#2C2230', borderWidth: 1, borderColor: '#584039', borderRadius: 13, marginTop: 10 },
   screen: { flex: 1, backgroundColor: '#100F1A' },
   page: { width: '100%', maxWidth: 596, alignSelf: 'center', paddingHorizontal: 14 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 },

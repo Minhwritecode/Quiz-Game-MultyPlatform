@@ -1,4 +1,5 @@
-import { MAX_HP, takeHit } from '@/features/study/domain/combatHealth';
+import { SwordGuard, useSwordGuard } from '@/features/forge/SwordGuard';
+import { MAX_HP } from '@/features/study/domain/combatHealth';
 import { HealthBar } from '@/shared/visuals/HealthBar';
 import { alchemyGroups } from '@/features/study/domain/gameDeck';
 import { AppIcon } from '@/shared/AppIcon';
@@ -34,6 +35,7 @@ const CAULDRON_STYLES = [
  * Players sort knowledge orbs into 3 bubbling 3D Elemental Cauldrons by domain/concept!
  */
 export default function AlchemySorterGameScreen() {
+  const guard = useSwordGuard();
   const router = useRouter();
   const storeSets = usePapyrusStore((s) => s.questionSets);
   const recordGameResult = usePapyrusStore((s) => s.recordGameResult);
@@ -104,7 +106,7 @@ export default function AlchemySorterGameScreen() {
       setEffect('hurt');
       setPulse((p) => p + 1);
       sfx.playWrong();
-      const hit = takeHit(hp);
+      const hit = guard.strike(hp);
       setHp(hit.remaining);
       setFeedback({
         ok: false,
@@ -172,6 +174,7 @@ export default function AlchemySorterGameScreen() {
           }
         />
 
+        <SwordGuard sword={guard.sword} blocked={guard.blocked} />
         {/* Top Stats */}
         <View style={styles.statsRow}>
           <Badge tone="reward">⚗️ {score} XP</Badge>

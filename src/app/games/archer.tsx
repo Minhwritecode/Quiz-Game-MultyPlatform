@@ -1,3 +1,4 @@
+import { SwordGuard, useSwordGuard } from '@/features/forge/SwordGuard';
 import { MAX_HP, takeHit } from '@/features/study/domain/combatHealth';
 import { Meteor } from '@/shared/visuals/Meteor';
 import { playable } from '@/features/study/domain/gameDeck';
@@ -48,6 +49,7 @@ const METEOR_PALETTES = [
  * Active Recall via Direct 3D Meteor Sniping & Spell-Forge Typing (Zero A/B/C/D Buttons!)
  */
 export default function RuneArcherGameScreen() {
+  const guard = useSwordGuard();
   const router = useRouter();
   const { setId } = useLocalSearchParams<{ setId?: string }>();
   const reduceMotion = usePapyrusStore(s => s.reduceMotion);
@@ -91,7 +93,7 @@ export default function RuneArcherGameScreen() {
   const scoreRef = useRef(0);
   const [session, setSession] = useState(0);
   const damage = useCallback(() => {
-    const strike = takeHit(hpRef.current);
+    const strike = guard.strike(hpRef.current);
     setHit(strike);
     hpRef.current = strike.remaining;
     setShieldHp(hpRef.current);
@@ -102,7 +104,7 @@ export default function RuneArcherGameScreen() {
     setVictory(false);
     recordGameResult(scoreRef.current, false);
     return false;
-  }, [fallAnim, recordGameResult]);
+  }, [fallAnim, recordGameResult, guard.strike]);
 
   const drop = useCallback((duration: number) => {
     Animated.timing(fallAnim, { toValue: 1, duration, useNativeDriver: true }).start(({ finished }) => {
@@ -298,6 +300,7 @@ export default function RuneArcherGameScreen() {
           }
         />
 
+        <SwordGuard sword={guard.sword} blocked={guard.blocked} />
         {/* Top RPG HUD */}
         <View style={styles.hudRow}>
           <Badge tone="reward">⭐ {score} XP</Badge>

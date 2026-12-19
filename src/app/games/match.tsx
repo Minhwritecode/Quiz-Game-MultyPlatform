@@ -1,3 +1,4 @@
+import { SwordGuard, useSwordGuard } from '@/features/forge/SwordGuard';
 import { MAX_HP, takeHit } from '@/features/study/domain/combatHealth';
 import { uniquePairs } from '@/features/study/domain/gameDeck';
 import { AppIcon } from '@/shared/AppIcon';
@@ -240,6 +241,7 @@ function shuffle<T>(array: T[]): T[] {
 }
 
 export default function MatchGameScreen() {
+  const guard = useSwordGuard();
   const router = useRouter();
   const { setId } = useLocalSearchParams<{ setId?: string }>();
   const palette = usePalette();
@@ -445,7 +447,7 @@ export default function MatchGameScreen() {
           }
         }, 760);
       } else {
-        const strike = takeHit(hp);
+        const strike = guard.strike(hp);
         setHit(strike);
         sfx.playWrong();
         setCombo(0);
@@ -477,7 +479,7 @@ export default function MatchGameScreen() {
         }, 900);
       }
     }
-  }, [hp, cards, combo, isEvaluating, isTimerRunning, matchedPairs, maxCombo, scheduleTimeout, selectedCards, totalPairs]);
+  }, [guard.strike, hp, cards, combo, isEvaluating, isTimerRunning, matchedPairs, maxCombo, scheduleTimeout, selectedCards, totalPairs]);
 
   // Calculations for Victory
   const starsEarned = useMemo(() => {
@@ -534,6 +536,7 @@ export default function MatchGameScreen() {
         }
       />
 
+      <SwordGuard sword={guard.sword} blocked={guard.blocked} />
       {/* Immersive 3D Grand Library RPG Stage */}
       <RpgCombatArena3D
         combatState={matchCombatState}

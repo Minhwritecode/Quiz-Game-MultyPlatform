@@ -13,6 +13,7 @@ import ArrowRight from 'lucide-react-native/icons/arrow-right';
 import ArrowUp from 'lucide-react-native/icons/arrow-up';
 import Ban from 'lucide-react-native/icons/ban';
 import BookMarked from 'lucide-react-native/icons/book-bookmark';
+import Sword from 'lucide-react-native/icons/sword';
 import Hammer from 'lucide-react-native/icons/hammer';
 import BowArrow from 'lucide-react-native/icons/bow-arrow';
 import BriefcaseBusiness from 'lucide-react-native/icons/briefcase-business';
@@ -186,6 +187,7 @@ const utilityIcons = {
   'arrow-up-circle': CircleArrowUp,
   'ban': Ban,
   'bookmarks': BookMarked,
+  'sword': Sword,
   'hammer': Hammer,
   'bow': BowArrow,
   'briefcase': BriefcaseBusiness,

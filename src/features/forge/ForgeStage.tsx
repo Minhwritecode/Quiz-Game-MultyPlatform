@@ -36,7 +36,7 @@ function FlatForge({ game }: { game: Forge }) {
   );
 }
 
-export function ForgeStage({ game, reduced, paused }: { game: Forge; reduced: boolean; paused: boolean }) {
+export function ForgeStage({ game, reduced, paused, turn }: { game: Forge; reduced: boolean; paused: boolean; turn?: number }) {
   const [urls, setUrls] = useState<string[]>([]);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -49,10 +49,10 @@ export function ForgeStage({ game, reduced, paused }: { game: Forge; reduced: bo
   }, []);
   const flat = <FlatForge game={game} />;
   return (
-    <View pointerEvents="none" style={{ width: '100%', aspectRatio: 1.73, backgroundColor: '#201A2E' }}>
+    <View pointerEvents={turn === undefined ? 'none' : 'auto'} style={{ width: '100%', aspectRatio: 1.73, backgroundColor: '#201A2E' }}>
       <Model3DErrorBoundary fallback={flat}>
         {failed || !urls.length ? flat : (
-          <ForgeCanvas model={urls[0]!} decoder={urls[1]!} phase={game.phase} marks={game.marks}
+          <ForgeCanvas model={urls[0]!} decoder={urls[1]!} phase={game.phase} marks={game.marks} turn={turn}
             reduced={reduced} paused={paused} failed={async () => setFailed(true)}
             dom={{ useExpoDOMWebView: false, scrollEnabled: false, style: StyleSheet.absoluteFill }} />
         )}

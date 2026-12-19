@@ -18,6 +18,7 @@ type Props = {
   marks: boolean[];
   reduced: boolean;
   paused: boolean;
+  turn?: number;
   failed: () => Promise<void>;
   dom?: DOMProps;
 };
@@ -139,7 +140,7 @@ function arrange(scene: any, world: any, camera: any) {
       mixer.uncacheRoot(hammer);
       for (const mesh of [sparks, embers, steam, ring, seal, rays]) mesh.dispose();
     },
-    animate(props: Props, dt: number) {
+    animate(props: Props, dt: number, orbit: number) {
       const { phase, marks: hits, reduced } = props;
       const striking = phase === 'strike';
       const cooling = phase === 'cooling';
@@ -168,8 +169,12 @@ function arrange(scene: any, world: any, camera: any) {
       hammer.visible = !(cooling || done);
       sword.position.set(0, 1.36 - .89 * (reduced ? 0 : water) + reveal * (.7 + (still ? 0 : Math.sin(time * 2) * .055)),
         reduced ? reveal : 1.57 * water + reveal);
+      const inspect = props.turn !== undefined;
+      workshop.visible = !inspect;
+      sword.rotation.order = inspect ? 'ZXY' : 'XYZ';
       sword.rotation.z = reveal * .34;
       sword.rotation.x = reveal * (-.28 + (still ? 0 : Math.sin(time * 1.6) * .17));
+      if (inspect) sword.rotation.x += (props.turn ?? 0) * Math.PI / 4 + orbit;
       face.color.set(heat ? 0xff6214 : reveal ? accent : 0x6da1c1);
       face.emissive.set(glow ? 0xff5205 : accent);
       face.emissiveIntensity = glow * 1.55 + gradeLight;
@@ -227,7 +232,7 @@ function arrange(scene: any, world: any, camera: any) {
         });
         sparks.instanceMatrix.needsUpdate = true;
       }
-      embers.visible = !still;
+      embers.visible = !still && !inspect;
       if (embers.visible) {
         for (let i = 0; i < embers.count; i++) {
           const v = (time * (.18 + (i % 4) * .065) + i * .618) % 1;
@@ -263,6 +268,8 @@ function arrange(scene: any, world: any, camera: any) {
 // Expo DOM uses this same renderer in a native WebView and the web app.
 export default function ForgeCanvas(props: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const drag = useRef<number | null>(null);
+  const angle = useRef(0);
   const current = useRef(props);
   const wake = useRef<() => void>(() => {});
   useEffect(() => { current.current = props; wake.current(); }, [props]);
@@ -289,7 +296,7 @@ export default function ForgeCanvas(props: Props) {
       const step = ['strike','cooling'].includes(current.current.phase) ? 0 : 32;
       try {
         if (last === 0 || now - last >= step) {
-          rig.animate(current.current, last ? Math.min(.1, (now - last) / 1000) : 0);
+          rig.animate(current.current, last ? Math.min(.1, (now - last) / 1000) : 0, angle.current);
           renderer.render(scene, camera);
           last = now;
         }
@@ -345,5 +352,21 @@ export default function ForgeCanvas(props: Props) {
       renderer?.dispose();
     };
   }, [model, decoder]);
-  return <canvas ref={canvas} aria-hidden style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', display: 'block' }} />;
+  const inspect = props.turn !== undefined;
+  return <canvas ref={canvas} aria-hidden
+    onPointerDown={e => {
+      if (!inspect) return;
+      drag.current = e.clientX;
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }}
+    onPointerMove={e => {
+      if (drag.current === null) return;
+      angle.current += (e.clientX - drag.current) * 2 * Math.PI / Math.max(1, e.currentTarget.clientWidth);
+      drag.current = e.clientX;
+      wake.current();
+    }}
+    onLostPointerCapture={() => { drag.current = null; }}
+    style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', display: 'block',
+      cursor: inspect ? 'grab' : 'default', touchAction: 'pan-y' }} />;
+
 }

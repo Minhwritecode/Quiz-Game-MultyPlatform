@@ -119,3 +119,62 @@ select set_config('request.jwt.claim.sub',:'b',true);
 select pg_temp.assert_true(public.battle_snapshot(:'room_id')->'players'=:'result'::jsonb->'players','no reroll after finish');
 select pg_temp.assert_true((select outcome='loss' from public.get_my_battle_history() limit 1),'loss history');
 rollback;
+
+-- A personal loadout can never reference another player's weapon.
+begin;
+insert into auth.users(id) values ('11111111-1111-4111-8111-111111111111'),('22222222-2222-4222-8222-222222222222');
+set local role authenticated;
+select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true);
+insert into public.forge_weapons(owner_id,id,marks,forged_at)
+  values (auth.uid(),'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','{t,t,t}',123);
+insert into public.forge_weapons(owner_id,id,marks,forged_at)
+  values (auth.uid(),'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','{f,f,f}',124)
+  on conflict (owner_id,id) do nothing;
+insert into public.forge_loadouts values (auth.uid(),'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+do $$ begin
+  if (select marks from public.forge_weapons) is distinct from array[true,true,true] then
+    raise exception 'duplicate submission changed weapon';
+  end if;
+  begin
+    insert into public.forge_weapons values (auth.uid(),gen_random_uuid(),100,array[true]);
+    raise exception 'invalid marks accepted';
+  exception when check_violation then null; end;
+  begin
+    update public.forge_weapons set marks=array[false,false,false];
+    raise exception 'mutated blade';
+  exception when insufficient_privilege then null; end;
+end $$;
+
+select set_config('request.jwt.claim.sub','22222222-2222-4222-8222-222222222222',true);
+do $$ begin
+  if exists (select 1 from public.forge_weapons) or exists (select 1 from public.forge_loadouts) then
+    raise exception 'foreign inventory visible';
+  end if;
+  update public.forge_loadouts set equipped_id=null;
+  if found then raise exception 'foreign equipment changed'; end if;
+  begin
+    insert into public.forge_loadouts values (auth.uid(),'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+    raise exception 'foreign weapon equipped';
+  exception when foreign_key_violation then null; end;
+  begin
+    insert into public.forge_weapons values ('11111111-1111-4111-8111-111111111111',gen_random_uuid(),123,array[true,true,true]);
+    raise exception 'foreign weapon inserted';
+  exception when insufficient_privilege then null; end;
+end $$;
+insert into public.forge_weapons values (auth.uid(),'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',100,array[true,true,false]);
+insert into public.forge_loadouts values (auth.uid(),'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+insert into public.forge_loadouts values (auth.uid(),null)
+  on conflict (owner_id) do update set equipped_id=excluded.equipped_id;
+do $$ begin
+  if exists(select 1 from public.forge_loadouts where equipped_id is not null) then
+    raise exception 'unequip did not persist';
+  end if;
+end $$;
+set local role anon;
+do $$ begin
+  if has_table_privilege('anon','public.forge_weapons','select')
+    or has_table_privilege('anon','public.forge_loadouts','insert') then
+    raise exception 'unauthenticated access allowed';
+  end if;
+end $$;
+rollback;
