@@ -1,4 +1,12 @@
-import { spotifyTrack, canOpen, characters, timeLeft, type Moment } from './moments';
+import {
+  appendEmoji,
+  mediaSearchKey,
+  spotifyTrack,
+  canOpen,
+  characters,
+  timeLeft,
+  type Moment,
+} from './moments';
 
 const instant = {
   owner: 'A',
@@ -24,4 +32,13 @@ it('stores a canonical Spotify track identifier, never arbitrary links or tracki
   expect(spotifyTrack('https://open.spotify.com/intl-vi/track/' + id + '?si=token')).toBe('spotify:' + id);
   expect(spotifyTrack('https://open.spotify.com.invalid/track/' + id)).toBeNull();
   expect(spotifyTrack('https://open.spotify.com/track/short')).toBeNull();
+});
+
+it('finds Vietnamese music and GIF names with or without accents', () => {
+  expect(mediaSearchKey('  Chuyến Tàu ĐÊM  ')).toBe('chuyen tau dem');
+  expect(mediaSearchKey('MÂY'.normalize('NFD'))).toBe('may');
+});
+it('never truncates multi-code point emoji added from the picker', () => {
+  expect(appendEmoji('A', '😵‍💫', 4)).toBe('A😵‍💫');
+  expect(appendEmoji('A', '😵‍💫', 3)).toBeNull();
 });

@@ -1,3 +1,4 @@
+import { MusicStudio } from '@/features/moments/music/MusicStudio';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Modal,
@@ -46,6 +47,7 @@ type AdminSection =
   | 'feed_ai'
   | 'notifications'
   | 'documents_gifts'
+  | 'music'
   | 'moderation_audit';
 
 type DateRangeKey = '7d' | '30d' | 'all';
@@ -65,6 +67,7 @@ const NAV_ITEMS: Array<{
   { id: 'feed_ai', label: '6. Bảng tin & PapyAI', shortLabel: 'Feed & AI', icon: 'sparkles-outline' },
   { id: 'notifications', label: '7. Chiến dịch Thông báo', shortLabel: 'Thông báo', icon: 'megaphone-outline' },
   { id: 'documents_gifts', label: '8. Tài liệu & Tặng Quà', shortLabel: 'Tài liệu & Quà', icon: 'gift-outline' },
+  { id: 'music', label: 'Papyrus Music', shortLabel: 'Kho nhạc', icon: 'music' },
   { id: 'moderation_audit', label: '9. Kiểm duyệt, Khiếu nại & Audit', shortLabel: 'Kiểm duyệt', icon: 'shield-checkmark-outline' },
 ];
 
@@ -1625,6 +1628,7 @@ export default function AdminPortalScreen() {
             {/* ================================================================= */}
             {/* 14.8 MANDATORY DEDICATED ADMIN DOCUMENT & GIFT MANAGEMENT MODULE  */}
             {/* ================================================================= */}
+            {section === 'music' && authenticated && uid && <MusicStudio key={uid} owner={uid} />}
             {section === 'documents_gifts' && (
               <View style={{ gap: spacing.md }}>
                 {/* Part A: Upload / Rich-Author Document into Library */}

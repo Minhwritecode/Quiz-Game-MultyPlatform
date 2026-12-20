@@ -1,8 +1,12 @@
+import { InstantGallery } from './InstantGallery';
+import { InstantFrame, Wash } from './MomentArt';
+import { AudiencePicker, EmojiGrid, ThemeGrid, Tools, ToolSheet, type Tool } from './ComposerTools';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
   Image,
+  Keyboard,
   Modal,
   Platform,
   Pressable,
@@ -17,18 +21,19 @@ import { useFocusEffect } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { usePapyrusStore } from '@/core/state/usePapyrusStore';
 import { AppIcon } from '@/shared/AppIcon';
-import { Gif, NoteMedia } from './NoteMedia';
+import { MusicPicker } from './music/MusicPicker';
+import type { Clip } from './music/catalog';
+import { Gif, GifPicker } from './NoteMedia';
 import { InstantCamera } from './InstantCamera';
 import {
+  appendEmoji,
   canOpen,
   characters,
-  colors,
   reactions,
   timeLeft,
   type Audience,
   type Moment,
   type Person,
-  type LocalTrack,
   type Track,
 } from './moments';
 import {
@@ -40,7 +45,7 @@ import {
   Pill,
   Sheet,
   s,
-  tracks,
+  Portrait,
   songName,
   useInk,
 } from './MomentUI';
@@ -60,15 +65,20 @@ const audienceName = (value: Audience) => (value === 'close' ? 'Bạn thân' : '
 export function MomentRail({ me, name, avatar, toast, chat }: Props) {
   const { feed, now, request, refresh, online } = useMoments(me);
   const c = useInk();
-  const { height } = useWindowDimensions();
+  const { height, width } = useWindowDimensions();
+  const input = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const [tool, setTool] = useState<Tool | null>(null);
+  const reduced = usePapyrusStore((state) => state.reduceMotion);
   const haptics = usePapyrusStore((state) => state.haptics);
   const [panel, setPanel] = useState<Panel>(null);
   const [previous, setPrevious] = useState<Panel>(null);
+  const [noteFocused, setNoteFocused] = useState(false);
   const [body, setBody] = useState('');
   const [theme, setTheme] = useState(0);
   const [once, setOnce] = useState(false);
   const [audience, setAudience] = useState<Audience>('friends');
   const [gif, setGif] = useState<string | null>(null);
+  const [clip, setClip] = useState<Clip>();
   const [song, setSong] = useState<string | null>(null);
   const [track, setTrack] = useState<Track | null>(null);
   const [photo, setPhoto] = useState('');
@@ -97,6 +107,7 @@ export function MomentRail({ me, name, avatar, toast, chat }: Props) {
     generation.current++;
     lock.current = false;
     setPanel(null);
+    setTool(null);
     setBusy(false);
     setSelected('');
     setPhoto('');
@@ -105,6 +116,7 @@ export function MomentRail({ me, name, avatar, toast, chat }: Props) {
     setPrevious(null);
     setTrack(null);
     setGif(null);
+    setClip(undefined);
     setSong(null);
     setTheme(0);
     setOnce(false);
@@ -222,10 +234,11 @@ export function MomentRail({ me, name, avatar, toast, chat }: Props) {
     pulse();
     setPanel('note');
     setBody(note?.body || '');
-    setTheme(note?.theme ?? 0);
+    setTheme(note?.theme ?? 5);
     setTrack(note?.track ?? null);
     setGif(note?.gif ?? null);
     setSong(note?.song ?? null);
+    setClip(note?.seconds ? { start: note.start ?? 0, seconds: note.seconds } : undefined);
     setAudience(note?.audience ?? 'friends');
     setSelected(note?.id ?? '');
   }
@@ -233,8 +246,8 @@ export function MomentRail({ me, name, avatar, toast, chat }: Props) {
     void run(async (valid) => {
       const input =
         panel === 'note'
-          ? { kind: 'note', track, gif, theme, id: selected || undefined }
-          : { kind: 'instant', once, photo, preview };
+          ? { kind: 'note', track, song, ...clip, gif, theme, id: selected || undefined }
+          : { kind: 'instant', once, photo, preview, theme };
       await request(selected ? 'edit' : 'publish', { ...input, body: body.trim(), audience });
       if (!valid()) return;
       close();
@@ -257,7 +270,24 @@ export function MomentRail({ me, name, avatar, toast, chat }: Props) {
       }
     });
   }
+  const cannotShare = busy || (panel === 'note' ? !body.trim() && !track && !gif : !photo);
+  function openTool(t: Tool) {
+    Keyboard.dismiss();
+    setError('');
+    pulse();
+    setTool(t);
+  }
+  function dismissTool() {
+    Keyboard.dismiss();
+    pulse();
+    setTool(null);
+    setError('');
+  }
   function back() {
+    if (tool) {
+      dismissTool();
+      return;
+    }
     setError('');
     if (panel === 'circle' && previous) {
       setPanel(previous);
@@ -348,7 +378,7 @@ export function MomentRail({ me, name, avatar, toast, chat }: Props) {
                       style={[
                         styles.polaroid,
                         {
-                          backgroundColor: ['#7458DE', '#F7B173', '#75C7BF'][i],
+                          backgroundColor: ['#8761E0', '#FF8A61', '#E83097'][i],
                           transform: [
                             { translateX: i === 1 ? -10 : i === 2 ? 10 : 0 },
                             { rotate: i === 1 ? '-13deg' : i === 2 ? '13deg' : '2deg' },
@@ -356,6 +386,14 @@ export function MomentRail({ me, name, avatar, toast, chat }: Props) {
                         },
                       ]}
                     >
+                      {!stack[i] && (
+                        <View style={[StyleSheet.absoluteFill, { borderRadius: 11, overflow: 'hidden' }]}>
+                          <Wash
+                            from={['#7173FF', '#FC5C74', '#C540FD'][i]!}
+                            to={['#AD2BC8', '#FFB044', '#4267FF'][i]!}
+                          />
+                        </View>
+                      )}
                       {stack[i]?.preview ? (
                         <Image
                           source={{ uri: dataURI(stack[i]!.preview!) }}
@@ -364,7 +402,9 @@ export function MomentRail({ me, name, avatar, toast, chat }: Props) {
                       ) : stack[i] ? (
                         <Face name={stack[i]!.name} avatar={stack[i]!.avatar} size={36} />
                       ) : i === 0 ? (
-                        <AppIcon name="camera" color="white" size={25} />
+                        <View style={{ zIndex: 1 }}>
+                          <AppIcon name="camera" color="white" size={26} />
+                        </View>
                       ) : null}
                     </View>
                   ))}
@@ -374,6 +414,7 @@ export function MomentRail({ me, name, avatar, toast, chat }: Props) {
                 accessibilityRole="button"
                 accessibilityLabel="Chụp Instant"
                 disabled={busy || !online}
+                hitSlop={7}
                 style={styles.add}
                 onPress={() => {
                   pulse();
@@ -393,19 +434,37 @@ export function MomentRail({ me, name, avatar, toast, chat }: Props) {
                 disabled={busy || !online}
                 accessibilityLabel={m ? 'Xem Note của ' + m.name : 'Viết Note'}
                 onPress={() => (m ? open(m) : edit())}
-                style={{ width: 98, alignItems: 'center', gap: 4 }}
+                style={{ width: 96, alignItems: 'center', gap: 4 }}
               >
                 <Bubble mini theme={m?.theme ?? 5}>
-                  {m?.gif && <Gif key={m.gif} id={m.gif} size={32} />}
+                  {m?.gif && <Gif key={m.gif} id={m.gif} size={30} />}
                   <Text numberOfLines={2} style={[s.small, { color: 'white' }]}>
                     {m
                       ? (m.track ? '♫ ' : '') + (m.body || (m.track ? songName(m.track, m.song) : 'GIF'))
-                      : 'Viết Note…'}
+                      : 'Chia sẻ suy nghĩ…'}
                   </Text>
                 </Bubble>
-                <Face name={m?.name ?? name} avatar={m?.avatar ?? (m ? null : avatar)} />
+                <View>
+                  <Face name={m?.name ?? name} avatar={m?.avatar ?? (m ? null : avatar)} size={60} />
+                  {!m && (
+                    <View
+                      style={{
+                        backgroundColor: c.ink,
+                        borderWidth: 2,
+                        borderColor: c.bg,
+                        position: 'absolute',
+                        right: -2,
+                        bottom: -2,
+                        borderRadius: 18,
+                        padding: 3,
+                      }}
+                    >
+                      <AppIcon name="add" size={14} color={c.bg} />
+                    </View>
+                  )}
+                </View>
                 <Text numberOfLines={1} style={[s.small, { color: c.ink }]}>
-                  {!m || m.owner === me ? 'Bạn' : m.name}
+                  {!m || m.owner === me ? 'Note của bạn' : m.name}
                 </Text>
               </Pressable>
             ))}
@@ -414,7 +473,7 @@ export function MomentRail({ me, name, avatar, toast, chat }: Props) {
       </View>
 
       {panel === 'camera' ? (
-        <Modal visible animationType="fade" onRequestClose={close}>
+        <Modal visible animationType={reduced ? 'none' : 'fade'} onRequestClose={close}>
           <InstantCamera
             close={close}
             onPhoto={({ bytes, preview }) => {
@@ -432,75 +491,242 @@ export function MomentRail({ me, name, avatar, toast, chat }: Props) {
             title={title}
             action={
               writing ? (
-                <Pill
-                  label={selected ? 'Lưu' : 'Chia sẻ'}
-                  primary
-                  icon="paper-plane"
-                  action={share}
-                  disabled={busy || (panel === 'note' ? !body.trim() && !track && !gif : !photo)}
-                />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={selected ? 'Lưu' : 'Chia sẻ'}
+                  onPress={share}
+                  disabled={cannotShare}
+                  style={({ pressed }) => ({
+                    minHeight: 46,
+                    minWidth: 66,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    opacity: cannotShare ? 0.38 : pressed ? 0.6 : 1,
+                  })}
+                >
+                  {busy ? (
+                    <ActivityIndicator color={c.accent} />
+                  ) : (
+                    <Text style={{ color: c.accent, fontWeight: '700', fontSize: 16 }}>
+                      {selected ? 'Lưu' : 'Chia sẻ'}
+                    </Text>
+                  )}
+                </Pressable>
               ) : undefined
+            }
+            subtitle={
+              writing
+                ? new Date(now).toLocaleDateString('vi-VN', {
+                    weekday: 'short',
+                    day: 'numeric',
+                    month: 'short',
+                  })
+                : undefined
             }
             full={writing || (panel === 'viewer' && item?.kind === 'instant')}
             busy={busy}
             error={error}
             close={back}
             swipe={panel === 'viewer' ? browse : undefined}
+            footer={
+              writing ? (
+                <Tools
+                  instant={panel === 'photo'}
+                  audience={audience}
+                  once={once}
+                  disabled={busy}
+                  toggle={() => {
+                    pulse();
+                    setOnce(!once);
+                  }}
+                  open={openTool}
+                  focus={() => input.current?.focus()}
+                />
+              ) : undefined
+            }
+            overlay={
+              writing && tool ? (
+                <ToolSheet key={tool} tool={tool} close={dismissTool}>
+                  {tool === 'theme' ? (
+                    <ThemeGrid
+                      instant={panel === 'photo'}
+                      theme={theme}
+                      onTheme={(i) => {
+                        setTheme(i);
+                        dismissTool();
+                      }}
+                    />
+                  ) : tool === 'emoji' ? (
+                    <EmojiGrid
+                      add={(emoji) => {
+                        const next = appendEmoji(body, emoji, cap);
+                        if (next !== null) {
+                          setBody(next);
+                          dismissTool();
+                        } else setError('Không đủ chỗ để thêm biểu cảm.');
+                      }}
+                    />
+                  ) : tool === 'audience' ? (
+                    <AudiencePicker
+                      audience={audience}
+                      pick={(value) => {
+                        setAudience(value);
+                        dismissTool();
+                      }}
+                      manage={() => {
+                        dismissTool();
+                        circle();
+                      }}
+                    />
+                  ) : tool === 'music' ? (
+                    <MusicPicker
+                      track={track}
+                      initial={clip}
+                      onSong={(id, label, range, tone) => {
+                        setTrack(id);
+                        setSong(label);
+                        setClip(range);
+                        if (tone !== undefined && theme === 5) setTheme(tone);
+                        dismissTool();
+                      }}
+                    />
+                  ) : (
+                    <GifPicker
+                      gif={gif}
+                      onGif={(id) => {
+                        setGif(id);
+                        dismissTool();
+                      }}
+                    />
+                  )}
+                  {!!error && (
+                    <Text accessibilityRole="alert" style={neutral}>
+                      {error}
+                    </Text>
+                  )}
+                </ToolSheet>
+              ) : undefined
+            }
           >
-            {busy && <ActivityIndicator color={c.accent} />}
+            {busy && !writing && <ActivityIndicator color={c.accent} />}
             {writing && (
               <>
                 {panel === 'note' ? (
                   <>
-                    <Bubble theme={theme}>
-                      {gif && <Gif id={gif} key={gif} />}
-                      <TextInput
-                        value={body}
-                        onChangeText={(v) => setBody(characters(v, 60))}
-                        placeholder="Bạn đang nghĩ gì?"
-                        placeholderTextColor="#FFFFFFCC"
-                        multiline
-                        autoFocus
-                        accessibilityLabel="Nội dung Note"
-                        style={[s.thought, { minHeight: 42, maxWidth: 310 }]}
-                      />
-                      {track && (
-                        <Text style={[s.small, { color: 'white', marginTop: 5 }]}>
-                          ♫ {songName(track, song)}
-                        </Text>
-                      )}
-                    </Bubble>
                     <View
-                      style={{ borderColor: colors[theme], borderWidth: 3, padding: 4, borderRadius: 65 }}
+                      style={{
+                        alignItems: 'center',
+                        width: '100%',
+                        gap: 4,
+                        flexDirection: height < 440 ? 'row-reverse' : 'column',
+                        justifyContent: 'center',
+                      }}
                     >
-                      <Face name={name} avatar={avatar} size={94} />
+                      <View style={{ alignItems: 'center', maxWidth: '94%', zIndex: 2 }}>
+                        <Bubble theme={theme} focused={noteFocused}>
+                          {gif && <Gif key={gif} id={gif} size={82} />}
+                          <TextInput
+                            ref={input}
+                            value={body}
+                            onChangeText={(v) => setBody(characters(v, 60))}
+                            placeholder="Bạn đang nghĩ gì?"
+                            placeholderTextColor="#FFFFFFB8"
+                            multiline
+                            {...(Platform.OS === 'web' ? { numberOfLines: 1 } : {})}
+                            onFocus={() => setNoteFocused(true)}
+                            onBlur={() => setNoteFocused(false)}
+                            underlineColorAndroid="transparent"
+                            autoFocus={!previous}
+                            accessibilityLabel="Nội dung Note"
+                            selectionColor="#65B8FF"
+                            style={[
+                              s.thought,
+                              {
+                                minHeight: 34,
+                                maxHeight: 120,
+                                ...(Platform.OS === 'web' ? webNoteField : {}),
+                                padding: 3,
+                                maxWidth: Math.min(288, width - 100),
+                                minWidth: Math.min(204, width * 0.56),
+                              },
+                            ]}
+                          />
+                          {track && (
+                            <Text numberOfLines={2} style={[s.small, { color: 'white' }]}>
+                              ♫ {songName(track, song)}
+                            </Text>
+                          )}
+                        </Bubble>
+                        {(!!gif || !!body || !!track) && (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="Xóa nội dung"
+                            onPress={() => {
+                              setBody('');
+                              setGif(null);
+                              setTrack(null);
+                              setClip(undefined);
+                              setSong(null);
+                              input.current?.focus();
+                            }}
+                            style={{
+                              position: 'absolute',
+                              zIndex: 3,
+                              right: -16,
+                              top: -17,
+                              width: 44,
+                              height: 44,
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            <View style={{ backgroundColor: '#E5E5EA', padding: 4, borderRadius: 16 }}>
+                              <AppIcon name="close" size={16} color="#161617" />
+                            </View>
+                          </Pressable>
+                        )}
+                      </View>
+                      <Portrait
+                        theme={theme}
+                        name={name}
+                        avatar={avatar}
+                        size={height < 440 ? 58 : height < 640 ? 84 : 112}
+                      />
                     </View>
+                    {track && tool !== 'music' && (
+                      <Music
+                        key={track}
+                        track={track}
+                        song={song}
+                        start={clip?.start}
+                        seconds={clip?.seconds}
+                      />
+                    )}
+                    {gif?.startsWith('giphy:') && <Text style={neutral}>Powered by GIPHY</Text>}
                   </>
                 ) : (
                   <>
-                    <Image
-                      source={{ uri: dataURI(photo) }}
-                      resizeMode="contain"
-                      style={[styles.photo, { height: height * 0.38 }]}
-                    />
-                    <View style={s.row}>
-                      <Pill
-                        icon="camera"
-                        label="Chụp lại"
-                        disabled={busy}
-                        action={() => {
-                          setPhoto('');
-                          setPanel('camera');
-                        }}
+                    <View style={{ width: '100%' }}>
+                      <InstantFrame
+                        uri={dataURI(photo)}
+                        theme={theme}
+                        height={Math.max(165, Math.min(560, height * 0.51))}
                       />
-                      <Pill
-                        icon={once ? 'checkmark-circle' : 'refresh'}
-                        primary={once}
-                        label={once ? 'Xem một lần' : 'Xem lại trong 24h'}
-                        action={() => setOnce(!once)}
-                      />
+                      <View style={{ position: 'absolute', left: 10, top: 10 }}>
+                        <Pill
+                          icon="camera"
+                          small
+                          label="Chụp lại"
+                          disabled={busy}
+                          action={() => {
+                            setPhoto('');
+                            setPanel('camera');
+                          }}
+                        />
+                      </View>
                     </View>
                     <TextInput
+                      ref={input}
                       value={body}
                       onChangeText={(v) => setBody(characters(v, 160))}
                       style={[field, { width: '100%' }]}
@@ -509,106 +735,33 @@ export function MomentRail({ me, name, avatar, toast, chat }: Props) {
                       accessibilityLabel="Chú thích"
                       placeholderTextColor={c.muted}
                     />
+                    <Pressable
+                      accessibilityRole="switch"
+                      accessibilityState={{ checked: once }}
+                      disabled={busy}
+                      onPress={() => {
+                        pulse();
+                        setOnce(!once);
+                      }}
+                      style={[s.row, { minHeight: 44 }]}
+                    >
+                      <AppIcon name={once ? 'checkmark-circle' : 'refresh'} color={c.accent} size={19} />
+                      <Text style={{ color: c.accent, fontWeight: '700', fontSize: 15 }}>
+                        {once ? 'Xem một lần' : 'Xem lại trong 24h'}
+                      </Text>
+                    </Pressable>
                   </>
                 )}
                 <Text style={neutral}>
                   {Array.from(body).length} / {cap} ·{' '}
-                  {selected && item ? timeLeft(item.expires, now) : 'Hiển thị trong 24 giờ'}
+                  {selected && item
+                    ? timeLeft(item.expires, now)
+                    : panel === 'photo' && once
+                      ? 'Mỗi người chỉ được mở một lần'
+                      : 'Hiển thị trong 24 giờ'}
                 </Text>
-                {panel === 'note' && (
-                  <>
-                    <Glass>
-                      {colors.map((color, i) => (
-                        <Pressable
-                          key={color}
-                          accessibilityRole="button"
-                          accessibilityLabel={'Màu ' + (i + 1)}
-                          accessibilityState={{ selected: i === theme }}
-                          onPress={() => {
-                            pulse();
-                            setTheme(i);
-                          }}
-                          style={{
-                            backgroundColor: color,
-                            width: 34,
-                            height: 34,
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            borderRadius: 24,
-                          }}
-                        >
-                          {theme === i && <AppIcon name="checkmark" size={19} color="white" />}
-                        </Pressable>
-                      ))}
-                    </Glass>
-                    <View style={s.row}>
-                      {(Object.keys(tracks) as LocalTrack[]).map((t) => (
-                        <Pill
-                          key={t}
-                          label={'♫ ' + tracks[t].name}
-                          primary={track === t}
-                          action={() => setTrack(track === t ? null : t)}
-                        />
-                      ))}
-                    </View>
-                    <NoteMedia
-                      gif={gif}
-                      onGif={setGif}
-                      onSong={(id, label) => {
-                        setTrack(id);
-                        setSong(label);
-                      }}
-                    />
-                    {track && (
-                      <View style={s.row}>
-                        <Music key={track} track={track} song={song} />
-                        <Pill
-                          label="Gỡ nhạc"
-                          small
-                          icon="close"
-                          action={() => {
-                            setTrack(null);
-                            setSong(null);
-                          }}
-                        />
-                      </View>
-                    )}
-                    {gif?.startsWith('giphy:') && <Text style={neutral}>Powered by GIPHY</Text>}
-                    <View style={s.row}>
-                      {reactions.map((r) => (
-                        <Pressable
-                          key={r}
-                          accessibilityRole="button"
-                          accessibilityLabel={r}
-                          style={styles.emoji}
-                          onPress={() => setBody(characters(body + r, 60))}
-                        >
-                          <Text style={{ fontSize: 21 }}>{r}</Text>
-                        </Pressable>
-                      ))}
-                    </View>
-                  </>
-                )}
-                <View style={s.row}>
-                  {(['friends', 'close'] as const).map((value) => (
-                    <Pill
-                      key={value}
-                      label={audienceName(value)}
-                      icon={audience === value ? 'checkmark' : 'people'}
-                      primary={audience === value}
-                      action={() => setAudience(value)}
-                    />
-                  ))}
-                  <Pill label="Chọn bạn thân" icon="person-add" small action={circle} disabled={busy} />
-                </View>
-                {audience === 'close' && (
-                  <Text style={neutral}>
-                    Chỉ những người trong danh sách Bạn thân khi chia sẻ mới xem được.
-                  </Text>
-                )}
               </>
             )}
-
             {panel === 'circle' && (
               <>
                 <Text style={neutral}>
@@ -645,43 +798,14 @@ export function MomentRail({ me, name, avatar, toast, chat }: Props) {
                 ) : (
                   <Pill label="Chụp Instant" icon="camera" primary action={() => setPanel('camera')} />
                 )}
-                {!(panel === 'archive' ? archive : instants).length && (
-                  <Text style={neutral}>Chưa có Instant nào.</Text>
-                )}
-                {(panel === 'archive' ? archive : instants).map((m) => {
-                  const allowed = canOpen(m, me, now);
-                  return (
-                    <Pressable
-                      accessibilityRole="button"
-                      key={m.id}
-                      style={[styles.entry, { backgroundColor: c.tile, opacity: allowed ? 1 : 0.65 }]}
-                      disabled={!allowed || busy}
-                      onPress={() => open(m, panel === 'archive')}
-                    >
-                      {m.preview ? (
-                        <Image
-                          source={{ uri: dataURI(m.preview) }}
-                          style={{ width: 46, height: 55, borderRadius: 11 }}
-                        />
-                      ) : (
-                        <Face name={m.name} avatar={m.avatar} size={46} />
-                      )}
-                      <View style={{ gap: 4, flex: 1 }}>
-                        <Text numberOfLines={1} style={{ color: c.ink, fontWeight: '800' }}>
-                          {m.owner === me ? 'Bạn' : m.name}
-                        </Text>
-                        <Text style={{ fontSize: 12, color: c.muted }}>
-                          {panel === 'archive'
-                            ? new Date(m.created).toLocaleString('vi-VN')
-                            : timeLeft(m.expires, now)}
-                        </Text>
-                      </View>
-                      <Text style={[s.small, { color: c.accent }]}>
-                        {allowed ? (m.once && m.owner !== me ? 'Mở một lần' : 'Xem') : 'Đã mở'}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
+                <InstantGallery
+                  rows={panel === 'archive' ? archive : instants}
+                  archive={panel === 'archive'}
+                  me={me}
+                  now={now}
+                  busy={busy}
+                  open={open}
+                />
                 {panel === 'archive' && more && (
                   <Pill action={() => listArchive(true)} disabled={busy} label="Ảnh cũ hơn" />
                 )}
@@ -704,16 +828,20 @@ export function MomentRail({ me, name, avatar, toast, chat }: Props) {
                       )}
                     </Bubble>
                     {item.gif?.startsWith('giphy:') && <Text style={neutral}>Powered by GIPHY</Text>}
-                    <Face name={item.name} avatar={item.avatar} size={76} />
-                    {item.track && <Music key={item.track} track={item.track} song={item.song} />}
+                    <Portrait name={item.name} avatar={item.avatar} size={90} theme={item.theme} />
+                    {item.track && (
+                      <Music
+                        key={item.track}
+                        track={item.track}
+                        song={item.song}
+                        start={item.start}
+                        seconds={item.seconds}
+                      />
+                    )}
                   </>
                 ) : (
                   <>
-                    <Image
-                      source={{ uri: dataURI(photo) }}
-                      style={[styles.photo, { height: height * 0.46 }]}
-                      resizeMode="contain"
-                    />
+                    <InstantFrame uri={dataURI(photo)} height={height * 0.52} theme={item.theme} />
                     {!!item.body && <Text style={[s.title, { color: c.ink }]}>{item.body}</Text>}
                   </>
                 )}
@@ -806,6 +934,8 @@ export function MomentRail({ me, name, avatar, toast, chat }: Props) {
   );
 }
 
+// The speech bubble draws the focus ring, including on web.
+const webNoteField = { fieldSizing: 'content', outline: 'none' };
 const styles = StyleSheet.create({
   polaroid: {
     position: 'absolute',
@@ -831,13 +961,13 @@ const styles = StyleSheet.create({
     height: 31,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#5B40D3',
+    backgroundColor: '#0968EC',
     borderRadius: 18,
     borderWidth: 2,
     borderColor: 'white',
     elevation: 5,
   },
-  emoji: { width: 36, minHeight: 42, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  emoji: { width: 44, minHeight: 44, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
   entry: {
     width: '100%',
     flexDirection: 'row',
@@ -846,5 +976,4 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     padding: 12,
   },
-  photo: { width: '100%', borderRadius: 22, backgroundColor: '#090910' },
 });

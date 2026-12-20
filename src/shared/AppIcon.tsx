@@ -1,3 +1,5 @@
+import { faSpotify } from '@fortawesome/free-brands-svg-icons/faSpotify';
+import Music2 from 'lucide-react-native/icons/music-2';
 import { faApple } from '@fortawesome/free-brands-svg-icons/faApple';
 import { faFacebookF } from '@fortawesome/free-brands-svg-icons/faFacebookF';
 import { faGoogle } from '@fortawesome/free-brands-svg-icons/faGoogle';
@@ -327,6 +329,7 @@ const accentIcons = {
   'heart': HeartIcon,
   'home': HouseIcon,
   'leaf': LeafIcon,
+  'music': Music2,
   'library': BooksIcon,
   'moon': MoonIcon,
   'notifications': BellIcon,
@@ -349,6 +352,7 @@ const accentIcons = {
 
 // Font Awesome Free brand artwork by Fonticons, Inc. (CC BY 4.0). https://fontawesome.com/license/free
 const brandIcons = {
+  'logo-spotify': faSpotify,
   'logo-apple': faApple,
   'logo-facebook': faFacebookF,
   'logo-google': faGoogle,

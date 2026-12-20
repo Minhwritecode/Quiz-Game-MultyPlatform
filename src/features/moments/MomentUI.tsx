@@ -20,9 +20,15 @@ import { usePapyrusStore } from '@/core/state/usePapyrusStore';
 import { AppIcon, type IconName } from '@/shared/AppIcon';
 import { useIsDarkTheme } from '@/shared/ui';
 import { supabase } from '@/core/network/supabase';
-import { colors, type LocalTrack, type Track } from './moments';
+import { shelfAction } from './music/library';
+import { selections, spotifyUrl } from './music/catalog';
+import { Wash } from './MomentArt';
+import { themes, type LocalTrack, type Track } from './moments';
 
 export const tracks = {
+  bloom: { name: 'Vườn hạ', file: require('../../../assets/notes/bloom.mp3') },
+  rain: { name: 'Mưa bên hiên', file: require('../../../assets/notes/rain.mp3') },
+  metro: { name: 'Chuyến tàu đêm', file: require('../../../assets/notes/metro.mp3') },
   dawn: { name: 'Nắng sớm', file: require('../../../assets/notes/dawn.mp3') },
   tide: { name: 'Thủy triều', file: require('../../../assets/notes/tide.mp3') },
   luna: { name: 'Trăng non', file: require('../../../assets/notes/luna.mp3') },
@@ -31,11 +37,11 @@ export function useInk() {
   const dark = useIsDarkTheme();
   return {
     dark,
-    bg: dark ? '#101016' : '#F8F8FC',
-    ink: dark ? '#FCFCFF' : '#1C192D',
-    muted: dark ? '#BBBACB' : '#63617A',
-    tile: dark ? '#262630' : '#EAEAF4',
-    accent: dark ? '#BCA9FF' : '#5538C4',
+    bg: dark ? '#000000' : '#FFFFFF',
+    ink: dark ? '#FAFAFA' : '#151517',
+    muted: dark ? '#ACACB3' : '#686870',
+    tile: dark ? '#29292C' : '#F0F1F4',
+    accent: dark ? '#66ACFF' : '#095BC9',
   };
 }
 export function Face({ name, avatar, size = 52 }: { name: string; avatar: string | null; size?: number }) {
@@ -44,8 +50,14 @@ export function Face({ name, avatar, size = 52 }: { name: string; avatar: string
   if (avatar && broken !== avatar)
     return <Image source={{ uri: avatar }} style={dim} onError={() => setBroken(avatar)} />;
   return (
-    <View style={[dim, { backgroundColor: '#7663C7', alignItems: 'center', justifyContent: 'center' }]}>
-      <Text style={{ color: 'white', fontWeight: '800', fontSize: size * 0.38 }}>
+    <View
+      style={[
+        dim,
+        { backgroundColor: '#415EC8', overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+      ]}
+    >
+      <Wash from="#839BFF" to="#4C39B1" />
+      <Text numberOfLines={1} style={{ color: 'white', fontWeight: '700', fontSize: size * 0.38 }}>
         {Array.from(name.trim())[0]?.toUpperCase() || 'P'}
       </Text>
     </View>
@@ -80,7 +92,7 @@ export function Pill({
         s.pill,
         {
           opacity: disabled ? 0.45 : pressed ? 0.68 : 1,
-          backgroundColor: primary ? '#6345DA' : c.tile,
+          backgroundColor: primary ? '#0866DD' : c.tile,
           paddingHorizontal: small ? 11 : 16,
         },
       ]}
@@ -94,36 +106,67 @@ export function Bubble({
   theme,
   children,
   mini = false,
+  focused = false,
 }: {
   theme: number;
   children: ReactNode;
   mini?: boolean;
+  focused?: boolean;
 }) {
-  const backgroundColor = colors[theme];
+  const [, top, bottom] = themes[theme] ?? themes[5];
   return (
-    <View style={{ alignItems: 'center', zIndex: 2, maxWidth: '100%', marginBottom: mini ? -5 : 12 }}>
+    <View style={{ alignItems: 'center', zIndex: 2, maxWidth: '100%', marginBottom: mini ? -5 : 8 }}>
       <View
         style={{
-          borderRadius: mini ? 15 : 25,
-          backgroundColor,
-          paddingHorizontal: mini ? 9 : 20,
-          paddingVertical: mini ? 6 : 16,
           maxWidth: '100%',
-          minWidth: mini ? 52 : 180,
+          minWidth: mini ? 52 : 158,
+          paddingHorizontal: mini ? 10 : 16,
+          borderWidth: mini ? 0 : 1,
+          borderColor: focused ? '#ffffff6b' : 'transparent',
+          paddingVertical: mini ? 8 : 11,
+          backgroundColor: bottom,
+          borderRadius: mini ? 17 : 26,
+          overflow: 'hidden',
+          gap: 5,
         }}
       >
-        {children}
+        <Wash from={top} to={bottom} />
+        <View style={{ gap: 5, zIndex: 1 }}>{children}</View>
       </View>
       <View
         style={{
-          width: mini ? 9 : 15,
-          height: mini ? 9 : 15,
-          borderRadius: 3,
-          backgroundColor,
-          marginTop: mini ? -6 : -9,
+          width: mini ? 10 : 17,
+          height: mini ? 10 : 17,
+          borderRadius: 4,
+          backgroundColor: bottom,
+          marginTop: mini ? -7 : -10,
           transform: [{ rotate: '45deg' }],
         }}
       />
+    </View>
+  );
+}
+export function Portrait({
+  theme,
+  size,
+  name,
+  avatar,
+}: {
+  theme: number;
+  size: number;
+  name: string;
+  avatar: string | null;
+}) {
+  const c = useInk();
+  const tone = themes[theme] ?? themes[5];
+  return (
+    <View style={{ alignItems: 'center', justifyContent: 'center', width: size, height: size }}>
+      <View pointerEvents="none" style={{ position: 'absolute', height: size * 2.35, width: size * 2.35 }}>
+        <Wash from={tone[3]} to={tone[1]} halo />
+      </View>
+      <View style={{ padding: 3, borderRadius: size, backgroundColor: c.bg }}>
+        <Face name={name} avatar={avatar} size={size - 6} />
+      </View>
     </View>
   );
 }
@@ -152,18 +195,38 @@ export function Glass({ children }: { children: ReactNode }) {
 export function songName(track: Track, song?: string | null) {
   return (
     tracks[track as LocalTrack]?.name ??
-    (track.startsWith('spotify:') ? 'Spotify' : song || 'Bài hát tạm ngừng')
+    (track.startsWith('spotify:')
+      ? (selections.find((s) => s.track === track)?.title ?? song ?? 'Spotify')
+      : song || 'Bài hát tạm ngừng')
   );
 }
-export function Music({ track, song }: { track: Track; song?: string | null }) {
+export function Music({
+  track,
+  song,
+  start = 0,
+  seconds,
+}: {
+  track: Track;
+  song?: string | null;
+  start?: number;
+  seconds?: number | null;
+}) {
+  function logPlay() {
+    void shelfAction('listen', { track, title: song || songName(track, song), artist: '', tone: 5 }).catch(
+      () => undefined,
+    );
+  }
   const [url, setUrl] = useState('');
   const [error, setError] = useState(false);
   if (track.startsWith('spotify:'))
     return (
       <Pill
+        icon="logo-spotify"
         label={error ? 'Thử lại' : 'Mở bài hát trên Spotify'}
         action={() =>
-          void Linking.openURL('https://open.spotify.com/track/' + track.slice(8)).catch(() => setError(true))
+          void Linking.openURL(spotifyUrl(track))
+            .then(logPlay)
+            .catch(() => setError(true))
         }
       />
     );
@@ -186,23 +249,44 @@ export function Music({ track, song }: { track: Track; song?: string | null }) {
           }}
         />
       );
-    return <Player source={url} name={song} />;
+    return <Player source={url} name={song} start={start} seconds={seconds} logPlay={logPlay} />;
   }
   const local = tracks[track as LocalTrack];
-  return local ? <Player source={local.file} name={local.name} /> : null;
+  return local ? <Player source={local.file} name={local.name} logPlay={logPlay} /> : null;
 }
-function Player({ source, name }: { source: number | string; name: string }) {
-  const player = useAudioPlayer(source);
+function Player({
+  source,
+  name,
+  start = 0,
+  seconds,
+  logPlay,
+}: {
+  source: number | string;
+  name: string;
+  start?: number;
+  seconds?: number | null;
+  logPlay: () => void;
+}) {
+  const player = useAudioPlayer(source, { updateInterval: 100 });
   const status = useAudioPlayerStatus(player);
   const [error, setError] = useState(false);
+  const end = seconds ? Math.min(start + seconds, status.duration) : status.duration;
+  useEffect(() => {
+    if (seconds && status.playing && end > 0 && status.currentTime >= end) player.pause();
+  }, [status.currentTime, status.playing, end, player, seconds]);
   async function toggle() {
     try {
       setError(false);
       if (status.playing) player.pause();
       else {
-        if (status.didJustFinish || (status.duration > 0 && status.currentTime >= status.duration - 0.05))
-          await player.seekTo(0);
+        if (
+          status.didJustFinish ||
+          status.currentTime < start ||
+          (end > 0 && status.currentTime >= end - 0.05)
+        )
+          await player.seekTo(start);
         player.play();
+        logPlay();
       }
     } catch {
       setError(true);
@@ -259,6 +343,9 @@ export function Sheet({
   error,
   swipe,
   action,
+  footer,
+  subtitle,
+  overlay,
 }: {
   title: string;
   close: () => void;
@@ -267,6 +354,9 @@ export function Sheet({
   busy?: boolean;
   error: string;
   action?: ReactNode;
+  footer?: ReactNode;
+  subtitle?: string;
+  overlay?: ReactNode;
   swipe?: (next: boolean) => void;
 }) {
   const c = useInk(),
@@ -332,6 +422,7 @@ export function Sheet({
             maxWidth: 560,
             alignSelf: 'center',
             maxHeight: full ? '100%' : '92%',
+            overflow: 'hidden',
             flex: full ? 1 : undefined,
             backgroundColor: c.bg,
             paddingTop: full ? insets.top + 5 : 6,
@@ -342,15 +433,40 @@ export function Sheet({
           }}
         >
           <View {...gesture.panHandlers} style={{ alignItems: 'center', padding: 8 }}>
-            <View
-              style={{ width: 38, height: 4, borderRadius: 4, backgroundColor: c.muted, opacity: 0.48 }}
-            />
-            <View style={[s.row, { width: '100%', paddingHorizontal: 8, marginTop: 6 }]}>
-              <Pill small label="Đóng" action={close} disabled={busy} icon="close" />
-              <Text numberOfLines={1} style={[s.title, { color: c.ink, flex: 1 }]}>
-                {title}
-              </Text>
-              {action ?? <View style={{ width: 44 }} />}
+            {!full && (
+              <View
+                style={{ width: 38, height: 4, borderRadius: 4, backgroundColor: c.muted, opacity: 0.4 }}
+              />
+            )}
+            <View style={{ flexDirection: 'row', alignItems: 'center', width: '100%', marginTop: 4 }}>
+              <View style={{ width: action ? 74 : 48, alignItems: 'flex-start' }}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Đóng"
+                  disabled={busy}
+                  onPress={close}
+                  style={({ pressed }) => ({
+                    height: 46,
+                    width: 46,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    opacity: pressed ? 0.5 : 1,
+                  })}
+                >
+                  <AppIcon name="close" color={c.ink} size={26} />
+                </Pressable>
+              </View>
+              <View style={{ flex: 1, alignItems: 'center', gap: 2 }}>
+                <Text numberOfLines={1} style={[s.title, { color: c.ink }]}>
+                  {title}
+                </Text>
+                {subtitle && (
+                  <Text numberOfLines={1} style={{ color: c.muted, fontSize: 13, fontWeight: '500' }}>
+                    {subtitle}
+                  </Text>
+                )}
+              </View>
+              <View style={{ width: action ? 74 : 48, alignItems: 'flex-end' }}>{action}</View>
             </View>
           </View>
           {!!error && (
@@ -363,6 +479,7 @@ export function Sheet({
           )}
           <ScrollView
             bounces={false}
+            style={{ flex: full ? 1 : undefined, flexShrink: 1 }}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{
               alignItems: 'center',
@@ -375,6 +492,8 @@ export function Sheet({
           >
             {children}
           </ScrollView>
+          {footer}
+          {overlay}
         </Animated.View>
       </KeyboardAvoidingView>
     </Modal>

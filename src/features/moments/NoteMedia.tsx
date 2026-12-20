@@ -1,26 +1,48 @@
 import { useEffect, useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
 import { Image } from 'expo-image';
-import { supabase } from '@/core/network/supabase';
 import { usePapyrusStore } from '@/core/state/usePapyrusStore';
 import { searchGifsAndStickers } from '@/composition/social';
 import { Pill, s, useInk } from './MomentUI';
-import { spotifyTrack, type Track } from './moments';
+import { mediaSearchKey } from './moments';
+
+import { AppIcon } from '@/shared/AppIcon';
 
 const gifs = {
+  sun: require('../../../assets/notes/sun.gif'),
+  cloud: require('../../../assets/notes/cloud.gif'),
+  bunny: require('../../../assets/notes/bunny.gif'),
+  flower: require('../../../assets/notes/flower.gif'),
   love: require('../../../assets/notes/love.gif'),
   star: require('../../../assets/notes/star.gif'),
   moon: require('../../../assets/notes/moon.gif'),
   mint: require('../../../assets/notes/mint.gif'),
 };
-export function Gif({ id, size = 90 }: { id: string; size?: number }) {
+type Preview = { id: string; uri?: string; still?: string; title?: string };
+export function Gif({ id, size = 90, preview }: { id: string; size?: number; preview?: Preview }) {
   const reduced = usePapyrusStore((state) => state.reduceMotion);
   const [failed, setFailed] = useState(false);
   const remote = id.startsWith('giphy:');
+  const thumbnail = reduced ? (preview?.still ?? preview?.uri) : preview?.uri;
   const source = remote
-    ? { uri: 'https://media.giphy.com/media/' + id.slice(6) + '/giphy.gif' }
+    ? { uri: thumbnail ?? 'https://media.giphy.com/media/' + id.slice(6) + '/giphy.gif' }
     : gifs[id as keyof typeof gifs];
-  if (failed || !source) return <Text style={{ color: 'white' }}>GIF</Text>;
+  if (failed || !source)
+    return (
+      <View
+        style={{
+          width: size,
+          height: size,
+          borderRadius: size * 0.24,
+          alignSelf: 'center',
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: '#50505A',
+        }}
+      >
+        <Text style={{ color: 'white', fontSize: 11, textAlign: 'center' }}>Lỗi GIF</Text>
+      </View>
+    );
   return (
     <Image
       source={source}
@@ -31,128 +53,131 @@ export function Gif({ id, size = 90 }: { id: string; size?: number }) {
     />
   );
 }
-type Song = { id: string; title: string; artist: string };
-export function NoteMedia({
-  gif,
-  onGif,
-  onSong,
-}: {
-  gif: string | null;
-  onGif: (id: string | null) => void;
-  onSong: (id: Track, label: string) => void;
-}) {
+
+const keywords: Record<string, string> = {
+  sun: 'nắng mặt trời sun',
+  cloud: 'mây cloud',
+  bunny: 'thỏ bunny',
+  flower: 'hoa flower',
+  love: 'tim yêu love heart',
+  star: 'sao star',
+  mint: 'bạc hà mint',
+  moon: 'trăng moon',
+};
+export function GifPicker({ gif, onGif }: { gif: string | null; onGif: (id: string | null) => void }) {
   const c = useInk();
-  const [tab, select] = useState<'gif' | 'music' | null>(null);
   const [query, setQuery] = useState('');
-  const [extra, setExtra] = useState<string[]>([]);
-  const [songs, setSongs] = useState<Song[]>([]);
-  const [notice, setNotice] = useState('');
-  const spotify = tab === 'music' ? spotifyTrack(query) : null;
+  const [limit, setLimit] = useState(12);
+  const [response, setResponse] = useState<{
+    query: string;
+    limit: number;
+    previews: Preview[];
+
+    more: boolean;
+    failed: boolean;
+  } | null>(null);
+
+  const current = response?.query === query ? response : null;
+  const term = mediaSearchKey(query);
+  const localGifs = Object.keys(gifs).filter((id) => mediaSearchKey(keywords[id]!).includes(term));
+  const searching = current?.limit !== limit;
   useEffect(() => {
-    if (!tab || spotify) return;
     let alive = true;
     const timer = setTimeout(async () => {
+      const result = {
+        query,
+        limit,
+        previews: [] as Preview[],
+
+        more: false,
+        failed: false,
+      };
       try {
-        if (tab === 'gif') {
-          const data = await searchGifsAndStickers({ query, kind: 'gif', limit: 8 });
-          if (!alive) return;
-          const ids = data.items
-            .filter((x) => /^giphy-gif-[A-Za-z0-9]{1,80}$/.test(x.id))
-            .map((x) => 'giphy:' + x.id.slice(10));
-          setExtra(ids);
-          setNotice(ids.length ? 'Powered by GIPHY' : 'Dùng GIF có sẵn của Papyrus');
-        } else {
-          const db = supabase;
-          if (!db) throw Error();
-          const term = query
-            .trim()
-            .replace(/[^\p{L}\p{M}\p{N} ]/gu, '')
-            .slice(0, 80);
-          let q = db
-            .from('note_music')
-            .select('id,title,artist')
-            .order('created_at', { ascending: false })
-            .limit(12);
-          if (term) q = q.or('title.ilike.*' + term + '*,artist.ilike.*' + term + '*');
-          const { data, error } = await q;
-          if (!alive) return;
-          if (error) throw Error();
-          setSongs(data);
-          setNotice(data.length ? '' : 'Chưa có bài phù hợp. Bạn có thể dán liên kết bài hát Spotify.');
+        const data = await searchGifsAndStickers({ query, kind: 'gif', limit });
+        // Render small renditions in the grid. Only the selected ID is persisted.
+        const previews = new Map<string, Preview>();
+        for (const item of data.items) {
+          if (!/^giphy-gif-[A-Za-z0-9]{1,80}$/.test(item.id)) continue;
+          const id = 'giphy:' + item.id.slice(10);
+          previews.set(id, {
+            id,
+            uri: item.previewUri || item.uri,
+            still: item.stillUri,
+            title: item.title,
+          });
         }
+        result.previews = Array.from(previews.values());
+        result.more = !!result.previews.length && data.hasMore && limit < 48;
       } catch {
-        if (alive) setNotice('Chưa tải được thư viện. Hãy thử lại.');
+        result.failed = true;
       }
-    }, 320);
+      if (alive) setResponse(result);
+    }, 300);
     return () => {
       alive = false;
       clearTimeout(timer);
     };
-  }, [tab, query, spotify]);
-  function toggle(t: 'gif' | 'music') {
-    setQuery('');
-    setNotice('');
-    setExtra([]);
-    setSongs([]);
-    select(tab === t ? null : t);
-  }
+  }, [query, limit]);
   return (
     <>
-      <View style={s.row}>
-        <Pill label="GIF" primary={tab === 'gif'} action={() => toggle('gif')} />
-        <Pill label="Thư viện nhạc" primary={tab === 'music'} action={() => toggle('music')} />
-        {gif && <Pill label="Gỡ GIF" action={() => onGif(null)} />}
+      <View
+        style={{
+          flexDirection: 'row',
+          gap: 9,
+          alignItems: 'center',
+          borderRadius: 14,
+          paddingHorizontal: 14,
+          width: '100%',
+          backgroundColor: c.tile,
+        }}
+      >
+        <AppIcon name="search" size={17} color={c.muted} />
+        <TextInput
+          accessibilityLabel="Tìm GIF"
+          placeholder="Tìm GIF trên GIPHY"
+          value={query}
+          autoCapitalize="none"
+          autoCorrect={false}
+          onChangeText={(value) => {
+            setQuery(value);
+            setLimit(12);
+          }}
+          placeholderTextColor={c.muted}
+          style={{ flex: 1, color: c.ink, minHeight: 45, fontSize: 16 }}
+        />
+        {searching && <ActivityIndicator color={c.muted} />}
       </View>
-      {tab && (
-        <>
-          <TextInput
-            placeholder={tab === 'gif' ? 'Tìm GIF trên GIPHY' : 'Tên bài, nghệ sĩ hoặc link Spotify'}
-            value={query}
-            autoCapitalize="none"
-            autoCorrect={false}
-            onChangeText={setQuery}
-            placeholderTextColor={c.muted}
-            style={[s.field, { width: '100%', color: c.ink, backgroundColor: c.tile }]}
-          />
-          {tab === 'gif' ? (
-            <View style={s.row}>
-              {[...Object.keys(gifs), ...extra].map((id) => (
-                <Pressable
-                  key={id}
-                  accessibilityRole="button"
-                  accessibilityLabel={'GIF ' + id}
-                  onPress={() => {
-                    onGif(id);
-                    select(null);
-                  }}
-                >
-                  <Gif id={id} size={56} />
-                </Pressable>
-              ))}
-            </View>
-          ) : spotify ? (
-            <Pill
-              label="Gắn liên kết Spotify"
-              action={() => {
-                onSong(spotify, 'Spotify');
-                select(null);
-              }}
-            />
-          ) : (
-            songs.map((song) => (
-              <Pill
-                key={song.id}
-                label={song.title + ' · ' + song.artist}
-                action={() => {
-                  onSong(('catalog:' + song.id) as Track, song.title + ' · ' + song.artist);
-                  select(null);
-                }}
-              />
-            ))
-          )}
-          {!spotify && !!notice && <Text style={[s.small, { color: c.muted }]}>{notice}</Text>}
-        </>
+
+      <>
+        {gif && <Pill icon="close" label="Gỡ GIF" action={() => onGif(null)} />}
+        {!!current?.previews.length && <Text style={[s.small, { color: c.muted }]}>Powered by GIPHY</Text>}
+        <View style={[s.row, { gap: 9 }]}>
+          {[...localGifs.map((id): Preview => ({ id })), ...(current?.previews ?? [])].map((preview) => (
+            <Pressable
+              key={preview.id}
+              accessibilityRole="button"
+              accessibilityLabel={'GIF ' + (preview.title || preview.id)}
+              accessibilityState={{ selected: gif === preview.id }}
+              onPress={() => onGif(preview.id)}
+              style={({ pressed }) => ({
+                borderWidth: 2,
+                borderColor: preview.id === gif ? c.accent : 'transparent',
+                borderRadius: 19,
+                opacity: pressed ? 0.6 : 1,
+              })}
+            >
+              <Gif id={preview.id} size={74} preview={preview} />
+            </Pressable>
+          ))}
+        </View>
+        {!searching && !current?.previews.length && !localGifs.length && (
+          <Text style={{ color: c.muted }}>Chưa tìm thấy GIF. Thử từ khóa khác nhé.</Text>
+        )}
+      </>
+      {current?.failed && (
+        <Text style={[s.small, { color: c.muted }]}>Chưa tải được thư viện trực tuyến.</Text>
       )}
+      {current?.more && <Pill label="Xem thêm" action={() => setLimit((n) => n + 12)} disabled={searching} />}
     </>
   );
 }

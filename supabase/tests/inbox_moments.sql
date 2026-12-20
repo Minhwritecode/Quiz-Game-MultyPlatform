@@ -31,6 +31,14 @@ begin
   item:=public.inbox_moments('publish',jsonb_build_object('kind','instant','once',true,'audience','close','photo',photo,'preview',photo));
   note:=public.inbox_moments('publish','{"kind":"note","body":"Hello","audience":"friends","track":"luna"}');
   assert public.inbox_moments('archive')->0->>'preview' is not null;
+  perform public.inbox_moments('edit',note||'{"theme":11,"track":"bloom","gif":"flower","audience":"friends"}');
+  assert exists(select from jsonb_array_elements(public.inbox_moments('feed')) f where f->>'gif'='flower'
+    and f->>'track'='bloom' and f->>'theme'='11');
+  denied:=false;
+  begin
+    perform public.inbox_moments('edit',note||'{"theme":12,"body":"out of range","audience":"friends"}');
+  exception when check_violation then denied:=true; end;
+  assert denied;
   perform set_config('request.jwt.claim.sub',c::text,true);
   assert jsonb_array_length(public.inbox_moments('feed'))=1;
   denied:=false;

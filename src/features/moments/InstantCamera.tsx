@@ -1,3 +1,5 @@
+import Timer from 'lucide-react-native/icons/timer';
+import Grid3x3 from 'lucide-react-native/icons/grid-3x3';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -65,6 +67,39 @@ export function InstantCamera({
   }, []);
   const camera = useRef<CameraView>(null);
   const [permission, request] = useCameraPermissions();
+  const [guide, setGuide] = useState(false);
+  const [timer, setTimer] = useState(false);
+  const [count, setCount] = useState(0);
+  const ticker = useRef<ReturnType<typeof setInterval> | null>(null);
+  useEffect(
+    () => () => {
+      if (ticker.current) clearInterval(ticker.current);
+    },
+    [],
+  );
+  function shutter() {
+    if (ticker.current) {
+      clearInterval(ticker.current);
+      ticker.current = null;
+      setCount(0);
+      return;
+    }
+    if (!timer) {
+      void choose(false);
+      return;
+    }
+    let left = 3;
+    setCount(left);
+    ticker.current = setInterval(() => {
+      left -= 1;
+      setCount(left);
+      if (!left) {
+        if (ticker.current) clearInterval(ticker.current);
+        ticker.current = null;
+        if (active.current) void choose(false);
+      }
+    }, 1000);
+  }
   const [front, setFront] = useState(false);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -143,7 +178,65 @@ export function InstantCamera({
           </Pressable>
         </View>
       )}
-      <View style={{ position: 'absolute', top: safe.top + 12, left: 16 }}>
+      {enabled && guide && (
+        <View style={StyleSheet.absoluteFill} pointerEvents="none">
+          {(['33.33%', '66.67%'] as const).map((pos) => (
+            <View key={pos} style={StyleSheet.absoluteFill}>
+              <View
+                style={{
+                  position: 'absolute',
+                  width: 1,
+                  backgroundColor: '#FFFFFF60',
+                  left: pos,
+                  top: 0,
+                  bottom: 0,
+                }}
+              />
+              <View
+                style={{
+                  position: 'absolute',
+                  height: 1,
+                  backgroundColor: '#FFFFFF60',
+                  top: pos,
+                  left: 0,
+                  right: 0,
+                }}
+              />
+            </View>
+          ))}
+        </View>
+      )}
+      {!!count && (
+        <View
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}
+        >
+          <Text
+            accessibilityLiveRegion="assertive"
+            style={{
+              fontSize: 98,
+              color: 'white',
+              fontWeight: '700',
+              textShadowColor: '#0006',
+              textShadowRadius: 12,
+            }}
+          >
+            {count}
+          </Text>
+        </View>
+      )}
+      <View
+        style={{
+          position: 'absolute',
+          top: safe.top + 10,
+          left: 14,
+          right: 14,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+        }}
+      >
         <Pressable
           style={styles.pill}
           accessibilityLabel="Đóng camera"
@@ -151,6 +244,30 @@ export function InstantCamera({
           onPress={close}
         >
           <AppIcon name="close" color="white" size={24} />
+        </Pressable>
+        <Text style={[styles.text, { fontSize: 18, textShadowColor: '#0009', textShadowRadius: 6 }]}>
+          Instant
+        </Text>
+        <Pressable
+          accessibilityLabel="Hẹn giờ 3 giây"
+          accessibilityRole="switch"
+          accessibilityState={{ checked: timer }}
+          style={styles.pill}
+          disabled={busy || !!count}
+          onPress={() => setTimer(!timer)}
+        >
+          <Timer size={23} color={timer ? '#FFE270' : '#fff'} />
+        </Pressable>
+      </View>
+      <View style={{ position: 'absolute', top: safe.top + 74, right: 14 }}>
+        <Pressable
+          accessibilityLabel="Lưới căn ảnh"
+          accessibilityRole="switch"
+          accessibilityState={{ checked: guide }}
+          style={styles.pill}
+          onPress={() => setGuide(!guide)}
+        >
+          <Grid3x3 size={23} color={guide ? '#FFE270' : '#fff'} />
         </Pressable>
       </View>
       <View
@@ -175,7 +292,7 @@ export function InstantCamera({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Chọn ảnh"
-            disabled={busy}
+            disabled={busy || !!count}
             style={styles.pill}
             onPress={() => void choose(true)}
           >
@@ -183,10 +300,13 @@ export function InstantCamera({
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Chụp ảnh"
+            accessibilityLabel={count ? 'Hủy hẹn giờ' : 'Chụp ảnh'}
             disabled={!ready || busy || !enabled}
-            style={[styles.shutter, { opacity: ready && enabled ? 1 : 0.5 }]}
-            onPress={() => void choose(false)}
+            style={[
+              styles.shutter,
+              { opacity: ready && enabled ? 1 : 0.5, borderColor: timer ? '#FFE270' : 'white' },
+            ]}
+            onPress={shutter}
           >
             {busy ? (
               <ActivityIndicator />
@@ -197,7 +317,7 @@ export function InstantCamera({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Đảo camera"
-            disabled={!enabled || busy}
+            disabled={!enabled || busy || !!count}
             style={[styles.pill, { opacity: enabled ? 1 : 0.4 }]}
             onPress={() => setFront((v) => !v)}
           >
@@ -210,7 +330,7 @@ export function InstantCamera({
 }
 const styles = StyleSheet.create({
   text: { color: 'white', textAlign: 'center', fontWeight: '700', flexShrink: 1 },
-  pill: { backgroundColor: '#3F4057CE', padding: 13, borderRadius: 32 },
+  pill: { backgroundColor: '#12121888', padding: 13, borderRadius: 32 },
   shutter: {
     width: 76,
     height: 76,

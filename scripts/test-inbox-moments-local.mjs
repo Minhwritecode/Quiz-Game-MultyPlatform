@@ -73,6 +73,18 @@ try {
   assert.equal(checked(await call(a, 'open', item)).photo, photo);
   console.log('Realtime signal, atomic single view and owner access passed');
   const id = randomUUID();
+  const studio = (account, p_action, p_input = {}) =>
+    account.client.rpc('note_music_studio', { p_action, p_input });
+  const shelf = (account, p_action, track) =>
+    account.client.rpc('note_shelf', { p_action, p_input: { track } });
+  assert.ok((await studio(b, 'list')).error);
+  checked(await shelf(a, 'save', 'rain'));
+  checked(await shelf(a, 'listen', 'rain'));
+  assert.equal(checked(await shelf(a, 'list')).mine[0].saved, true);
+  assert.equal(checked(await shelf(b, 'list')).mine.length, 0);
+  checked(await shelf(a, 'unsave', 'rain'));
+  assert.equal(checked(await shelf(a, 'list')).mine[0].saved, false);
+  assert.deepEqual(checked(await shelf(a, 'list')).popular, []);
   const path = id + '.mp3';
   const music = admin.storage.from('note-music');
   const userMusic = b.client.storage.from('note-music');
@@ -92,6 +104,76 @@ try {
     checked(await admin.from('note_music').update({ active: false }).eq('id', id));
     assert.ok((await userMusic.createSignedUrl(path, 60)).error);
     console.log('Approved audio playback, GIF and track revocation passed');
+    checked(await admin.from('profiles').update({ role: 'superadmin' }).eq('id', a.id));
+    const draft = checked(
+      await studio(a, 'draft', {
+        title: 'Kiểm thử',
+        artist: 'Papyrus',
+        genre: 'Chill',
+        region: 'vn',
+        tone: 6,
+        rights: 'Papyrus test',
+        cover: true,
+      }),
+    );
+    const audio = draft.id + '.mp3',
+      art = draft.id + '.jpg';
+    try {
+      assert.ok((await studio(a, 'enable', draft)).error);
+      assert.ok((await userMusic.upload(audio, sample, { contentType: 'audio/mpeg' })).error);
+      checked(await a.client.storage.from('note-music').upload(audio, sample, { contentType: 'audio/mpeg' }));
+      assert.ok((await studio(a, 'enable', draft)).error);
+      checked(await a.client.storage.from('note-covers').upload(art, photo, { contentType: 'image/jpeg' }));
+      assert.ok((await studio(b, 'enable', draft)).error);
+      checked(await studio(a, 'enable', draft));
+      checked(await b.client.storage.from('note-covers').createSignedUrl(art, 60));
+      const existing = checked(await call(a, 'feed')).find((m) => m.kind === 'note');
+      checked(
+        await call(a, 'edit', {
+          theme: 6,
+          id: existing.id,
+          track: 'catalog:' + draft.id,
+          start: 1,
+          seconds: 15,
+          audience: 'friends',
+        }),
+      );
+      const note = checked(await call(b, 'feed')).find((m) => m.kind === 'note');
+      assert.equal(note.start, 1);
+      assert.equal(note.seconds, 15);
+      assert.ok(
+        (
+          await call(a, 'edit', {
+            theme: 6,
+            id: note.id,
+            track: note.track,
+            start: -1,
+            seconds: 100,
+            audience: 'friends',
+          })
+        ).error,
+      );
+      checked(await studio(a, 'disable', draft));
+      assert.ok((await userMusic.createSignedUrl(audio, 60)).error);
+      assert.ok((await b.client.storage.from('note-covers').createSignedUrl(art, 60)).error);
+      checked(
+        await call(a, 'edit', {
+          theme: 6,
+          id: note.id,
+          track: 'spotify:5rSAUmbOg4giDrM29vUyHe',
+          song: 'Nơi Này Có Anh',
+          audience: 'friends',
+        }),
+      );
+      const link = checked(await call(b, 'feed')).find((m) => m.kind === 'note');
+      assert.equal(link.song, 'Nơi Này Có Anh');
+      assert.equal(link.seconds, null);
+      console.log('Studio authorization, covers, clips, Spotify and account isolation passed');
+    } finally {
+      await music.remove([audio]);
+      await admin.storage.from('note-covers').remove([art]);
+      checked(await admin.from('note_music').delete().eq('id', draft.id));
+    }
   } finally {
     checked(await music.remove([path]));
     checked(await admin.from('note_music').delete().eq('id', id));

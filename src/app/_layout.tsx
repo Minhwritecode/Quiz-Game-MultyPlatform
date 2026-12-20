@@ -184,7 +184,9 @@ function RootLayout() {
     useMembershipStore.getState().switchAccountScope(authScope);
     useCommunityStore.getState().switchAccountScope(authScope);
     useSocialStore.getState().switchAccountScope(authScope);
+  }, [authScope]);
 
+  useEffect(() => {
     if (authUser?.id) {
       useSocialStore.getState().ensureUserProfile({
         id: authUser.id,
@@ -193,13 +195,24 @@ function RootLayout() {
         role: authUser.role === 'admin' ? 'admin' : 'user',
       });
     }
+  }, [authUser?.id, authUser?.displayName, authUser?.avatarUrl, authUser?.role]);
 
-    if (authUser?.id && process.env.NODE_ENV !== 'test') {
+  // Hydrate once per account. Auth metadata updates also produce new user objects.
+  useEffect(() => {
+    if (authScope !== 'guest' && process.env.NODE_ENV !== 'test') {
       void usePapyrusStore.getState().hydrateCloudProfile();
       void useStreakStore.getState().hydrateFromCloud();
       void useMembershipStore.getState().hydrateFromCloud();
       void useSocialStore.getState().syncCloudDirectory();
-      void touchCurrentDeviceSession().then((res) => {
+    }
+  }, [authScope]);
+
+  const deviceScope = useRef<string | null>(null);
+  useEffect(() => {
+    const checkOnly = deviceScope.current === authScope;
+    deviceScope.current = authScope;
+    if (authUser?.id && process.env.NODE_ENV !== 'test') {
+      void touchCurrentDeviceSession({ checkOnly }).then((res) => {
         if (res.revoked && useAuthStore.getState().user?.id === authScope) {
           useAuthStore.getState().clear();
           void dependencies.auth.signOut();

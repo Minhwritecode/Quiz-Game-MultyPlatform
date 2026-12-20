@@ -14,6 +14,8 @@ export interface StickerOrGifItem {
   shortcode: string;
   uri: string;
   attribution?: string;
+  previewUri?: string;
+  stillUri?: string;
 }
 
 function makeAnimatedStickerDataUri(bg1: string, bg2: string, emoji: string, caption: string): string {
@@ -91,6 +93,8 @@ export async function searchGifsAndStickers(params: {
             category: 'trending' as const,
             title: String(item.title || (itemKind === 'sticker' ? 'Nhãn dán' : 'GIF')).replace(/\s+GIF.*$/i, '').trim() || (itemKind === 'sticker' ? 'Nhãn dán' : 'GIF'),
             shortcode: `:${item.slug || item.id}:`,
+            previewUri: item.images?.fixed_height_small?.url,
+            stillUri: item.images?.fixed_height_small_still?.url,
             uri: String(
               item.images?.fixed_height?.url ||
               item.images?.fixed_width?.url ||

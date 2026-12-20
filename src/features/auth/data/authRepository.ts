@@ -261,7 +261,8 @@ export function onAuthStateChange(listener: (user: AppUser | null, event?: strin
     const baseUser = mapUser(session?.user ?? null);
     listener(baseUser, event);
     if (session?.user) {
-      void touchCurrentDeviceSession().catch(() => undefined);
+      // A device heartbeat writes Auth metadata, which itself emits USER_UPDATED.
+      if (event !== 'USER_UPDATED') void touchCurrentDeviceSession().catch(() => undefined);
       void hydrateProfileFields(session.user).then((enriched) => {
         if (revision===current && enriched?.id===session.user.id) listener(enriched, event);
       });

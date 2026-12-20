@@ -349,15 +349,15 @@ async function writeCloudSecurityMeta(userId: string, patch: Partial<CloudSecuri
   return merged;
 }
 
-export async function touchCurrentDeviceSession(): Promise<{ revoked: boolean; devices: DeviceSessionRecord[] }> {
+export async function touchCurrentDeviceSession({ checkOnly = false } = {}): Promise<{ revoked: boolean; devices: DeviceSessionRecord[] }> {
   const currentDeviceId = await getOrCreateCurrentDeviceId();
   const cloud = await readCloudSecurityMeta();
   if (!cloud) return { revoked: false, devices: [] };
 
   const existingList = Array.isArray(cloud.meta.devices) ? cloud.meta.devices : [];
   const mine = existingList.find((d) => d.deviceId === currentDeviceId);
-  if (mine?.revoked) {
-    return { revoked: true, devices: existingList.filter((d) => !d.revoked) };
+  if (mine?.revoked || checkOnly) {
+    return { revoked: !!mine?.revoked, devices: existingList.filter((d) => !d.revoked) };
   }
 
   const desc = detectDeviceDescriptor();
