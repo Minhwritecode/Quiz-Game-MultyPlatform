@@ -23,8 +23,9 @@ export function SongCover({ song, size = 52 }: { song: Song; size?: number }) {
       alive = false;
     };
   }, [song.cover, song.track]);
-  const uri = song.cover?.startsWith('https://i.scdn.co/') ? song.cover : cover;
-  if (uri && !failed)
+  const uri =
+    song.track.startsWith('audius:') || song.cover?.startsWith('https://i.scdn.co/') ? song.cover : cover;
+  if (uri && !failed && !song.track.startsWith('audius:'))
     return (
       <Image
         source={{ uri }}
@@ -109,6 +110,13 @@ export function SongCover({ song, size = 52 }: { song: Song; size?: number }) {
           )}
         </Svg>
       </View>
+      {uri && !failed && (
+        <Image
+          source={{ uri }}
+          onError={() => setFailed(true)}
+          style={{ position: 'absolute', top: 0, left: 0, width: size, height: size, zIndex: 2 }}
+        />
+      )}
     </View>
   );
 }

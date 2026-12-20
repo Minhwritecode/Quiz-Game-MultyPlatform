@@ -27,6 +27,7 @@ export type Preference = { track: Track; saved: boolean; label?: string; listene
 export type Shelf = { mine: Preference[]; popular: Track[] };
 export const sections = [
   'Dành cho bạn',
+  'Audius',
   'Việt Nam',
   'Quốc tế',
   'Nghe tại đây',
@@ -50,8 +51,8 @@ export const songLabel = (s: Song) => [s.title, s.artist].filter(Boolean).join('
 export const spotifyUrl = (id: Track) => 'https://open.spotify.com/track/' + id.slice(8);
 export const formatTime = (n: number) =>
   Math.floor(n / 60) + ':' + String(Math.floor(n % 60)).padStart(2, '0');
-export function clipStart(start: number, duration: number, length: number) {
-  return Math.max(0, Math.min(3600, Math.floor(duration - length), Math.round(start)));
+export function clipStart(start: number, duration: number, length: number, maxStart = 3600) {
+  return Math.max(0, Math.min(maxStart, Math.floor(duration - length), Math.round(start)));
 }
 export function selectSongs(songs: Song[], shelf: Shelf, section: Section, query: string) {
   const byId = new Map(songs.map((s) => [s.track, s]));
@@ -109,4 +110,14 @@ export function selectSongs(songs: Song[], shelf: Shelf, section: Section, query
     const haystack = normalize([s.title, s.artist, s.genre].join(' '));
     return term.every((t) => haystack.includes(t));
   });
+}
+
+// The Audius metadata and the decoded media duration can differ by a fraction of a second.
+export function editorRange(actual: number, from: number, requested: number, audiusDuration?: number) {
+  const duration = audiusDuration ? Math.min(actual, audiusDuration, 86400) : actual;
+  const maxStart = audiusDuration ? 86400 : 3600;
+  const seconds = Math.max(15, Math.min(requested, Math.floor(duration), 30));
+  const length = Math.min(seconds, duration);
+  const start = clipStart(from, duration, length, maxStart);
+  return { duration, maxStart, seconds, length, start };
 }

@@ -695,7 +695,7 @@ export function MomentRail({ me, name, avatar, toast, chat }: Props) {
                     </View>
                     {track && tool !== 'music' && (
                       <Music
-                        key={track}
+                        key={[track, clip?.start, clip?.seconds].join(':')}
                         track={track}
                         song={song}
                         start={clip?.start}
@@ -831,7 +831,7 @@ export function MomentRail({ me, name, avatar, toast, chat }: Props) {
                     <Portrait name={item.name} avatar={item.avatar} size={90} theme={item.theme} />
                     {item.track && (
                       <Music
-                        key={item.track}
+                        key={[item.track, item.start, item.seconds].join(':')}
                         track={item.track}
                         song={item.song}
                         start={item.start}

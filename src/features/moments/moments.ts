@@ -1,7 +1,7 @@
 export type Person = { id: string; name: string; avatar: string | null; close: boolean };
 export type Audience = 'friends' | 'close';
 export type LocalTrack = 'dawn' | 'tide' | 'luna' | 'bloom' | 'metro' | 'rain';
-export type Track = LocalTrack | `catalog:${string}` | `spotify:${string}`;
+export type Track = LocalTrack | `catalog:${string}` | `spotify:${string}` | `audius:${string}`;
 export type Moment = {
   id: string;
   owner: string;

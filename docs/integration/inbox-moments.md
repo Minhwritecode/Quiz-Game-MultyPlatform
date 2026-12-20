@@ -10,6 +10,16 @@ Chạy các migration còn thiếu theo thứ tự. Kho kiếm dùng `2026121910
 
 **Liên kết Spotify** có 90 bài Việt và 60 bài quốc tế trong `src/features/moments/music/{vn,global}.json`. Tên, nghệ sĩ chính và mã bài được đối chiếu với [danh sách Việt Nam](https://kworb.net/spotify/country/vn_daily.html) và [danh sách quốc tế](https://kworb.net/spotify/country/global_daily.html). Đây là tuyển chọn tĩnh. Hình minh họa mặc định do Papyrus vẽ, không phải bìa gốc. Người dùng có thể dán URL bài hát, lưu hoặc đính kèm liên kết. Note lưu mã bài và nhãn hiển thị. Người nhận mở bài trên Spotify. Không tải, lưu hay phát bản thu Spotify trong tin nhắn. Xem [chính sách Spotify, mục V](https://developer.spotify.com/personal/documentation/policy).
 
+### Nghe Audius trong Note
+
+Áp dụng `20261221110000_audius_notes.sql` sau migration Music Studio trước khi phát hành. Các phiên bản cũ của cơ sở dữ liệu sẽ từ chối mã `audius:`. Migration mở rộng danh sách bài được phép lưu và kiểm tra thời lượng ngay trong RPC, giữ nguyên quy tắc bạn bè, bạn thân và hết hạn Note.
+
+1. Vào **Tin nhắn → Viết Note → Thư viện nhạc → Audius**. Mục Nhạc Việt kết hợp nhiều truy vấn. Top thế giới dùng bảng thịnh hành tuần của Audius. Có thể chọn thể loại hoặc nhập tên bài, nghệ sĩ. Khi đang ở tab Audius, từ khóa được gửi đến Audius sau khi ngừng gõ. Kết quả phụ thuộc vào kho nhạc và quyền phát hiện tại của nghệ sĩ.
+2. Chọn bài, chạm thanh thời gian và dùng các nút ±1 giây để chỉnh điểm bắt đầu. Chọn mốc nhanh hoặc tăng giảm thời lượng từng giây từ 15 đến 30. Bấm **Nghe thử → Thêm vào Note → Chia sẻ**. Người nhận nhấn **Nghe** để phát đoạn đã chọn, có thể tạm dừng, nghe lại hoặc mở bài gốc trên Audius.
+3. Papyrus lưu ID, nhãn, giây bắt đầu và thời lượng. Ứng dụng kiểm tra lại quyền phát khi mở, tua trực tiếp trên luồng Audius và dừng ở cuối đoạn. Không sao chép bản thu vào Supabase. Cần kết nối mạng. Nếu bài bị gỡ hoặc giới hạn quyền phát, chọn bài khác.
+
+**API** · Bản này dùng [API đọc công khai](https://docs.audius.co/api/) với `app_name=Papyrus`. Không cần khóa, tài khoản Spotify hay cấu hình máy chủ. Nếu muốn đăng ký ứng dụng, mở [Audius API Plans](https://api.audius.co/plans), chọn **Free → Create API Key** và đăng nhập theo hướng dẫn. [Hướng dẫn Audius](https://docs.audius.co/sdk/) phân biệt API Key công khai và Bearer Token chỉ dành cho máy chủ. Không đưa token vào mã nguồn hoặc `EXPO_PUBLIC_*`. Bản này chưa dùng hạn mức theo khóa riêng.
+
 ### Tìm thêm trên Spotify
 
 - Thư viện tích hợp tìm cục bộ, hỗ trợ tiếng Việt không dấu. Chỉ khi bấm **Tìm thêm trên Spotify** mới gửi từ khóa đến `POST /api/music`. Nếu máy chủ chưa cấu hình hoặc không có kết quả, chọn **Tìm trong ứng dụng Spotify**, sao chép liên kết bài rồi dán vào ô tìm kiếm.

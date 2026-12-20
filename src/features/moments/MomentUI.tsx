@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Linking,
   Animated,
@@ -13,7 +13,10 @@ import {
   Text,
   View,
 } from 'react-native';
-import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
+import { usePlaybackWindow } from './music/usePlaybackWindow';
+import { useAudiusSong } from './music/useAudius';
+import { streamUrl, type AudiusSong } from './music/audius';
+import { formatTime } from './music/catalog';
 import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePapyrusStore } from '@/core/state/usePapyrusStore';
@@ -200,6 +203,67 @@ export function songName(track: Track, song?: string | null) {
       : song || 'Bài hát tạm ngừng')
   );
 }
+export function AudiusCredit({ song }: { song: AudiusSong }) {
+  const c = useInk();
+  const [failed, setFailed] = useState(false);
+  return (
+    <Pressable
+      accessibilityRole="link"
+      onPress={() => void Linking.openURL(song.permalink).catch(() => setFailed(true))}
+      style={[s.row, { minHeight: 44 }]}
+    >
+      <Text
+        style={{ fontWeight: '600', color: c.accent, flexShrink: 1, textAlign: 'center' }}
+        numberOfLines={2}
+      >
+        {failed ? 'Thử mở lại Audius' : song.artist + ' · Audius ↗'}
+      </Text>
+    </Pressable>
+  );
+}
+function AudiusNote({
+  track,
+  start = 0,
+  seconds,
+}: {
+  track: Track;
+  start?: number;
+  seconds?: number | null;
+}) {
+  const { song, retry } = useAudiusSong(track);
+  const c = useInk();
+  if (
+    !Number.isInteger(start) ||
+    start < 0 ||
+    !seconds ||
+    !Number.isInteger(seconds) ||
+    seconds < 15 ||
+    seconds > 30 ||
+    (song && start + seconds > song.duration + 1)
+  )
+    return <Text style={{ color: c.muted }}>Đoạn nhạc không còn khả dụng.</Text>;
+  if (!song)
+    return (
+      <Pill
+        label={song === null ? 'Thử tải lại Audius' : 'Đang tải Audius…'}
+        disabled={song !== null}
+        action={retry}
+      />
+    );
+  return (
+    <View style={{ alignItems: 'center', maxWidth: '100%' }}>
+      <Player
+        source={streamUrl(song.track)}
+        name={song.title}
+        start={start}
+        seconds={seconds}
+        retry={retry}
+        logPlay={() => void shelfAction('listen', song).catch(() => undefined)}
+      />
+      <AudiusCredit song={song} />
+    </View>
+  );
+}
 export function Music({
   track,
   song,
@@ -218,6 +282,7 @@ export function Music({
   }
   const [url, setUrl] = useState('');
   const [error, setError] = useState(false);
+  if (track.startsWith('audius:')) return <AudiusNote track={track} start={start} seconds={seconds} />;
   if (track.startsWith('spotify:'))
     return (
       <Pill
@@ -260,42 +325,49 @@ function Player({
   start = 0,
   seconds,
   logPlay,
+  retry,
 }: {
   source: number | string;
   name: string;
   start?: number;
   seconds?: number | null;
   logPlay: () => void;
+  retry?: () => void;
 }) {
-  const player = useAudioPlayer(source, { updateInterval: 100 });
-  const status = useAudioPlayerStatus(player);
-  const [error, setError] = useState(false);
-  const end = seconds ? Math.min(start + seconds, status.duration) : status.duration;
+  const { status, ready, duration, failed, toggle, unavailable } = usePlaybackWindow(source, start, seconds);
+  const logged = useRef(false);
   useEffect(() => {
-    if (seconds && status.playing && end > 0 && status.currentTime >= end) player.pause();
-  }, [status.currentTime, status.playing, end, player, seconds]);
-  async function toggle() {
-    try {
-      setError(false);
-      if (status.playing) player.pause();
-      else {
-        if (
-          status.didJustFinish ||
-          status.currentTime < start ||
-          (end > 0 && status.currentTime >= end - 0.05)
-        )
-          await player.seekTo(start);
-        player.play();
-        logPlay();
-      }
-    } catch {
-      setError(true);
+    if (status.playing && !logged.current) {
+      logged.current = true;
+      logPlay();
     }
-  }
+  }, [status.playing, logPlay]);
+  if (unavailable || (ready && duration <= start))
+    return (
+      <Pill
+        disabled={!retry}
+        label={retry ? 'Thử tải lại Audius' : 'Không phát được bản thu'}
+        action={() => retry?.()}
+      />
+    );
+  const position = Math.max(0, Math.min(seconds ?? duration, status.currentTime - start));
   return (
     <Pill
       icon={status.playing ? 'pause' : 'play'}
-      label={error ? 'Thử lại' : (status.playing ? 'Dừng · ' : 'Nghe · ') + name}
+      disabled={!ready}
+      label={
+        failed
+          ? 'Thử lại'
+          : !ready
+            ? 'Đang tải nhạc…'
+            : retry
+              ? (status.playing ? 'Tạm dừng' : 'Nghe') +
+                ' · ' +
+                formatTime(position) +
+                ' / ' +
+                formatTime(seconds!)
+              : (status.playing ? 'Dừng · ' : 'Nghe · ') + name
+      }
       action={() => void toggle()}
     />
   );

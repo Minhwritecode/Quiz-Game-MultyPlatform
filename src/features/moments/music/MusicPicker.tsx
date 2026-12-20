@@ -28,6 +28,8 @@ import {
   type Section,
 } from './catalog';
 import { catalog, findOnSpotify, shelfAction } from './library';
+import { genres } from './audius';
+import { useDiscovery } from './useAudius';
 import { ClipEditor } from './ClipEditor';
 import { SongCover } from './SongCover';
 import waveforms from './peaks.json';
@@ -66,6 +68,9 @@ export function MusicPicker({
   const list = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const input = query.trim(),
     link = spotifyTrack(input);
+  const audius = section === 'Audius' && !link;
+  const discovery = useDiscovery(audius, input);
+  const results = discovery.data;
   const online = lookup?.term === input ? lookup : undefined;
   useEffect(() => {
     let alive = true;
@@ -83,12 +88,18 @@ export function MusicPicker({
     };
   }, []);
   const rows = useMemo(() => {
+    if (audius) return results?.rows ?? [];
     const songs = [...local, ...bundled, ...selections];
     const ids = new Set(songs.map((s) => s.track));
     for (const p of shelf.mine)
-      if (!ids.has(p.track) && p.track.startsWith('spotify:')) {
+      if (!ids.has(p.track) && (p.track.startsWith('spotify:') || p.track.startsWith('audius:'))) {
         const [title, ...artist] = p.label?.split(' · ') ?? [];
-        songs.push({ track: p.track, title: title || 'Spotify', artist: artist.join(' · '), tone: 2 });
+        songs.push({
+          track: p.track,
+          title: title || (p.track.startsWith('audius:') ? 'Audius' : 'Spotify'),
+          artist: artist.join(' · '),
+          tone: 2,
+        });
       }
     if (link)
       return [
@@ -99,11 +110,12 @@ export function MusicPicker({
           tone: 2,
         },
       ];
-    const results = selectSongs(songs, shelf, section, input);
+    const matches = selectSongs(songs, shelf, section, input);
     const found = new Set(online?.rows?.map((r) => r.track));
-    return [...(online?.rows ?? []), ...results.filter((s) => !found.has(s.track))];
-  }, [shelf, local, section, input, link, online]);
+    return [...(online?.rows ?? []), ...matches.filter((s) => !found.has(s.track))];
+  }, [shelf, local, section, input, link, online, audius, results]);
   function reset() {
+    discovery.resetPage();
     request.current?.abort();
     setLookup(undefined);
     setLimit(18);
@@ -175,7 +187,11 @@ export function MusicPicker({
     return (
       <ScrollView
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ padding: 18, gap: 16, alignItems: 'center' }}
+        contentContainerStyle={{
+          padding: 18,
+          gap: chosen.track.startsWith('audius:') ? 8 : 16,
+          alignItems: 'center',
+        }}
       >
         <Pressable
           accessibilityRole="button"
@@ -185,14 +201,16 @@ export function MusicPicker({
           <AppIcon name="chevron-back" size={18} color={c.accent} />
           <Text style={{ color: c.accent, fontWeight: '600' }}>Thư viện</Text>
         </Pressable>
-        <SongCover song={chosen} size={height < 580 ? 75 : 126} />
+        <SongCover song={chosen} size={height < 580 ? 75 : chosen.track.startsWith('audius:') ? 104 : 126} />
         <View style={{ gap: 4, alignItems: 'center' }}>
           <Text numberOfLines={2} style={[s.title, { fontSize: 21, color: c.ink }]}>
             {chosen.title}
           </Text>
-          <Text numberOfLines={2} style={{ color: c.muted, fontSize: 15 }}>
-            {chosen.artist}
-          </Text>
+          {!chosen.track.startsWith('audius:') && (
+            <Text numberOfLines={2} style={{ color: c.muted, fontSize: 15 }}>
+              {chosen.artist}
+            </Text>
+          )}
         </View>
         {chosen.track.startsWith('spotify:') ? (
           <>
@@ -210,8 +228,8 @@ export function MusicPicker({
           <ClipEditor
             song={chosen}
             initial={chosen.track === track ? initial : undefined}
-            choose={(clip) => pick(chosen, clip)}
-            onPlay={() => listen(chosen)}
+            choose={(clip, verified) => pick(verified ?? chosen, clip)}
+            onPlay={(verified) => listen(verified ?? chosen)}
           />
         )}
         {notice}
@@ -236,7 +254,7 @@ export function MusicPicker({
         <TextInput
           accessibilityLabel="Tìm nhạc"
           returnKeyType="search"
-          placeholder="Bài hát, nghệ sĩ hoặc link Spotify"
+          placeholder={audius ? 'Tìm bài hát, nghệ sĩ trên Audius' : 'Bài hát, nghệ sĩ hoặc link Spotify'}
           placeholderTextColor={c.muted}
           autoCapitalize="none"
           autoCorrect={false}
@@ -309,6 +327,46 @@ export function MusicPicker({
           </Pressable>
         ))}
       </ScrollView>
+      {audius && !input && (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          style={{ flexGrow: 0, flexShrink: 0 }}
+          contentContainerStyle={{ gap: 7, paddingHorizontal: 16 }}
+        >
+          {genres.map((g) => {
+            const active = discovery.genre === g;
+            return (
+              <Pressable
+                key={g}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                onPress={() => {
+                  reset();
+                  discovery.select(g);
+                }}
+                style={[center, { minHeight: 44 }]}
+              >
+                <Text
+                  style={{
+                    backgroundColor: active ? c.ink : c.tile,
+                    color: active ? c.bg : c.ink,
+                    borderRadius: 18,
+                    overflow: 'hidden',
+                    fontSize: 14,
+                    fontWeight: '600',
+                    paddingVertical: 9,
+                    paddingHorizontal: 14,
+                  }}
+                >
+                  {g}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      )}
       {notice}
       <ScrollView
         ref={list}
@@ -316,7 +374,18 @@ export function MusicPicker({
         contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 14 }}
       >
         {track && <Pill label="Gỡ nhạc" icon="close" action={() => onSong(null, null)} />}
-        {input.length >= 2 && input.length <= 100 && !link && (
+        {!!input && !audius && !link && (
+          <Pill
+            label="Tìm trên Audius"
+            icon="search"
+            action={() => {
+              Keyboard.dismiss();
+              reset();
+              setSection('Audius');
+            }}
+          />
+        )}
+        {!audius && input.length >= 2 && input.length <= 100 && !link && (
           <>
             {online?.failed || online?.rows?.length === 0 ? (
               <Pill
@@ -380,7 +449,7 @@ export function MusicPicker({
                 </Text>
                 <Text numberOfLines={1} style={[muted, { fontSize: 14 }]}>
                   {song.artist}
-                  {song.genre ? ' · ' + song.genre : ''}
+                  {song.track.startsWith('audius:') ? ' · Audius' : song.genre ? ' · ' + song.genre : ''}
                 </Text>
               </Pressable>
               <Pressable
@@ -410,15 +479,34 @@ export function MusicPicker({
             </View>
           );
         })}
-        {loaded && !rows.length && (
+        {audius && (!results || results.busy) && (
+          <ActivityIndicator
+            accessibilityLabel="Đang tìm nhạc"
+            style={{ marginVertical: 20 }}
+            color={c.accent}
+          />
+        )}
+        {audius && results?.failed && <Pill label="Tải lại Audius" action={discovery.retry} />}
+        {audius && results?.more && limit >= rows.length && (
+          <Pill
+            label="Thêm bài từ Audius"
+            action={() => {
+              setLimit((l) => l + 18);
+              discovery.more();
+            }}
+          />
+        )}
+        {loaded && !rows.length && (!audius || (results && !results.busy && !results.failed)) && (
           <Text style={[muted, { textAlign: 'center', marginVertical: 30 }]}>
-            {input
-              ? 'Chưa có kết quả trong mục này.'
-              : section === 'Đã lưu'
-                ? 'Chạm biểu tượng đánh dấu để lưu bài hát.'
-                : section === 'Gần đây'
-                  ? 'Bài đã nghe hoặc mở sẽ hiện ở đây.'
-                  : 'Chưa đủ lượt nghe để xếp hạng.'}
+            {audius
+              ? 'Chưa tìm thấy bài có thể phát. Thử tên khác nhé.'
+              : input
+                ? 'Chưa có kết quả trong mục này.'
+                : section === 'Đã lưu'
+                  ? 'Chạm biểu tượng đánh dấu để lưu bài hát.'
+                  : section === 'Gần đây'
+                    ? 'Bài đã nghe hoặc mở sẽ hiện ở đây.'
+                    : 'Chưa đủ lượt nghe để xếp hạng.'}
           </Text>
         )}
         {limit < rows.length && <Pill label="Xem thêm" action={() => setLimit((l) => l + 18)} />}

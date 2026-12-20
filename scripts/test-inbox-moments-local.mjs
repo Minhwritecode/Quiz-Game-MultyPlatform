@@ -168,6 +168,39 @@ try {
       const link = checked(await call(b, 'feed')).find((m) => m.kind === 'note');
       assert.equal(link.song, 'Nơi Này Có Anh');
       assert.equal(link.seconds, null);
+      const clip = {
+        id: note.id,
+        theme: 6,
+        track: 'audius:JE6A2',
+        song: 'VPOP · Artist',
+        start: 71,
+        seconds: 23,
+        audience: 'friends',
+      };
+      for (const bad of [
+        { start: -1 },
+        { start: 86401 },
+        { seconds: 14 },
+        { seconds: 31 },
+        { seconds: null },
+        { song: ' ' },
+        { track: 'audius:../../stream' },
+      ]) {
+        assert.ok((await call(a, 'edit', { ...clip, ...bad })).error);
+      }
+      assert.ok((await call(b, 'edit', clip)).error);
+      checked(await call(a, 'edit', clip));
+      const shared = checked(await call(b, 'feed')).find((m) => m.id === note.id);
+      for (const field of ['start', 'seconds', 'song', 'track']) assert.equal(shared[field], clip[field]);
+      checked(await shelf(a, 'save', clip.track));
+      assert.ok(checked(await shelf(a, 'list')).mine.some((p) => p.track === clip.track && p.saved));
+      assert.equal(checked(await shelf(b, 'list')).mine.length, 0);
+      checked(await call(a, 'edit', { ...clip, track: 'rain' }));
+      const reset = checked(await call(b, 'feed')).find((m) => m.id === note.id);
+      assert.equal(reset.song, null);
+      assert.equal(reset.seconds, null);
+      assert.equal(reset.start, 0);
+      console.log('Audius clip validation, delivery and shelf isolation passed');
       console.log('Studio authorization, covers, clips, Spotify and account isolation passed');
     } finally {
       await music.remove([audio]);
