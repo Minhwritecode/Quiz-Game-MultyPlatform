@@ -39,7 +39,12 @@ module.exports = () => {
       ...expo.plugins,
       ...(galaxy ? [['./scripts/galaxy/plugin.cjs', {mode: galaxy}]] : []),
       'expo-notifications',
-      ['expo-build-properties', { android: { enableMinifyInReleaseBuilds: true, enableShrinkResourcesInReleaseBuilds: true } }],
+      ['expo-build-properties', { android: {
+        enableMinifyInReleaseBuilds: true,
+        enableShrinkResourcesInReleaseBuilds: true,
+        // Extract the selected ARM ABI at install time, including on translated Android runtimes.
+        ...(galaxy ? { useLegacyPackaging: true } : {}),
+      } }],
       ...(sentry ? [['@sentry/react-native/expo', { organization: process.env.SENTRY_ORG, project: process.env.SENTRY_PROJECT, url: 'https://sentry.io/' }]] : []),
     ],
   };

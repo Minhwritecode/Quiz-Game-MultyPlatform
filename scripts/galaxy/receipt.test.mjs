@@ -28,6 +28,9 @@ test('Samsung application identity and permissions are isolated from regular pro
     process.env.PAPYRUS_GALAXY_MODE='test';
     const galaxy=config();
     assert.equal(galaxy.android.package,APP);
+    const packaging = app => app.plugins.find(p=>p[0]==='expo-build-properties')[1].android.useLegacyPackaging;
+    assert.equal(packaging(galaxy),true);
+    assert.equal(packaging(regular),undefined);
     assert.ok(galaxy.android.permissions.includes('com.samsung.android.iap.permission.BILLING'));
     assert.notEqual(regular.android.package,APP);
     assert.equal(galaxy.updates.enabled,false);
