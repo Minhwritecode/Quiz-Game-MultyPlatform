@@ -4,6 +4,7 @@
   "private": true,
   "main": "expo-router/entry",
   "scripts": {
+    "postinstall": "node scripts/prepare-forge-decoder.cjs",
     "chatbot:preview": "node scripts/pdf-chat-preview.mjs",
     "start": "expo start",
     "android": "expo run:android",
@@ -118,6 +119,8 @@
       "jest-snapshot": "30.4.1",
       "minimatch": "11.0.13"
     },
-    "test-exclude": "7.0.2"
+    "test-exclude": "7.0.2",
+    "parse5@^7.0.0": "8.1.1",
+    "plist": "5.0.1"
   }
 }

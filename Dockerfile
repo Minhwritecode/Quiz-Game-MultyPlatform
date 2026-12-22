@@ -3,6 +3,7 @@ FROM node:22-bookworm-slim AS build
 WORKDIR /workspace
 
 COPY package*.json ./
+COPY scripts/prepare-forge-decoder.cjs ./scripts/
 RUN npm ci
 
 COPY . .
