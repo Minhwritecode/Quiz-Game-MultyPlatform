@@ -72,6 +72,9 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             APP_VARIANT=production
+            GITHUB_SHA=${{ github.sha }}
+            EXPO_PUBLIC_API_ORIGIN=${{ vars.EXPO_PUBLIC_API_ORIGIN || '' }}
+            EXPO_PUBLIC_MUSIC_API_ORIGIN=${{ vars.EXPO_PUBLIC_MUSIC_API_ORIGIN || '' }}
             EXPO_PUBLIC_SUPABASE_URL=${{ vars.EXPO_PUBLIC_SUPABASE_URL || '' }}
             EXPO_PUBLIC_SUPABASE_ANON_KEY=${{ vars.EXPO_PUBLIC_SUPABASE_ANON_KEY || '' }}
             EXPO_PUBLIC_GIPHY_API_KEY=${{ vars.EXPO_PUBLIC_GIPHY_API_KEY || 'Mh4EFv3xXfqWSMPOp1Jb8C9N9RCCM3yE' }}
@@ -112,6 +115,7 @@ jobs:
         env:
           APP_VARIANT: production
           EXPO_PUBLIC_API_ORIGIN: ${{ vars.EXPO_PUBLIC_API_ORIGIN || '' }}
+          EXPO_PUBLIC_MUSIC_API_ORIGIN: ${{ vars.EXPO_PUBLIC_MUSIC_API_ORIGIN || '' }}
           EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL || '' }}
           EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_ANON_KEY || '' }}
           EXPO_PUBLIC_GIPHY_API_KEY: ${{ vars.EXPO_PUBLIC_GIPHY_API_KEY || 'Mh4EFv3xXfqWSMPOp1Jb8C9N9RCCM3yE' }}

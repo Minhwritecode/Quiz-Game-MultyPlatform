@@ -33,6 +33,10 @@ jobs:
     name: Build Signed Android APK (Free CI)
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    env:
+      APP_VARIANT: ${{ inputs.variant || 'production' }}
+      EXPO_PUBLIC_API_ORIGIN: ${{ inputs.variant != 'preview' && vars.EXPO_PUBLIC_API_ORIGIN || (inputs.variant == 'preview' && vars.EXPO_PUBLIC_PREVIEW_API_ORIGIN) || '' }}
+      EXPO_PUBLIC_MUSIC_API_ORIGIN: ${{ inputs.variant != 'preview' && vars.EXPO_PUBLIC_MUSIC_API_ORIGIN || (inputs.variant == 'preview' && vars.EXPO_PUBLIC_PREVIEW_MUSIC_API_ORIGIN) || '' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -55,12 +59,14 @@ jobs:
       - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Use the production EAS API host when no override is configured
+        if: env.APP_VARIANT == 'production' && env.EXPO_PUBLIC_API_ORIGIN == ''
+        run: node -p "'EXPO_PUBLIC_API_ORIGIN=' + require('./eas.json').build.production.env.EXPO_PUBLIC_API_ORIGIN" >> "$GITHUB_ENV"
       - name: Install JavaScript dependencies
         run: npm ci
 
       - name: Prebuild Android native project
         env:
-          APP_VARIANT: ${{ inputs.variant || 'production' }}
           EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL || '' }}
           EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_ANON_KEY || '' }}
           EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${{ vars.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY || '' }}
@@ -81,7 +87,6 @@ jobs:
 
       - name: Compile Release APK (Gradle)
         env:
-          APP_VARIANT: ${{ inputs.variant || 'production' }}
           EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL || '' }}
           EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_ANON_KEY || '' }}
           EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${{ vars.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY || '' }}

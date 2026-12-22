@@ -25,6 +25,8 @@ jobs:
       EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
       EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
       APP_VARIANT: ${{ inputs.channel }}
+      EXPO_PUBLIC_API_ORIGIN: ${{ vars.EXPO_PUBLIC_API_ORIGIN || '' }}
+      EXPO_PUBLIC_MUSIC_API_ORIGIN: ${{ vars.EXPO_PUBLIC_MUSIC_API_ORIGIN || '' }}
       SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
       SENTRY_ORG: ${{ vars.SENTRY_ORG }}
       SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
@@ -32,6 +34,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
+      - name: Use the production EAS API host when no override is configured
+        if: env.APP_VARIANT == 'production' && env.EXPO_PUBLIC_API_ORIGIN == ''
+        run: node -p "'EXPO_PUBLIC_API_ORIGIN=' + require('./eas.json').build.production.env.EXPO_PUBLIC_API_ORIGIN" >> "$GITHUB_ENV"
       - run: npm ci
       - name: Validate the selected EAS environment
         run: npx --no-install eas env:exec "$APP_VARIANT" 'node scripts/check-release.cjs' --non-interactive

@@ -39,6 +39,7 @@ jobs:
           APP_VARIANT: production
           EXPO_WEB_BASE_URL: ${{ inputs.use_repo_subpath && format('/{0}', github.event.repository.name) || '' }}
           EXPO_PUBLIC_API_ORIGIN: ${{ vars.EXPO_PUBLIC_API_ORIGIN || '' }}
+          EXPO_PUBLIC_MUSIC_API_ORIGIN: ${{ vars.EXPO_PUBLIC_MUSIC_API_ORIGIN || '' }}
           EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL || '' }}
           EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_ANON_KEY || '' }}
           EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${{ vars.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY || '' }}
