@@ -1,5 +1,11 @@
 # Papyrus trên Samsung Galaxy Store
 
+## Ghi chú bản Android Galaxy
+
+Bản Galaxy dùng bộ lưu trữ bất đồng bộ hiện có của web cho bộ đề, tiến độ và hàng đợi đồng bộ. Trên máy ảo Android 14, SQLite của Expo không khởi tạo được và màn hình trắng. Bộ lưu trữ này chỉ được chọn khi dựng bản Galaxy cho Android. Các bản khác giữ bộ lưu trữ hiện tại.
+
+APK thử đã được cài và mở tới màn hình đăng nhập trên máy ảo Android 14. Cần kiểm tra thêm đăng nhập, lưu và mở lại bộ đề trên điện thoại Galaxy thật. Hai gói Android có mã ứng dụng khác nhau nên dữ liệu cục bộ không tự chuyển giữa chúng. Dùng tài khoản để đồng bộ dữ liệu đã tải lên máy chủ.
+
 Papyrus tải miễn phí. Gói đầu tiên là **100 AI Token** mua lẻ. Người đại diện là **Đinh Trần Tiến Minh**. Bản thử dùng riêng mã ứng dụng `com.papyrus.quizclash.galaxy`, cài cùng được với bản demo. Mua thật mặc định tắt. Chưa có xác nhận duyệt của Samsung.
 
 ## 1. Đăng ký cá nhân tại Việt Nam

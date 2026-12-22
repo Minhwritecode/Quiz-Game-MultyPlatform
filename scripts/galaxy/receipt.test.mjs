@@ -55,3 +55,9 @@ test('reconciliation only writes verified cancellations with a matching ledger e
   assert.equal(await reconcileOne(row,session.alias,cancelled,apply),'cancelled');
   assert.deepEqual(writes,[settlement(await cancelled(),session)]);
 });
+
+test('Galaxy Android selects the persistent storage adapter',async()=>{
+  const {default:resolve} = await import('./metro-storage.cjs');
+  assert.match(resolve('/project/file.ts','@/core/database/sqlite','android'),/sqlite\.web\.ts$/);
+  assert.equal(resolve('/project/file.ts','@/core/database/sqlite','ios'),null);
+});
