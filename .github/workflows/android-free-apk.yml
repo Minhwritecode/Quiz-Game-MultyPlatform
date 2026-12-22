@@ -53,8 +53,11 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Verify the runner's Android SDK
+        run: |
+          test -d "${ANDROID_HOME}/platforms"
+          test -d "${ANDROID_HOME}/build-tools"
+          test -x "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
 
       - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
@@ -67,13 +70,17 @@ jobs:
 
       - name: Prebuild Android native project
         env:
+          ARCHS: ${{ inputs.architectures || 'arm64-v8a,armeabi-v7a' }}
           EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL || '' }}
           EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_ANON_KEY || '' }}
           EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${{ vars.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY || '' }}
           EXPO_PUBLIC_SENTRY_DSN: ${{ vars.EXPO_PUBLIC_SENTRY_DSN || '' }}
         run: |
           npx --no-install expo prebuild --platform android --clean --no-install
-          ARCHS="${{ inputs.architectures || 'arm64-v8a,armeabi-v7a' }}"
+          if ! [[ "$ARCHS" =~ ^(arm64-v8a|armeabi-v7a|x86|x86_64)(,(arm64-v8a|armeabi-v7a|x86|x86_64))*$ ]]; then
+            echo "Invalid Android architectures"
+            exit 1
+          fi
           if grep -q '^org.gradle.jvmargs=' android/gradle.properties; then
             sed -i 's|^org.gradle.jvmargs=.*|org.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m|' android/gradle.properties
           else
@@ -125,6 +132,7 @@ jobs:
 
           APP_VERSION="$(node -p "require('./package.json').version")"
           TAG_LABEL="${RELEASE_TAG:-v${APP_VERSION}}"
+          test "$TAG_LABEL" = "v${APP_VERSION}"
           SUFFIX=""
           if [ "${VARIANT}" != "production" ]; then
             SUFFIX="-${VARIANT}"
