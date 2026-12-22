@@ -146,7 +146,7 @@ export const FriendsDiscoveryHub = memo(function FriendsDiscoveryHub({
   );
 
   const viewerProfile = profilesById[viewerId];
-  const dismissedIds = userSlices[viewerId]?.dismissedRecommendationIds ?? [];
+  const dismissedIds = userSlices[viewerId]?.dismissedRecommendationIds;
 
   const recommendations = useMemo(
     () =>
@@ -156,7 +156,7 @@ export const FriendsDiscoveryHub = memo(function FriendsDiscoveryHub({
         viewerId,
         viewerInterests: viewerProfile?.interests ?? ['CNTT', 'AI', 'ÔnThi'],
         graph,
-        dismissedUserIds: dismissedIds,
+        dismissedUserIds: dismissedIds ?? [],
       }),
     [allProfiles, dismissedIds, graph, posts, viewerId, viewerProfile?.interests]
   );

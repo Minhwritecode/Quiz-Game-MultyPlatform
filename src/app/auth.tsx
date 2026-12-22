@@ -93,7 +93,10 @@ function AuthContent() {
   const insets = useSafeAreaInsets();
   const { language, toggleLanguage, t } = useI18n();
 
-  const [mode, setMode] = useState<AuthMode>('signIn');
+  const [mode, setMode] = useState<AuthMode>(() =>
+    typeof window !== 'undefined' && (window.location?.hash.includes('type=recovery') || window.location?.search.includes('type=recovery'))
+      ? 'resetPassword' : 'signIn'
+  );
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -123,9 +126,9 @@ function AuthContent() {
   const reduceMotion = usePapyrusStore((state) => state.reduceMotion);
 
   // 3D Flip + Spring Scale & Radius Morph directly on the Centered Modal Card
-  const modalFlip = useRef(new Animated.Value(0)).current;
-  const modalScale = useRef(new Animated.Value(1)).current;
-  const modalOpacity = useRef(new Animated.Value(1)).current;
+  const [modalFlip] = useState(() => new Animated.Value(0));
+  const [modalScale] = useState(() => new Animated.Value(1));
+  const [modalOpacity] = useState(() => new Animated.Value(1));
 
   const morphToMode = (next: AuthMode) => {
     if (next === mode) return;
@@ -206,14 +209,6 @@ function AuthContent() {
   }, [user, mode, busy, finishSignIn, language]);
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const hash = window.location.hash;
-      const search = window.location.search;
-      if (hash.includes('type=recovery') || search.includes('type=recovery')) {
-        setMode('resetPassword');
-      }
-    }
-
     const unsubscribe = dependencies.auth.onAuthStateChange((_nextUser, event) => {
       if (event === 'PASSWORD_RECOVERY') {
         setMode('resetPassword');

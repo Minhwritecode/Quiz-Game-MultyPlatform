@@ -5,13 +5,12 @@ import { roomInvite } from '@/features/room-battle/domain/invite';
 import { InviteQr, ScanRoomQr } from '@/features/room-battle/presentation/RoomQr';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Alert, Animated, AppState, Easing, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
-import { preferenceStorage } from '@/composition/preferences';
+import { Animated, AppState, Easing, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { preferenceStorage , seedQuestionSets } from '@/composition/preferences';
 import { AppIcon } from '@/shared/AppIcon';
 import { Badge, Button, Card, IconTile, Screen, TopBar, usePalette } from '@/shared/ui';
 import { dependencies } from '@/composition/dependencies';
 import { roomApi } from '@/composition/platform';
-import { seedQuestionSets } from '@/composition/preferences';
 import { useAuthStore } from '@/core/state/useAuthStore';
 import { battleHp, battleWinner, type Battle } from '@/features/room-battle/domain/battle';
 import { radii, spacing, typography } from '@/core/theme/tokens';
@@ -34,9 +33,10 @@ const PENDING_INVITE_STORAGE_KEY = 'papyrus.battle.pending_invite';
 const SCHOLAR_COLORS = ['#3B82F6', '#F59E0B', '#10B981', '#EC4899', '#8B5CF6', '#06B6D4'];
 
 /** Simple pure-RN confetti: 20 coloured squares burst from top then fade */
-function ConfettiOverlay({ visible }: { visible: boolean }) {
+function ConfettiOverlay() {
+  const [visible, setVisible] = useState(true);
   const COLORS = ['#4F46E5', '#FBBF24', '#10B981', '#F43F5E', '#06B6D4', '#8B5CF6'];
-  const particles = useRef(
+  const [particles] = useState(() =>
     Array.from({ length: 20 }, (_, i) => ({
       x: 5 + (i % 10) * 9.5,
       y: new Animated.Value(0),
@@ -45,7 +45,7 @@ function ConfettiOverlay({ visible }: { visible: boolean }) {
       rot: new Animated.Value(0),
       size: 8 + (i % 5) * 3,
     })),
-  ).current;
+  );
 
   useEffect(() => {
     if (!visible) return;
@@ -60,7 +60,13 @@ function ConfettiOverlay({ visible }: { visible: boolean }) {
         Animated.timing(p.rot, { toValue: 1, duration: 2000, useNativeDriver: useNative }),
       ]);
     });
-    Animated.stagger(80, anims).start();
+    const animation = Animated.stagger(80, anims);
+    animation.start();
+    const timer = setTimeout(() => setVisible(false), 3000);
+    return () => {
+      clearTimeout(timer);
+      animation.stop();
+    };
   }, [visible, particles]);
 
   if (!visible) return null;
@@ -90,6 +96,11 @@ function ConfettiOverlay({ visible }: { visible: boolean }) {
 }
 
 export default function BattleScreen() {
+  const owner = useAuthStore(s => s.user?.id ?? 'guest');
+  return <BattleSession key={owner} />;
+}
+
+function BattleSession() {
   const router = useRouter();
   const palette = usePalette(true);
   const { language, t } = useI18n();
@@ -99,16 +110,21 @@ export default function BattleScreen() {
   const recordGameResult = usePapyrusStore((s) => s.recordGameResult);
   const isVip = useMembershipStore((state) => state.tier === 'archmage');
   const params = useLocalSearchParams<{ code?: string; invite?: string }>();
-  const [code, setCode] = useState(params.code ?? '');
+  const invite = parseBattleInviteParams(params);
+  const inviteKey = invite ? invite.kind + '/' + invite.code : '';
+  const [currentInvite, setCurrentInvite] = useState(inviteKey);
+  const [code, setCode] = useState(invite?.kind === 'room' ? invite.code : '');
   const [connectionBanner, setConnectionBanner] = useState<'connected' | 'reconnecting' | 'forfeited'>('connected');
-  useEffect(() => {
-    if (params.code && /^[a-z0-9]{6}$/i.test(params.code)) setCode(params.code.toUpperCase());
-  }, [params.code]);
   const [roomId, setRoomId] = useState<string | null>(null);
   const [battle, setBattle] = useState<Battle | null>(null);
-  const [sets, setSets] = useState<{ id: string; title: string }[]>([]);
+  const [cloudSets, setCloudSets] = useState<{ id: string; title: string }[]>([]);
   const [roomMode, setRoomMode] = useState<'survival' | 'speed' | 'turn_pvp'>('survival');
-  const [arenaTab, setArenaTab] = useState<'rooms' | 'duel_1v1' | 'arcade'>('rooms');
+  const [arenaTab, setArenaTab] = useState<'rooms' | 'duel_1v1' | 'arcade'>(invite?.kind === 'duel' ? 'duel_1v1' : 'rooms');
+  if (currentInvite !== inviteKey) {
+    setCurrentInvite(inviteKey);
+    if (invite) setArenaTab(invite.kind === 'duel' ? 'duel_1v1' : 'rooms');
+    if (invite?.kind === 'room') setCode(invite.code);
+  }
   const [turnPvpActive, setTurnPvpActive] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -121,7 +137,14 @@ export default function BattleScreen() {
   const [showAllSets, setShowAllSets] = useState(false);
   const [openingSetKey, setOpeningSetKey] = useState<string | null>(null);
   const [inlineSetError, setInlineSetError] = useState<{ setId: string; message: string } | null>(null);
-  const [showConfetti, setShowConfetti] = useState(false);
+  const [celebration, celebrate] = useState(0);
+  useEffect(() => {
+    if (!celebration) return;
+    const timeout = setTimeout(() => celebrate(0), 3000);
+    return () => clearTimeout(timeout);
+  }, [celebration]);
+  const showConfetti = !reduceMotion && user && battle?.phase === 'finished' &&
+    battle.players.length >= 2 && battleWinner(battle) === user.id;
   const recordedRef = useRef<string | null>(null);
   const refreshRef = useRef<(() => Promise<void>) | null>(null);
 
@@ -137,12 +160,11 @@ export default function BattleScreen() {
   }, [localQuestionSets]);
 
   useEffect(() => {
-    if (!battle?.question || battle.phase !== 'question_open') { setRemainingSeconds(null); return; }
+    if (!battle?.question || battle.phase !== 'question_open') return;
     const deadline = Date.parse(battle.question.closesAt);
     const serverNow = Date.parse(battle.serverTime);
     const receivedAt = Date.now();
     const tick = () => setRemainingSeconds(Math.max(0, Math.ceil((deadline - serverNow - (Date.now() - receivedAt)) / 1000)));
-    tick();
     const timer = setInterval(tick, 250);
     return () => clearInterval(timer);
   }, [battle]);
@@ -158,18 +180,12 @@ export default function BattleScreen() {
     if (battle.mode === 'survival' ? winner != null : battle.players.filter(p => p.score === myScore).length === 1) {
       recordGameResult(myScore, isWin, undefined, {owner:user.id, id:battle.id});
     }
-    if (!isWin || reduceMotion) return;
-    setShowConfetti(true);
-    const tid = setTimeout(() => setShowConfetti(false), 3000);
-    return () => { clearTimeout(tid); setShowConfetti(false); };
-  }, [battle?.phase]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [battle, user, recordGameResult]);
 
   const roomOwner = user?.id ?? 'guest';
 
   useEffect(() => {
     let active = true;
-    setRoomId(null);
-    setBattle(null);
     if (user?.id) {
       void dependencies.battleSession
         .load(roomOwner)
@@ -181,29 +197,22 @@ export default function BattleScreen() {
     return () => { active = false; };
   }, [roomOwner, user?.id]);
 
+  const sets = useMemo(() => {
+    const titles = new Set(cloudSets.map(s => s.title.trim().toLowerCase()));
+    const ids = new Set(cloudSets.map(s => s.id));
+    return [...cloudSets, ...mergedLocalPool
+      .filter(s => !ids.has(s.id) && !titles.has(s.title.trim().toLowerCase()))
+      .map(({ id, title }) => ({ id, title }))];
+  }, [mergedLocalPool, cloudSets]);
+
   useEffect(() => {
+    if (!user?.id) return;
     let active = true;
-    setSets(mergedLocalPool.map((s) => ({ id: s.id, title: s.title })));
-    if (user?.id) {
-      void dependencies.battle
-        .sets()
-        .then((cloudValue: { id: string; title: string }[]) => {
-          if (!active) return;
-          const byTitle = new Set(cloudValue.map((c) => c.title.trim().toLowerCase()));
-          const merged = [
-            ...cloudValue,
-            ...mergedLocalPool
-              .filter((loc) => !byTitle.has(loc.title.trim().toLowerCase()))
-              .map((loc) => ({ id: loc.id, title: loc.title })),
-          ];
-          setSets(merged);
-        })
-        .catch(() => undefined);
-    }
-    return () => {
-      active = false;
-    };
-  }, [user?.id, roomOwner, mergedLocalPool]);
+    void dependencies.battle.sets()
+      .then(rows => { if (active) setCloudSets(rows); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [user?.id]);
 
   // Handle deep-link room/duel invites reliably when app is opened, resumed, or unauthenticated
   useEffect(() => {
@@ -211,17 +220,13 @@ export default function BattleScreen() {
     if (parsed) {
       if (!user) {
         void preferenceStorage.setItem(PENDING_INVITE_STORAGE_KEY, JSON.stringify(parsed));
-      } else if (parsed.kind === 'duel') {
-        setArenaTab('duel_1v1');
-      } else {
-        setArenaTab('rooms');
-        setCode(parsed.code);
       }
       return;
     }
+    let active = true;
     if (user) {
       void preferenceStorage.getItem(PENDING_INVITE_STORAGE_KEY).then((raw) => {
-        if (!raw) return;
+        if (!active || !raw) return;
         try {
           const saved = JSON.parse(raw) as { kind?: string; code?: string };
           if (saved.kind === 'duel') setArenaTab('duel_1v1');
@@ -235,6 +240,7 @@ export default function BattleScreen() {
         void preferenceStorage.removeItem(PENDING_INVITE_STORAGE_KEY);
       });
     }
+    return () => { active = false; };
   }, [params.code, params.invite, user]);
 
   const finishedRoom = battle?.id === roomId && battle?.phase === 'finished';
@@ -273,6 +279,9 @@ export default function BattleScreen() {
         if (active) {
           hasLoadedSnapshot = true;
           consecutiveSnapshotFailures = 0;
+          setRemainingSeconds(next.phase === 'question_open' && next.question
+            ? Math.max(0, Math.ceil((Date.parse(next.question.closesAt) - Date.parse(next.serverTime)) / 1000))
+            : null);
           setBattle(next);
           if (next.phase === 'finished') {
             active = false;
@@ -618,8 +627,7 @@ export default function BattleScreen() {
             playerName={user?.displayName || 'Bạn'}
             onMatchFinished={(_score, isWin) => {
               if (isWin && !reduceMotion) {
-                setShowConfetti(true);
-                setTimeout(() => setShowConfetti(false), 3000);
+                celebrate(previous => previous + 1);
               }
             }}
           />
@@ -634,8 +642,7 @@ export default function BattleScreen() {
             maxPlayers={maxPlayers}
             onFinish={() => {
               if (reduceMotion) return;
-              setShowConfetti(true);
-              setTimeout(() => setShowConfetti(false), 3000);
+              celebrate(previous => previous + 1);
             }}
             onExit={() => setTurnPvpActive(false)}
           />
@@ -1479,7 +1486,8 @@ export default function BattleScreen() {
       ) : (
         <View style={styles.lobbyBody}>{arenaBody}</View>
       )}
-      <ConfettiOverlay visible={showConfetti} />
+      {showConfetti ? <ConfettiOverlay key={battle?.id} /> :
+        !reduceMotion && celebration > 0 && !roomId && <ConfettiOverlay key={celebration} />}
     </Screen>
   );
 }

@@ -2,7 +2,7 @@ import {execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {createClient} from '@supabase/supabase-js';
-const env=JSON.parse(execFileSync('npx',['--offline','supabase','status','-o','json'],{encoding:'utf8',stdio:['ignore','pipe','pipe']}));
+const env=JSON.parse(execFileSync(process.env.SUPABASE_CLI || 'supabase',['status','-o','json'],{encoding:'utf8',stdio:['ignore','pipe','pipe']}));
 assert.equal(new URL(env.API_URL).hostname,'127.0.0.1');
 const opts={auth:{persistSession:false,autoRefreshToken:false}};
 const admin=createClient(env.API_URL,env.SERVICE_ROLE_KEY,opts),users=[],clients=[];

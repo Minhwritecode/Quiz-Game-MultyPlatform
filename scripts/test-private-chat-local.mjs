@@ -119,6 +119,35 @@ try {
   assert.ok(stale.attachments[0].uri.startsWith('papyrus-chat://'));
   assert.equal((await migrate(true)).migrated, 0);
   console.log('PASS: legacy URLs retired, private bytes verified in both rooms, stale write and rerun safe.');
+  // A quiet room needs both a preview and its own page even if all of the
+  // newest 250 messages belong to one other room. Batched timestamps also tie.
+  checked(await carol.client.from('chat_messages').insert(Array.from({ length: 250 }, (_, i) => ({
+    id: randomUUID(), conversation_id: ac.p_id, sender_id: carol.id, content: 'busy-' + i,
+  }))));
+  const recent = checked(await alice.client.from('chat_messages').select('conversation_id')
+    .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(250));
+  assert.equal(recent.length, 250);
+  assert.ok(recent.every(row => row.conversation_id === ac.p_id));
+  const inbox = checked(await alice.client.from('chat_conversations')
+    .select('*, chat_conversation_members(*), latest:chat_messages(*)')
+    .order('updated_at', { ascending: false }).limit(50)
+    .order('created_at', { referencedTable: 'latest', ascending: false })
+    .order('id', { referencedTable: 'latest', ascending: false }).limit(1, { referencedTable: 'latest' }));
+  assert.equal(inbox.find(c => c.id === ab.p_id).latest[0].id, oldMessages[0]);
+  assert.equal(inbox.find(c => c.id === ac.p_id).latest.length, 1);
+  async function history(account, roomId, before) {
+    let query = account.client.from('chat_messages').select('id, created_at').eq('conversation_id', roomId);
+    if (before) query = query.or(`created_at.lt.${before.created_at},and(created_at.eq.${before.created_at},id.lt.${before.id})`);
+    return checked(await query.order('created_at', { ascending: false }).order('id', { ascending: false }).limit(40));
+  }
+  const quiet = await history(alice, ab.p_id);
+  assert.deepEqual(quiet.map(m => m.id), [oldMessages[0]]);
+  const busyFirst = await history(alice, ac.p_id);
+  const busyNext = await history(alice, ac.p_id, busyFirst.at(-1));
+  assert.equal(new Set([...busyFirst, ...busyNext].map(m => m.id)).size, 80);
+  assert.deepEqual(await history(carol, ab.p_id), []);
+  console.log('PASS: quiet room preview, initial history page, cursor ties and account isolation.');
+
   const [bobSeen, carolSeen] = await Promise.all([listen(bob), listen(carol)]);
   const objectPath = `${ab.p_id}/${alice.id}/${randomUUID()}/photo`;
   checked(await alice.client.storage.from('papyrus-chat').upload(objectPath, new Uint8Array([1, 2, 3]), { contentType: 'image/jpeg' }));
@@ -138,6 +167,7 @@ try {
   checked(await bob.client.from('chat_conversation_members').delete().eq('conversation_id', ab.p_id).eq('user_id', bob.id));
   assert.equal(checked(await alice.client.rpc('ensure_chat_conversation', ab)), true);
   assert.deepEqual(checked(await read(bob.client)), [], 'Retrying creation must preserve the current roster');
+  assert.deepEqual(await history(bob, ab.p_id), []);
   assert.ok((await bob.client.storage.from('papyrus-chat').createSignedUrl(objectPath, 30)).error);
   assert.equal(checked(await read(alice.client)).length, 1, 'Remaining member keeps history');
   assert.equal(checked(await alice.client.rpc('ensure_chat_conversation', { ...ab, p_members: [alice.id] })), true);

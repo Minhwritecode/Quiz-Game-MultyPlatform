@@ -17,9 +17,9 @@ export interface PapyrusSplash3DProps {
 export function PapyrusSplash3D({ reduceMotion = false, onFinish }: PapyrusSplash3DProps) {
   const insets = useSafeAreaInsets();
   const [dismissed, setDismissed] = useState(false);
-  const progressAnim = useRef(new Animated.Value(0)).current;
-  const exitOpacity = useRef(new Animated.Value(1)).current;
-  const exitScale = useRef(new Animated.Value(1)).current;
+  const [progressAnim] = useState(() => new Animated.Value(0));
+  const [exitOpacity] = useState(() => new Animated.Value(1));
+  const [exitScale] = useState(() => new Animated.Value(1));
   const finishedRef = useRef(false);
 
   const finishOnce = useCallback(() => {

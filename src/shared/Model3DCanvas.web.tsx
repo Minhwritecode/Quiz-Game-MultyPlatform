@@ -76,6 +76,7 @@ function LoadedGlbStage({
   useEffect(() => {
     let active = true;
     let loadedRoot: any = null;
+    const actions = actionsRef.current;
     let dracoLoader: any = null;
 
     loadModelBuffer(model)
@@ -132,19 +133,19 @@ function LoadedGlbStage({
               }
             });
 
-            actionsRef.current.clear();
+            actions.clear();
             activeActionRef.current = null;
             if (Array.isArray(gltf.animations) && gltf.animations.length > 0) {
               const mixer = new THREE.AnimationMixer(root);
               mixerRef.current = mixer;
               for (const clip of gltf.animations) {
-                actionsRef.current.set(clip.name, mixer.clipAction(clip));
+                actions.set(clip.name, mixer.clipAction(clip));
               }
               if (autoplay) {
                 const preferred =
-                  (animationName && actionsRef.current.get(animationName)) ||
-                  actionsRef.current.get('Idle') ||
-                  actionsRef.current.values().next().value;
+                  (animationName && actions.get(animationName)) ||
+                  actions.get('Idle') ||
+                  actions.values().next().value;
                 if (preferred) {
                   preferred.reset().fadeIn(0.25).play();
                   activeActionRef.current = preferred;
@@ -168,9 +169,10 @@ function LoadedGlbStage({
       active = false;
       if (mixerRef.current) {
         mixerRef.current.stopAllAction?.();
+        if (loadedRoot) mixerRef.current.uncacheRoot(loadedRoot);
         mixerRef.current = null;
       }
-      actionsRef.current.clear();
+      actions.clear();
       activeActionRef.current = null;
       disposeThreeScene(loadedRoot);
       dracoLoader?.dispose?.();

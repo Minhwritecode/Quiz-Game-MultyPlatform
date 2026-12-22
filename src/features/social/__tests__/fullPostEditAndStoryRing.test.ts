@@ -1,4 +1,9 @@
 // This suite exercises store edits, without booting Expo uploads or push registration.
+import { useSocialStore } from '../state/useSocialStore';
+import { matchesVietnameseSearch } from '../domain/rankingAndPermissions';
+import { formatStoryElapsedVi } from '@/features/community/domain/models';
+import { useCommunityStore } from '@/features/community/state/useCommunityStore';
+
 jest.mock('@/composition/social', () => ({
   generateClientUuid: jest.fn(() => 'test-post'),
   broadcastCommunityEvent: jest.fn(),
@@ -10,11 +15,6 @@ jest.mock('@/composition/social', () => ({
 jest.mock('@/composition/platform', () => ({
   broadcastCommunityEvent: jest.fn(),
 }));
-
-import { useSocialStore } from '../state/useSocialStore';
-import { matchesVietnameseSearch } from '../domain/rankingAndPermissions';
-import { formatStoryElapsedVi } from '@/features/community/domain/models';
-import { useCommunityStore } from '@/features/community/state/useCommunityStore';
 
 describe('Full Post Editing & Story Video Cloud Persistence', () => {
   const editorId = '616852d7-99dd-4e04-9e94-c4e362e61222';

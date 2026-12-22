@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
 
 type ParticleType = 'stars' | 'butterflies' | 'sparkles' | 'fire';
@@ -35,7 +35,7 @@ export function MagicParticles({
   trigger = 0,
   style,
 }: MagicParticlesProps) {
-  const particles = useRef<Particle[]>(
+  const [particles] = useState<Particle[]>(() =>
     Array.from({ length: count }, (_, i) => ({
       x: Math.random() * 200 - 100,
       y: Math.random() * 60,
@@ -45,9 +45,10 @@ export function MagicParticles({
       translateX: new Animated.Value(0),
       scale: new Animated.Value(0),
     }))
-  ).current;
+  );
 
-  const burst = () => {
+  useEffect(() => {
+    if (trigger <= 0) return;
     const animations = particles.map((p) => {
       const dx = (Math.random() - 0.5) * 160;
       const dy = -(40 + Math.random() * 80);
@@ -96,12 +97,10 @@ export function MagicParticles({
       ]);
     });
 
-    Animated.parallel(animations).start();
-  };
-
-  useEffect(() => {
-    if (trigger > 0) burst();
-  }, [trigger]);
+    const burst = Animated.parallel(animations);
+    burst.start();
+    return () => burst.stop();
+  }, [particles, trigger]);
 
   const emoji = EMOJIS[type];
 
@@ -126,7 +125,7 @@ export function MagicParticles({
             },
           ]}
         >
-          {type === 'stars' ? '✦' : type === 'sparkles' ? '✨' : type === 'fire' ? '🔥' : '🦋'}
+          {emoji}
         </Animated.Text>
       ))}
     </View>

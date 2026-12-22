@@ -1,5 +1,21 @@
 /* Papyrus PWA Service Worker v3 — Offline Shell, Developer Update Detection & Web Push / Duolingo Reminders */
-const CACHE_NAME = 'papyrus-pwa-v3';
+const BUILD = 'development';
+const scope = self.registration.scope;
+const CACHE_PREFIX = 'papyrus-pwa:' + scope + ':';
+const CACHE_NAME = CACHE_PREFIX + BUILD;
+const icon = new URL('icons/icon-192.png', scope).href;
+function appUrl(value) {
+  if (!value) return scope;
+  try {
+    const url = new URL(value, scope);
+    if (url.origin !== self.location.origin) return scope;
+    if (!url.href.startsWith(scope)) {
+      const destination = new URL(url.pathname.slice(1) + url.search + url.hash, scope);
+      return destination.href.startsWith(scope) ? destination.href : scope;
+    }
+    return url.href;
+  } catch { return scope; }
+}
 const SHELL_ASSETS = [
   './',
   './manifest.webmanifest',
@@ -45,8 +61,8 @@ self.addEventListener('message', (event) => {
     event.waitUntil(
       self.registration.showNotification(data.title, {
         body: data.body || '',
-        icon: '/icons/icon-192.png',
-        badge: '/icons/icon-192.png',
+        icon: icon,
+        badge: icon,
         tag: data.tag || 'papyrus-alert',
         data: { url: data.url || '/' },
       })
@@ -73,8 +89,8 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
-      icon: '/icons/icon-192.png',
-      badge: '/icons/icon-192.png',
+      icon: icon,
+      badge: icon,
       tag: payload.tag,
       data: { url: payload.url || '/' },
     })
@@ -93,8 +109,8 @@ self.addEventListener('periodicsync', (event) => {
       event.waitUntil(
         self.registration.showNotification('🔥 Đừng để vụt mất chuỗi học tập Papyrus!', {
           body,
-          icon: '/icons/icon-192.png',
-          badge: '/icons/icon-192.png',
+          icon: icon,
+          badge: icon,
           tag: 'papyrus-20h-nudge',
           data: { url: '/' },
         })
@@ -105,16 +121,12 @@ self.addEventListener('periodicsync', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || '/';
+  const targetUrl = appUrl(event.notification.data?.url);
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
       for (const client of windowClients) {
-        if ('focus' in client) {
-          client.focus();
-          if ('navigate' in client && targetUrl) {
-            client.navigate(targetUrl).catch(() => undefined);
-          }
-          return;
+        if (client.url.startsWith(scope) && 'focus' in client) {
+          return Promise.all([client.focus(), client.navigate?.(targetUrl)]).catch(() => self.clients.openWindow(targetUrl));
         }
       }
       if (self.clients.openWindow) {
@@ -129,7 +141,9 @@ self.addEventListener('activate', (event) => {
     caches
       .keys()
       .then((keys) =>
-        Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)))
+        Promise.all(keys.filter((key) =>
+          (key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME) ||
+          (new URL(scope).pathname === '/' && key === 'papyrus-pwa-v3')).map((key) => caches.delete(key)))
       )
       .then(() => self.clients.claim())
   );
@@ -140,7 +154,7 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return;
+  if (!url.href.startsWith(scope) || url.href.startsWith(scope + 'api/')) return;
 
   if (url.pathname.endsWith('/version.json') || url.pathname === '/version.json') {
     event.respondWith(fetch(request, { cache: 'no-store' }));
@@ -157,7 +171,7 @@ self.addEventListener('fetch', (event) => {
           }
           return response;
         })
-        .catch(() => caches.match('./').then((cached) => cached || Response.error()))
+        .catch(() => caches.match('./', { cacheName: CACHE_NAME }).then((cached) => cached || Response.error()))
     );
     return;
   }
@@ -168,7 +182,7 @@ self.addEventListener('fetch', (event) => {
     /\.(?:png|webp|svg|woff2|ttf|glb)$/i.test(url.pathname)
   ) {
     event.respondWith(
-      caches.match(request).then((cached) => {
+      caches.match(request, { cacheName: CACHE_NAME }).then((cached) => {
         if (cached) return cached;
         return fetch(request).then((response) => {
           if (response.ok) {

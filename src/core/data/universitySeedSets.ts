@@ -7,7 +7,7 @@ function makeSet(
   title: string,
   subject: string,
   tags: string[],
-  items: Array<[string, [string, string, string, string], number, string]>
+  items: [string, [string, string, string, string], number, string][]
 ): QuestionSet {
   return {
     id,

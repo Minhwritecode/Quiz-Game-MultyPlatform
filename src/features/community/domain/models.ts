@@ -177,7 +177,7 @@ export interface GroupChatMessage {
   };
   poll?: {
     question: string;
-    options: Array<{ id: string; text: string; voterIds: string[] }>;
+    options: { id: string; text: string; voterIds: string[] }[];
   };
   reactions: Record<string, string[]>;
   createdAt: string;
@@ -344,7 +344,7 @@ export const VIRAL_THREAD_TEMPLATES: ViralThreadTemplate[] = [
   },
 ];
 
-export const STORY_GRADIENTS: Array<{ id: string; label: string; colors: [string, string] }> = [
+export const STORY_GRADIENTS: { id: string; label: string; colors: [string, string] }[] = [
   { id: 'royal', label: 'Hoàng gia', colors: ['#312E81', '#7C3AED'] },
   { id: 'aurora', label: 'Cực quang', colors: ['#065F46', '#0284C7'] },
   { id: 'phoenix', label: 'Phượng hoàng', colors: ['#9A3412', '#E11D48'] },

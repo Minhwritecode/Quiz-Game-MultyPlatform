@@ -1,6 +1,6 @@
 import { AppError, serviceFailure } from '@/core/domain/failure';
 import { fetch } from 'expo/fetch';
-import { Platform } from 'react-native';
+import { papyrusApi } from '@/core/network/apiOrigin';
 import { createAnswerParser } from './stream';
 import type { PdfAttachment } from './pdf';
 import { supabase } from '@/core/network/supabase';
@@ -39,12 +39,6 @@ function normalizeAlternatingMessages(messages: ChatMessage[]): ChatMessage[] {
   return merged.slice(-19);
 }
 
-function resolvePapybotServerlessUrl(): string {
-  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.origin) {
-    return `${window.location.origin}/api/papybot`;
-  }
-  return 'https://papyrus-lyart-five.vercel.app/api/papybot';
-}
 
 export async function askPapybot(
   messages: ChatMessage[],
@@ -76,13 +70,18 @@ export async function askPapybot(
     // 1. Check fast local math solver or exact study-set match first if offline; otherwise call /api/papybot!
     const lastUser = normalizedMessages[normalizedMessages.length - 1]?.content ?? '';
     const localCandidate = answerLocally(normalizedMessages, context, effectiveDoc, extraSets, true);
+    if (signal.aborted) throw new AppError('cancelled', 'Đã hủy yêu cầu.');
     if (localCandidate) {
       onText?.(localCandidate);
       return localCandidate;
     }
 
     try {
-      const apiRes = await fetch(resolvePapybotServerlessUrl(), {
+      // A fallback can have a different operator. Keep attachments local unless explicitly allowed.
+      if ((effectiveDoc || pdf?.data || image?.data) && process.env.EXPO_PUBLIC_ALLOW_AI_ATTACHMENT_FALLBACK !== 'true') {
+        throw serviceFailure();
+      }
+      const apiRes = await fetch(papyrusApi('/api/papybot'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
@@ -103,6 +102,7 @@ export async function askPapybot(
         }
       }
     } catch {
+      if (signal.aborted) throw new AppError('cancelled', 'Đã hủy yêu cầu.');
       // Offline or unreachable -> graceful local conversational tutor
     }
 
@@ -144,7 +144,7 @@ export async function askPapybot(
       });
       if (result.error) {
         const status = result.error.context?.status;
-        if (status === 429) {
+        if (status === 401 || status === 403 || status === 429) {
           throw serviceFailure(status);
         }
         return await fallbackConversational();
@@ -168,7 +168,7 @@ export async function askPapybot(
         body: JSON.stringify(buildRequestBody(true)),
       });
       if (!response.ok) {
-        if (response.status === 429) {
+        if ([401, 403, 429].includes(response.status)) {
           throw serviceFailure(response.status);
         }
         return await fallbackConversational();

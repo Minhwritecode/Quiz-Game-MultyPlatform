@@ -87,10 +87,11 @@ function Session({ deck, select, replay, hidden }: { deck: Deck; hidden: boolean
   const hit = marks[marks.length - 1];
   const recorded = useRef(false);
   const completed = useRef<number | null>(null);
-  const saveSword = () => {
+  const save = armory.save;
+  const saveSword = useCallback(() => {
     completed.current ??= Date.now();
-    void armory.save({ id: weaponId, forged_at: completed.current, marks });
-  };
+    void save({ id: weaponId, forged_at: completed.current, marks });
+  }, [save, weaponId, marks]);
 
   useEffect(() => {
     if (phase === 'strike') {
@@ -109,7 +110,7 @@ function Session({ deck, select, replay, hidden }: { deck: Deck; hidden: boolean
       sfx.playLevelUp();
       useStreakStore.getState().recordActivity('study_quiz');
     }
-  }, [phase, hit]);
+  }, [phase, hit, saveSword]);
 
   const strike = (cursor: number) => dispatch({ type: 'hammer', cursor, reduced });
   return <>

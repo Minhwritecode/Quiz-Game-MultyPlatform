@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
 import { AppIcon } from '@/shared/AppIcon';
 
@@ -7,10 +7,10 @@ import { AppIcon } from '@/shared/AppIcon';
  * Falls back to a silky 60fps pure-RN Animated astrolabe crest with zero frame drops.
  */
 export function QuestArena3DFallback({ height = 200, reduceMotion = false }: { height?: number; reduceMotion?: boolean }) {
-  const floatAnim = useRef(new Animated.Value(0)).current;
-  const spinOuter = useRef(new Animated.Value(0)).current;
-  const spinInner = useRef(new Animated.Value(0)).current;
-  const pulseAnim = useRef(new Animated.Value(1)).current;
+  const [floatAnim] = useState(() => new Animated.Value(0));
+  const [spinOuter] = useState(() => new Animated.Value(0));
+  const [spinInner] = useState(() => new Animated.Value(0));
+  const [pulseAnim] = useState(() => new Animated.Value(1));
 
   useEffect(() => {
     if (reduceMotion) return;

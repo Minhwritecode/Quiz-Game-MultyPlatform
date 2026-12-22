@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import PapyrusSceneFallback from './PapyrusSceneFallback';
 
-const PapyrusCanvas = lazy(() => import('./PapyrusCanvas.web'));
+const PapyrusCanvas = lazy(async () => ({ default: (await import('@/composition/webScenes.web')).PapyrusCanvas }));
 
 function supportsWebGL2() {
   if (typeof document === 'undefined') return false;

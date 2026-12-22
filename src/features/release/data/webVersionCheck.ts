@@ -62,7 +62,10 @@ export function acknowledgeWebBuildUpdate(buildId?: string | null): void {
 export async function checkWebAppVersionUpdate(_fallbackBuildId?: string): Promise<boolean> {
   if (typeof window === 'undefined' || typeof fetch === 'undefined') return false;
   try {
-    const res = await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' });
+    const base = typeof document !== 'undefined'
+      ? document.querySelector<HTMLMetaElement>('meta[name="papyrus-base"]')?.content || '/'
+      : '/';
+    const res = await fetch(`${base}version.json?t=${Date.now()}`, { cache: 'no-store' });
     if (!res.ok) return false;
     const data = (await res.json()) as { build?: string };
     const remoteBuild = typeof data?.build === 'string' ? data.build.trim() : '';

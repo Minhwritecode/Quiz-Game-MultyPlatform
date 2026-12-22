@@ -78,7 +78,7 @@ const USE_CASES = [
   { icon: 'code-slash-outline' as const, title: 'Đấu trường Lập trình ELO', desc: 'Câu hỏi kèm Code Snippet, PvP chọn chủ đề theo lượt và leo hạng ELO chuẩn quốc tế.' },
 ];
 
-const PLAN_ROWS: Array<{ feature: string; free: string; vip: string }> = [
+const PLAN_ROWS: { feature: string; free: string; vip: string }[] = [
   { feature: 'Số người chơi / phòng', free: 'Tối đa 10', vip: 'Mở rộng ưu tiên' },
   { feature: 'Số bộ câu hỏi & Nhập CSV', free: 'Không giới hạn cục bộ', vip: 'Không giới hạn + Cloud' },
   { feature: 'Lượt Scan OCR & AI mỗi ngày', free: '3 lượt / ngày', vip: 'Không giới hạn' },
@@ -87,7 +87,7 @@ const PLAN_ROWS: Array<{ feature: string; free: string; vip: string }> = [
   { feature: 'Báo cáo phiên đấu & Đấu ELO', free: 'Có sẵn ✓', vip: 'Đầy đủ ✓' },
 ];
 
-const COMPARE_ROWS: Array<{ feature: string; papyrus: string; kahoot: string; quizizz: string }> = [
+const COMPARE_ROWS: { feature: string; papyrus: string; kahoot: string; quizizz: string }[] = [
   { feature: 'Offline-first & Scan OCR ngay trên máy', papyrus: '✓ Có sẵn', kahoot: '✕ Không', quizizz: '✕ Không' },
   { feature: 'Đấu 1v1 ELO & PvP chọn đề theo lượt', papyrus: '✓ Đầy đủ', kahoot: '✕ Không', quizizz: '✕ Không' },
   { feature: '6 loại câu hỏi + Code Snippet lập trình', papyrus: '✓ Đầy đủ', kahoot: 'Gói trả phí', quizizz: 'Một phần' },

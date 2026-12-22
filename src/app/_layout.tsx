@@ -1,9 +1,9 @@
 import { safeNotificationRoute } from '@/features/notifications/notificationRoute';
-import { AssistantWidget } from '@/features/assistant/presentation/AssistantWidget';
+import { useAssistantUiStore } from '@/core/state/useAssistantUiStore';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Stack, usePathname, useRouter, type ErrorBoundaryProps } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, AppState, Platform, StyleSheet, Text, View, useColorScheme } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -16,6 +16,7 @@ import { useRouteRefreshStore } from '@/core/state/useRouteRefreshStore';
 import { useStreakStore } from '@/features/streak/state/useStreakStore';
 import { useMembershipStore } from '@/features/membership/state/useMembershipStore';
 import { useCommunityStore } from '@/features/community/state/useCommunityStore';
+import { combineRefresh, type SocialRefresh } from '@/features/social/domain/socialRefresh';
 import { useSocialStore } from '@/features/social/state/useSocialStore';
 import { wrapRoot, reportFailure } from '@/core/observability/monitoring';
 import { ReleaseGate } from '@/shared/ReleaseGate';
@@ -24,7 +25,7 @@ import { InAppNotificationBanner } from '@/shared/InAppNotificationBanner';
 import { Button, Card, Screen, usePalette } from '@/shared/ui';
 import { PapyrusMorphLoader } from '@/shared/PapyrusLoader';
 import { PapyrusSplash3D } from '@/shared/visuals/PapyrusSplash3D';
-import { OnboardingIllusionModal } from '@/features/onboarding/presentation/OnboardingIllusionModal';
+
 import {
   dispatchPendingNotificationPush,
   registerDevicePushTokenIfPermitted,
@@ -68,6 +69,18 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
   );
 }
 
+const AssistantWidget = lazy(async () => ({ default: (await import('@/features/assistant/presentation/AssistantWidget')).AssistantWidget }));
+const OnboardingIllusionModal = lazy(async () => ({ default: (await import('@/features/onboarding/presentation/OnboardingIllusionModal')).OnboardingIllusionModal }));
+
+// Keep the widget mounted after first use to preserve drafts and history sync.
+function AssistantHost({ study }: { study: boolean }) {
+  const open = useAssistantUiStore(state => state.open);
+  const [loaded, setLoaded] = useState(false);
+  if (!loaded && !(open || study)) return null;
+  if (!loaded) setLoaded(true);
+  return <Suspense fallback={null}><AssistantWidget /></Suspense>;
+}
+
 function RootLayout() {
   const router = useRouter();
   const pathname = usePathname();
@@ -78,7 +91,7 @@ function RootLayout() {
     previousRoom.current=inRoom;
   },[inRoom]);
   const pathnameRef = useRef(pathname);
-  pathnameRef.current = pathname;
+  useLayoutEffect(() => { pathnameRef.current = pathname; }, [pathname]);
 
   const authUser = useAuthStore((s) => s.user);
   const authStatus = useAuthStore((s) => s.status);
@@ -240,11 +253,17 @@ function RootLayout() {
     if (process.env.NODE_ENV === 'test') return;
     if (!authUser?.id) return;
     let refresh: ReturnType<typeof setTimeout> | undefined;
-    const stop = subscribeCommunityRealtime(() => {
+    let pending: SocialRefresh | undefined;
+    const stop = subscribeCommunityRealtime((event) => {
+      pending = combineRefresh(pending, event === 'new-story' ? 'stories' : 'posts');
       if (refresh) return;
       refresh = setTimeout(() => {
         refresh = undefined;
-        if (useAuthStore.getState().user?.id === authScope) void useSocialStore.getState().syncCloudDirectory();
+        const batch = pending;
+        pending = undefined;
+        if (batch && useAuthStore.getState().user?.id === authScope) {
+          void useSocialStore.getState().syncCloudDirectory(batch);
+        }
       }, 300);
     });
     return () => { stop(); clearTimeout(refresh); };
@@ -472,7 +491,7 @@ function RootLayout() {
               </Suspense>
 
               <InAppNotificationBanner />
-              <AssistantWidget />
+              <AssistantHost study={pathname.startsWith('/study/')} />
               <AppUpdateBanner />
             </ReleaseGate>
             {!splashDone ? (
@@ -481,11 +500,11 @@ function RootLayout() {
                 onFinish={() => setSplashDone(true)}
               />
             ) : null}
-            <OnboardingIllusionModal
+            {splashDone && onboardingVisible && <Suspense fallback={null}><OnboardingIllusionModal
               visible={splashDone && onboardingVisible}
               reduceMotion={reduceMotion || systemMotion}
               onClose={dismissOnboarding}
-            />
+            /></Suspense>}
           </View>
         </QueryClientProvider>
       </SafeAreaProvider>

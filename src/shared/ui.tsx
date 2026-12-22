@@ -56,7 +56,7 @@ export const OnlineStatusDot = memo(function OnlineStatusDot({ size = 9 }: { siz
   const [online, setOnline] = useState(() =>
     typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean' ? navigator.onLine : true
   );
-  const pulse = useRef(new Animated.Value(0.35)).current;
+  const [pulse] = useState(() => new Animated.Value(0.35));
   const reduceMotion = usePapyrusStore((s) => s.reduceMotion);
 
   useEffect(() => {
@@ -131,7 +131,7 @@ export const SmoothReveal = memo(function SmoothReveal({
 }: PropsWithChildren<{ delay?: number; style?: ViewStyle | ViewStyle[] }>) {
   const reduceMotion = usePapyrusStore((s) => s.reduceMotion);
   const notebook = useContext(Notebook);
-  const progress = useRef(new Animated.Value(reduceMotion ? 1 : 0)).current;
+  const [progress] = useState(() => new Animated.Value(reduceMotion ? 1 : 0));
 
   useEffect(() => {
     if (reduceMotion) {
@@ -233,7 +233,7 @@ export function Screen({
   const [pullVisible, setPullVisible] = useState(false);
   const pullVisibleRef = useRef(false);
   const pullOffsetRef = useRef(0);
-  const pullAnim = useRef(new Animated.Value(0)).current;
+  const [pullAnim] = useState(() => new Animated.Value(0));
   const scrollViewRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
   const scrollYRef = useRef(0);
   const startTouchYRef = useRef<number | null>(null);
@@ -319,14 +319,14 @@ export function Screen({
   const webTouchHandlers =
     Platform.OS === 'web' && scroll
       ? ({
-          onTouchStart: (e: { touches?: Array<{ clientY: number }> }) => {
+          onTouchStart: (e: { touches?: { clientY: number }[] }) => {
             if (scrollYRef.current <= 2 && e.touches?.[0]) {
               startTouchYRef.current = e.touches[0].clientY;
             } else {
               resetPullVisual();
             }
           },
-          onTouchMove: (e: { touches?: Array<{ clientY: number }> }) => {
+          onTouchMove: (e: { touches?: { clientY: number }[] }) => {
             if (startTouchYRef.current === null || scrollYRef.current > 2 || !e.touches?.[0]) {
               if (pullOffsetRef.current > 0) resetPullVisual();
               return;
@@ -982,17 +982,16 @@ export const BottomNav = memo(function BottomNav() {
   const router = useRouter();
   const pathname = usePathname();
   const palette = usePalette();
-  const isDark = useIsDarkTheme();
   const insets = useSafeAreaInsets();
   const { t, language } = useI18n();
   const {width, fontScale} = useWindowDimensions();
   const compact = width / fontScale < 365;
   const items = useMemo<
-    Array<{
+    {
       route: '/' | '/sets' | '/community' | '/battle' | '/leaderboard' | '/settings';
       label: string;
       icon: IconName;
-    }>
+    }[]
   >(
     () => [
       { route: '/', label: t.nav.home, icon: 'home-outline' },
@@ -1008,10 +1007,10 @@ export const BottomNav = memo(function BottomNav() {
   const hapticsEnabled = usePapyrusStore((s) => s.haptics);
   const reduceMotion = usePapyrusStore((s) => s.reduceMotion);
 
-  const [pending, setPending] = useState<string | null>(null);
+  const [transition, setTransition] = useState<{ from: string; to: string } | null>(null);
+  const pending = transition?.from === pathname ? transition.to : null;
   const [arrival] = useState(() => new Animated.Value(1));
   useEffect(() => {
-    setPending(null);
     if (reduceMotion) { arrival.setValue(1); return; }
     arrival.setValue(0);
     const animation = Animated.spring(arrival, {
@@ -1021,10 +1020,10 @@ export const BottomNav = memo(function BottomNav() {
     return () => animation.stop();
   }, [pathname, reduceMotion, arrival]);
   useEffect(() => {
-    if (!pending) return;
-    const timer = setTimeout(() => setPending(null), 3200);
+    if (!transition) return;
+    const timer = setTimeout(() => setTransition(null), pending ? 3200 : 0);
     return () => clearTimeout(timer);
-  }, [pending]);
+  }, [pending, transition]);
 
   const webDockStyle =
     Platform.OS === 'web'
@@ -1066,7 +1065,7 @@ export const BottomNav = memo(function BottomNav() {
             {...(Platform.OS === 'web' && active ? ({ 'aria-current': 'page' } as object) : {})}
             onPress={() => {
               if (active || busy) return;
-              setPending(item.route);
+              setTransition({ from: pathname, to: item.route });
               if (hapticsEnabled && Platform.OS !== 'web') {
                 void Haptics.selectionAsync().catch(() => undefined);
               }
@@ -1121,7 +1120,7 @@ export const DesktopNav = memo(function DesktopNav() {
 
   const reduceMotion = usePapyrusStore((s) => s.reduceMotion);
   const items = useMemo<
-    Array<{ route: '/' | '/sets' | '/community' | '/battle' | '/leaderboard'; label: string }>
+    { route: '/' | '/sets' | '/community' | '/battle' | '/leaderboard'; label: string }[]
   >(
     () => [
       { route: '/', label: t.nav.home },

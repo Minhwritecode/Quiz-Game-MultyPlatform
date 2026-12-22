@@ -2,9 +2,10 @@ import { NotebookArt, BookSpine } from '@/shared/visuals/NotebookArt';
 import { AppIcon } from '@/shared/AppIcon';
 import { resumeStudy } from '@/features/study/presentation/resumeStudy';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   Alert,
+  AppState,
   Image,
   Platform,
   Pressable,
@@ -55,6 +56,7 @@ import { SoundToggle } from '@/shared/SoundToggle';
 import { InstallWebAppButton } from '@/shared/InstallWebAppButton';
 import { useStreakStore } from '@/features/streak/state/useStreakStore';
 import { NotificationBell } from '@/features/notifications/presentation/NotificationBell';
+import { createPomodoro } from '@/features/study/domain/sessionClock';
 import { sfx } from '@/core/audio/sfx';
 
 type FocusTabKey = 'quests' | 'pomodoro' | 'daily';
@@ -115,9 +117,14 @@ export default function HomeScreen() {
   const [selectedDailyOpt, setSelectedDailyOpt] = useState<number | null>(null);
   const [dailyRewarded, setDailyRewarded] = useState(false);
 
-  const [pomoMode, setPomoMode] = useState<'focus' | 'break'>('focus');
-  const [pomoSeconds, setPomoSeconds] = useState(25 * 60);
-  const [pomoRunning, setPomoRunning] = useState(false);
+  const pomodoro = useMemo(() => createPomodoro(xp => {
+    if (usePapyrusStore.getState().activeUserId !== owner ||
+        (useAuthStore.getState().user?.id ?? 'guest') !== owner) return;
+    addBonusXp(xp);
+    sfx.playLevelUp();
+  }), [owner, addBonusXp]);
+  const { mode: pomoMode, seconds: pomoSeconds, running: pomoRunning } =
+    useSyncExternalStore(pomodoro.subscribe, pomodoro.getSnapshot, pomodoro.getSnapshot);
 
   const isWide = width >= 980;
   const isTabletUp = width >= 720;
@@ -146,24 +153,16 @@ export default function HomeScreen() {
 
   useEffect(() => {
     if (!pomoRunning) return;
-    const id = setInterval(() => {
-      setPomoSeconds((prev) => {
-        if (prev <= 1) {
-          setPomoRunning(false);
-          if (pomoMode === 'focus') {
-            addBonusXp(40);
-            sfx.playLevelUp();
-            setPomoMode('break');
-            return 5 * 60;
-          }
-          setPomoMode('focus');
-          return 25 * 60;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(id);
-  }, [addBonusXp, pomoMode, pomoRunning]);
+    const tick = () => pomodoro.tick(Date.now());
+    const id = setInterval(tick, 1000);
+    const listener = AppState.addEventListener('change', status => {
+      if (status === 'active') tick();
+    });
+    return () => {
+      clearInterval(id);
+      listener.remove();
+    };
+  }, [pomodoro, pomoRunning]);
 
   const subjectChips = useMemo(() => {
     const uniq = new Set<string>();
@@ -333,7 +332,7 @@ export default function HomeScreen() {
           <Button
             variant={pomoRunning ? 'secondary' : 'primary'}
             icon={pomoRunning ? 'pause' : 'play'}
-            onPress={() => setPomoRunning((r) => !r)}
+            onPress={() => pomodoro.toggle(Date.now())}
             fullWidth
           >
             {pomoRunning ? 'Tạm dừng' : 'Bắt đầu'}
@@ -342,11 +341,7 @@ export default function HomeScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Đặt lại đồng hồ"
-          onPress={() => {
-            setPomoRunning(false);
-            setPomoMode('focus');
-            setPomoSeconds(25 * 60);
-          }}
+          onPress={pomodoro.reset}
           style={[
             styles.pomoResetBtn,
             { backgroundColor: palette.paper, borderColor: palette.paperMuted },

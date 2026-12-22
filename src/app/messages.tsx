@@ -1,7 +1,6 @@
 import { MomentRail } from '@/features/moments/MomentRail';
 import { useI18n } from '@/core/i18n';
-import { fetchOlderMessages } from '@/composition/social';
-import { useFocusEffect } from 'expo-router';
+import { createRoomHistory, roomRows, type RoomHistory } from '@/features/social/domain/chatHistory';
 import { useRef, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AppState,
@@ -19,11 +18,11 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { AppIcon } from '@/shared/AppIcon';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Badge, Button, Card, Screen, TopBar, usePalette } from '@/shared/ui';
 import { radii, spacing, typography } from '@/core/theme/tokens';
 import { useAuthStore } from '@/core/state/useAuthStore';
-import { isChatMedia, isLegacyChatMedia, resolveChatMedia, resolveMessageAttachment, joinLiveChat, listOpenLiveChats, pickMultipleMediaImages, pickVideoWithAutoCover } from '@/composition/social';
+import { fetchOlderMessages, isChatMedia, isLegacyChatMedia, resolveChatMedia, resolveMessageAttachment, joinLiveChat, listOpenLiveChats, pickMultipleMediaImages, pickVideoWithAutoCover } from '@/composition/social';
 import { useSocialStore } from '@/features/social/state/useSocialStore';
 import { matchesVietnameseSearch } from '@/features/social/domain/rankingAndPermissions';
 import type {
@@ -235,20 +234,37 @@ export default function DedicatedMessagesScreen() {
     [conversations, filteredConversations, selectedConvId, params.peerId]
   );
 
-  const activeMessages = useMemo(
-    () =>
-      activeConversation
-        ? chatMessages.filter((m) => m.conversationId === activeConversation.id)
-        : [],
-    [activeConversation, chatMessages]
-  );
+  const showActiveChatPane = isSplitDesktop || mobileRoomOpen;
+  const openRoom = showActiveChatPane ? activeConversation?.id : undefined;
+  const stream = useRef<FlatList<DirectOrGroupMessage>>(null);
+  const following = useRef(true);
+  const pager = useRef<ReturnType<typeof createRoomHistory> | null>(null);
+  const [history, setHistory] = useState<(RoomHistory & { owner: string; room: string }) | null>(null);
+  const currentHistory = openRoom && history?.room === openRoom && history.owner === viewerId ? history : null;
+  const rows = useMemo(() => openRoom
+    ? roomRows(openRoom, currentHistory?.rows ?? emptyMessages, chatMessages)
+    : emptyMessages, [openRoom, currentHistory?.rows, chatMessages]);
+
+  useFocusEffect(useCallback(() => {
+    if (!openRoom || viewerId === 'guest') return;
+    following.current = true;
+    const session = createRoomHistory(openRoom, viewerId, fetchOlderMessages, page => {
+      setHistory({ ...page, owner: viewerId, room: openRoom });
+    });
+    pager.current = session;
+    void session.load();
+    return () => {
+      session.dispose();
+      pager.current = null;
+    };
+  }, [openRoom, viewerId]));
 
   const pinnedMsg = useMemo(
     () =>
       activeConversation?.pinnedMessageId
-        ? activeMessages.find((m) => m.id === activeConversation.pinnedMessageId) ?? null
+        ? rows.find((m) => m.id === activeConversation.pinnedMessageId) ?? null
         : null,
-    [activeConversation, activeMessages]
+    [activeConversation, rows]
   );
 
   const peerProfile = activeConversation?.peerUserId
@@ -256,21 +272,11 @@ export default function DedicatedMessagesScreen() {
     : undefined;
 
   const selection = useRef(selectedConvId);
-  const stream = useRef<FlatList<DirectOrGroupMessage>>(null);
-  const following = useRef(true);
-  const [older,setOlder] = useState<DirectOrGroupMessage[]>([]);
-  const [loadingOlder,setLoadingOlder] = useState(false);
-  const [historyEnd,setHistoryEnd] = useState(false);
-  const rows = useMemo(() => {
-    const ids = new Set(activeMessages.map(m=>m.id));
-    return [...older.filter(m=>m.conversationId===activeConversation?.id && !ids.has(m.id)),...activeMessages];
-  },[activeMessages,activeConversation?.id,older]);
   const selectChat = (id:string) => {
     if (selection.current !== id) {
       selection.current = id;
       following.current = true;
       setDraftText(''); setPendingAttachments([]); setReplyTarget(null);
-      setOlder([]); setHistoryEnd(false); setLoadingOlder(false);
       setActiveMessageMenu(null);
     }
     setSelectedConvId(id);
@@ -309,17 +315,9 @@ export default function DedicatedMessagesScreen() {
     viewerName,
   ]);
 
-  const loadHistory = async () => {
-    const id = activeConversation?.id;
-    if (!id || !rows[0] || loadingOlder) return;
-    setLoadingOlder(true);
-    const page = await fetchOlderMessages(id,viewerId,rows[0]).catch(()=>null);
-    if (selection.current !== id) return;
-    setLoadingOlder(false);
-    if (!page) { showToast('Không tải được lịch sử. Hãy thử lại.'); return; }
-    following.current = false;
-    setHistoryEnd(page.length < 40);
-    setOlder(prev=>[...new Map([...page,...prev].map(m=>[m.id,m])).values()]);
+  const loadHistory = () => {
+    if (currentHistory?.rows.length) following.current = false;
+    void pager.current?.load();
   };
 
   const handlePickPhotos = async () => {
@@ -411,7 +409,6 @@ export default function DedicatedMessagesScreen() {
   );
 
   const showConversationList = isSplitDesktop || !mobileRoomOpen;
-  const showActiveChatPane = isSplitDesktop || mobileRoomOpen;
   const unread = activeConversation?.unreadByUserIds[viewerId] ?? 0;
   const activeId = activeConversation?.id;
   useFocusEffect(useCallback(() => {
@@ -705,7 +702,7 @@ export default function DedicatedMessagesScreen() {
       </View>
     );
 
-  }, [viewerId, palette, router, editingMessageId, editingText, editOrRecallChatMessage,
+  }, [vi, viewerId, palette, router, editingMessageId, editingText, editOrRecallChatMessage,
     viewerName, profilesById, voteUnifiedPoll, addUnifiedPollOption, toggleCloseUnifiedPoll, retryChatMessage,
     toggleChatMessageReaction]);
 
@@ -1141,9 +1138,16 @@ export default function DedicatedMessagesScreen() {
                 maintainVisibleContentPosition={{minIndexForVisible:1}}
                 onScroll={({nativeEvent:e})=>{following.current=e.contentSize.height-e.contentOffset.y-e.layoutMeasurement.height<64;}}
                 onContentSizeChange={()=>{if(following.current) stream.current?.scrollToEnd({animated:false});}}
-                ListHeaderComponent={rows.length && !historyEnd ? <Pressable disabled={loadingOlder} accessibilityRole="button" onPress={loadHistory}>
-                  <Text style={{textAlign:'center',color:palette.indigo}}>{loadingOlder ? 'Đang tải…' : 'Tin nhắn cũ hơn'}</Text>
-                </Pressable> : undefined}
+                ListHeaderComponent={currentHistory && currentHistory.status !== 'end' ? (
+                  <Pressable disabled={currentHistory.status === 'loading'} accessibilityRole="button"
+                    style={{ minHeight: 44, justifyContent: 'center' }} onPress={loadHistory}>
+                    <Text style={{textAlign:'center',color:palette.indigo}}>
+                      {currentHistory.status === 'loading' ? (vi ? 'Đang tải…' : 'Loading…')
+                        : currentHistory.status === 'failed' ? (vi ? 'Tải lại tin nhắn' : 'Retry messages')
+                        : (vi ? 'Tin nhắn cũ hơn' : 'Older messages')}
+                    </Text>
+                  </Pressable>
+                ) : undefined}
                 keyExtractor={messageKey}
                 renderItem={renderMessage}
               />

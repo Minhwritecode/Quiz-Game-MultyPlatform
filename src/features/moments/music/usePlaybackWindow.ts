@@ -27,8 +27,11 @@ export function usePlaybackWindow(
     return () => clearTimeout(timer);
   }, [ready]);
   useEffect(() => {
-    const stop = () => {
+    const cancelSeek = () => {
       turn.current++;
+    };
+    const stop = () => {
+      cancelSeek();
       player.pause();
     };
     const sub = AppState.addEventListener('change', (state) => {
@@ -39,7 +42,7 @@ export function usePlaybackWindow(
     };
     if (Platform.OS === 'web') document.addEventListener('visibilitychange', hide);
     return () => {
-      turn.current++;
+      cancelSeek();
       sub.remove();
       if (Platform.OS === 'web') document.removeEventListener('visibilitychange', hide);
     };

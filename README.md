@@ -199,7 +199,16 @@ EXPO_PUBLIC_GIPHY_API_KEY=<your-giphy-api-key>
 APP_VARIANT=development
 EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY=
 EXPO_PUBLIC_SENTRY_DSN=
+
+# Native clients and static web hosts can use a dedicated HTTPS API origin.
+EXPO_PUBLIC_API_ORIGIN=
+EXPO_PUBLIC_MUSIC_API_ORIGIN=
+EXPO_PUBLIC_ALLOW_AI_ATTACHMENT_FALLBACK=false
 ```
+
+Web clients use the current origin by default. Set `EXPO_PUBLIC_API_ORIGIN` for the API server when building static Pages or a native client. The production EAS profile specifies the existing API host. Use an HTTPS origin without a path. A separate music proxy can be configured with `EXPO_PUBLIC_MUSIC_API_ORIGIN`. On the music server, list approved web origins in `MUSIC_WEB_ORIGINS`, separated by commas. Keep the attachment fallback disabled unless the alternative provider is approved to receive extracted document text and images.
+
+Run `npm run build:web` for a deployable PWA. For a subpath, set `EXPO_WEB_BASE_URL=/Papyrus` before the build. The finalizer stamps the worker and version file with the commit SHA or a local fingerprint, checks script paths and limits the initial scripts to 1.4 MB after gzip. The 3D runtime is loaded when a scene needs it.
 
 > **Security Note**: Server-side keys (`GEMINI_API_KEY`, `OPENAI_COMPAT_API_KEY`, `STRIPE_SECRET_KEY`, `SUPABASE_SERVICE_ROLE_KEY`) must **never** use the `EXPO_PUBLIC_` prefix. Store them in `supabase/.env.local` or your deployment provider's server environment.
 
@@ -257,10 +266,10 @@ Run the complete verification pipeline before committing or cutting a release:
 ```bash
 ./scripts/check_architecture.sh            # 1. AST Clean Architecture boundary check
 npm run typecheck                          # 2. Strict TypeScript check (0 errors)
-npx eslint src --quiet                     # 3. ESLint check (0 warnings/errors)
-npm run test:release                       # 4. Release preflight tests
-npm test                                   # 5. Full Jest unit & integration suite
-npx --no-install expo export --platform web # 6. Production Web bundle export
+npm run lint -- --max-warnings 0           # 3. ESLint check (0 warnings/errors)
+node --test scripts/release.test.cjs scripts/test-music-search.mjs scripts/web-release.test.cjs
+npm test -- --ci --coverage                # 5. Jest suite with V8 coverage
+npm run build:web                          # 6. Production web bundle and PWA checks
 ```
 
 ---

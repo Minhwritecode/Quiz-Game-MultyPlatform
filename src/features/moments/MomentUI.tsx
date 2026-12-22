@@ -16,15 +16,13 @@ import {
 import { usePlaybackWindow } from './music/usePlaybackWindow';
 import { useAudiusSong } from './music/useAudius';
 import { streamUrl, type AudiusSong } from './music/audius';
-import { formatTime } from './music/catalog';
 import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePapyrusStore } from '@/core/state/usePapyrusStore';
 import { AppIcon, type IconName } from '@/shared/AppIcon';
 import { useIsDarkTheme } from '@/shared/ui';
-import { supabase } from '@/core/network/supabase';
-import { shelfAction } from './music/library';
-import { selections, spotifyUrl } from './music/catalog';
+import { shelfAction, songAudio } from '@/composition/momentsMusic';
+import { formatTime, selections, spotifyUrl } from './music/catalog';
 import { Wash } from './MomentArt';
 import { themes, type LocalTrack, type Track } from './moments';
 
@@ -303,11 +301,7 @@ export function Music({
           label={error ? 'Thử tải lại' : 'Tải đoạn nghe thử'}
           action={async () => {
             try {
-              const link = await supabase?.storage
-                .from('note-music')
-                .createSignedUrl(track.slice(8) + '.mp3', 120);
-              if (!link?.data?.signedUrl) throw Error();
-              setUrl(link.data.signedUrl);
+              setUrl(await songAudio(track));
             } catch {
               setError(true);
             }

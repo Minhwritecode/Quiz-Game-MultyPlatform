@@ -65,7 +65,7 @@ export default function PrivacyScreen() {
             { key: 'privacy', label: 'Quyền riêng tư' },
             { key: 'terms', label: 'Điều khoản' },
             { key: 'refund', label: 'Hoàn tiền' },
-          ] as Array<{ key: LegalTab; label: string }>
+          ] as { key: LegalTab; label: string }[]
         ).map((item) => {
           const active = tab === item.key;
           return (

@@ -12,8 +12,8 @@ function escapeHtml(text: string): string {
 export function buildPrintableReportHtml(params: {
   heading: string;
   subtitle: string;
-  kpis: Array<{ label: string; value: string }>;
-  rows: Array<{ col1: string; col2: string; col3: string }>;
+  kpis: { label: string; value: string }[];
+  rows: { col1: string; col2: string; col3: string }[];
   headers: [string, string, string];
 }): string {
   const kpiCards = params.kpis
@@ -108,7 +108,7 @@ export async function exportStudyPdfReport(report: SessionAnalyticsReport): Prom
 
 export async function exportBattlePdfReport(
   roomCode: string,
-  players: Array<{ nickname: string; score: number }>
+  players: { nickname: string; score: number }[]
 ): Promise<void> {
   const topScore = players[0]?.score ?? 0;
   const avgScore =

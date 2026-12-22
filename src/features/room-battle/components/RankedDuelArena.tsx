@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
-import { AppIcon } from '@/shared/AppIcon';
 import { Badge, Button, Card, usePalette } from '@/shared/ui';
 import { radii, spacing, typography } from '@/core/theme/tokens';
 import { calculateTieredSpeedScore, type QuestionSet } from '@/core/domain/models';
@@ -164,7 +163,7 @@ export function RankedDuelArena({
   useEffect(() => {
     void cancelLiveDuelQueue();
     return () => {
-      searchRunIdRef.current++;
+      searchRunIdRef.current += 1;
       clearTimeout(advance.current);
       queueReadyRef.current = false;
       void cancelLiveDuelQueue();
@@ -176,7 +175,7 @@ export function RankedDuelArena({
       queueReadyRef.current = false;
       // Consume/delete queue ticket IMMEDIATELY so this opponent is NEVER replayed in a future match
       void cancelLiveDuelQueue();
-      searchRunIdRef.current++;
+      searchRunIdRef.current += 1;
       if (opp.isHuman) {
         setPhase('unavailable');
         return;
@@ -253,14 +252,11 @@ export function RankedDuelArena({
   // Poll ONLY AFTER enqueueLiveDuelQueue succeeded on a fresh ticket (prevents matching stale offline players!)
   useEffect(() => {
     if (phase !== 'searching') return;
-    let active = true;
-
     const timer = setInterval(() => {
       setWaitSeconds((w) => w + 1);
     }, 1000);
 
     return () => {
-      active = false;
       clearInterval(timer);
     };
   }, [phase]);
@@ -509,7 +505,7 @@ export function RankedDuelArena({
           <Button
             variant="ghost"
             onPress={() => {
-              searchRunIdRef.current++;
+              searchRunIdRef.current += 1;
               queueReadyRef.current = false;
               void cancelLiveDuelQueue();
               setPhase('lobby');

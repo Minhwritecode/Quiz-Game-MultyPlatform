@@ -153,7 +153,7 @@ function StoryViewerModalInner({
     Array.isArray(story.gradient) && story.gradient.length >= 2
       ? [story.gradient[0] || '#312E81', story.gradient[1] || '#7C3AED']
       : ['#312E81', '#7C3AED'];
-  const safeViewedByIds = Array.isArray(story.viewedByIds) ? story.viewedByIds : [];
+  const safeViewedByIds = useMemo(() => Array.isArray(story.viewedByIds) ? story.viewedByIds : [], [story.viewedByIds]);
   const otherViewerIds = useMemo(
     () => safeViewedByIds.filter((uid) => Boolean(uid && uid !== story.authorId && uid !== 'guest')),
     [safeViewedByIds, story.authorId]
@@ -323,7 +323,6 @@ function StoryViewerModalInner({
     isVideo,
     progressAnim,
     story.durationSec,
-    story.id,
     videoFailedForSlide,
   ]);
 

@@ -1,0 +1,4 @@
+[submodule "agentic-awesome-skills"]
+	path = agentic-awesome-skills
+	url = https://github.com/sickn33/agentic-awesome-skills.git
+	update = none

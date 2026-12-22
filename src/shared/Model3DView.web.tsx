@@ -34,7 +34,7 @@ interface Model3DViewProps {
   bossHeat?: 0 | 1 | 2;
 }
 
-const LazyModel3DCanvas = lazy(() => import('./Model3DCanvas.web'));
+const LazyModel3DCanvas = lazy(async () => ({ default: (await import('@/composition/webScenes.web')).Model3DCanvas }));
 
 export function Model3DView({
   model,

@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, Pressable, RefreshControl, StyleSheet, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { AppIcon } from '@/shared/AppIcon';
-import { Button, Card, EmptyState, Screen, TopBar, usePalette } from '@/shared/ui';
-import { radii, spacing, typography } from '@/core/theme/tokens';
+import { Button, EmptyState, Screen, TopBar, usePalette } from '@/shared/ui';
+import { radii, spacing } from '@/core/theme/tokens';
 import { useQuizStore } from '@/features/quiz-library/state/useQuizStore';
 import { QuizCard } from '@/features/quiz-library/components/QuizCard';
 import { QuestionReviewModal } from '@/features/quiz-library/components/QuestionReviewModal';

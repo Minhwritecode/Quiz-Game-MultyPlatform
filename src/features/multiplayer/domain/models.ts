@@ -14,13 +14,13 @@ export interface RoomData {
     id?: string;
     title: string;
     description: string;
-    questions: Array<{
+    questions: {
       question: string;
       options: string[];
       correctAnswer?: number;
       explanation?: string;
       codeSnippet?: string;
-    }>;
+    }[];
   };
   status: RoomStatus;
   currentQuestionIndex: number;

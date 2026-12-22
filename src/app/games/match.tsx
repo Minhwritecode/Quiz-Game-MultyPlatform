@@ -1,5 +1,8 @@
 import { SwordGuard, useSwordGuard } from '@/features/forge/SwordGuard';
 import { MAX_HP, takeHit } from '@/features/study/domain/combatHealth';
+import { elapsedSeconds, matchReward } from '@/features/study/domain/sessionClock';
+import { useAuthStore } from '@/core/state/useAuthStore';
+import type { QuestionSet } from '@/core/domain/models';
 import { uniquePairs } from '@/features/study/domain/gameDeck';
 import { AppIcon } from '@/shared/AppIcon';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -7,7 +10,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Modal,
-  Platform,
+  AppState,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -17,8 +20,8 @@ import {
 } from 'react-native';
 import { useI18n } from '@/core/i18n';
 import { usePapyrusStore } from '@/core/state/usePapyrusStore';
-import { colors, radii, shadows, spacing, typography } from '@/core/theme/tokens';
-import { Badge, Button, Card, Screen, TopBar, usePalette } from '@/shared/ui';
+import { radii, shadows, spacing, typography } from '@/core/theme/tokens';
+import { Button, Card, Screen, TopBar, usePalette } from '@/shared/ui';
 import { CharacterHero, CharacterAction } from '@/shared/CharacterHero';
 import { GameEnvironment } from '@/shared/GameEnvironment';
 import { MagicParticles } from '@/shared/MagicParticles';
@@ -46,9 +49,9 @@ const FlipCard = memo(function FlipCard({
   palette: ReturnType<typeof usePalette>;
   onPressCard: (card: MatchCard) => void;
 }) {
-  const flipAnim = useRef(new Animated.Value(0)).current;
-  const shakeAnim = useRef(new Animated.Value(0)).current;
-  const scaleAnim = useRef(new Animated.Value(1)).current;
+  const [flipAnim] = useState(() => new Animated.Value(0));
+  const [shakeAnim] = useState(() => new Animated.Value(0));
+  const [scaleAnim] = useState(() => new Animated.Value(1));
   const prevState = useRef(card.state);
 
   useEffect(() => {
@@ -77,12 +80,11 @@ const FlipCard = memo(function FlipCard({
         Animated.timing(scaleAnim, { toValue: 1.0, duration: 100, useNativeDriver: true }),
       ]).start();
     }
-  }, [card.state]);
+  }, [card.state, flipAnim, scaleAnim, shakeAnim]);
 
   const frontRotate = flipAnim.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] });
   const backRotate = flipAnim.interpolate({ inputRange: [0, 1], outputRange: ['180deg', '360deg'] });
 
-  const isFlipped = card.state === 'flipped' || card.state === 'matched';
   const isMatched = card.state === 'matched';
   const isWrong = card.state === 'wrong';
 
@@ -165,8 +167,8 @@ const FlipCard = memo(function FlipCard({
 
 // ─── Scroll Mascot Companion ───────────────────────────────────────────────
 const ScrollMascot = memo(function ScrollMascot({ action }: { action: 'idle' | 'happy' | 'sad' }) {
-  const bounceAnim = useRef(new Animated.Value(0)).current;
-  const rotateAnim = useRef(new Animated.Value(0)).current;
+  const [bounceAnim] = useState(() => new Animated.Value(0));
+  const [rotateAnim] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     if (action === 'happy') {
@@ -241,14 +243,8 @@ function shuffle<T>(array: T[]): T[] {
 }
 
 export default function MatchGameScreen() {
-  const guard = useSwordGuard();
-  const router = useRouter();
+  const owner = usePapyrusStore(s => s.activeUserId);
   const { setId } = useLocalSearchParams<{ setId?: string }>();
-  const palette = usePalette();
-  const { t, language } = useI18n();
-  const { width } = useWindowDimensions();
-  const isVip = useMembershipStore((state) => state.tier === 'archmage');
-
   const storeQuestionSets = usePapyrusStore((s) => s.questionSets);
   const questionSets = useMemo(
     () => (storeQuestionSets.length > 0 ? storeQuestionSets : seedQuestionSets).map(set => ({
@@ -268,12 +264,64 @@ export default function MatchGameScreen() {
     return questionSets.find((s) => s.questions.length >= 3) ?? questionSets[0] ?? null;
   }, [activeSetId, questionSets]);
 
+  const playable = (currentSet?.questions.length ?? 0) >= 3;
+  return <MatchSession key={owner + ':' + currentSet?.id + ':' + playable} owner={owner} currentSet={currentSet}
+    questionSets={questionSets} setActiveSetId={setActiveSetId}
+    showSetPicker={showSetPicker} setShowSetPicker={setShowSetPicker} />;
+}
+
+function makeBoard(currentSet: QuestionSet | null) {
+  if (!currentSet || currentSet.questions.length < 3) return [];
+  // Pick up to 6 questions for a balanced 12-card puzzle
+  const questionsPool = shuffle(currentSet.questions).slice(0, 6);
+  const newCards: MatchCard[] = [];
+
+  questionsPool.forEach((q, index) => {
+    const pairId = `pair-${index}`;
+    const correctOption = q.options[q.correctIndex]!;
+
+    newCards.push({
+      id: `${pairId}-q`,
+      pairId,
+      type: 'question',
+      text: q.content,
+      state: 'hidden',
+    });
+
+    newCards.push({
+      id: `${pairId}-a`,
+      pairId,
+      type: 'answer',
+      text: correctOption,
+      state: 'hidden',
+    });
+  });
+
+  return shuffle(newCards);
+}
+
+function MatchSession({ owner, currentSet, questionSets, setActiveSetId, showSetPicker, setShowSetPicker }: {
+  owner: string;
+  currentSet: QuestionSet | null;
+  questionSets: QuestionSet[];
+  setActiveSetId: (id: string) => void;
+  showSetPicker: boolean;
+  setShowSetPicker: (show: boolean) => void;
+}) {
+  const guard = useSwordGuard();
+  const guardStrike = guard.strike;
+  const router = useRouter();
+  const palette = usePalette();
+  const { t, language } = useI18n();
+  const { width } = useWindowDimensions();
+  const isVip = useMembershipStore((state) => state.tier === 'archmage');
+
   // Game Play State
-  const [cards, setCards] = useState<MatchCard[]>([]);
+  const [cards, setCards] = useState<MatchCard[]>(() => makeBoard(currentSet));
   const [selectedCards, setSelectedCards] = useState<MatchCard[]>([]);
   const [isEvaluating, setIsEvaluating] = useState(false);
   const [matchedPairs, setMatchedPairs] = useState(0);
-  const [totalPairs, setTotalPairs] = useState(0);
+  const totalPairs = cards.length / 2;
   const reduceMotion = usePapyrusStore(s => s.reduceMotion);
   const [hit, setHit] = useState<ReturnType<typeof takeHit> | null>(null);
   const hp = hit?.remaining ?? MAX_HP;
@@ -281,14 +329,15 @@ export default function MatchGameScreen() {
   const [combo, setCombo] = useState(0);
   const [maxCombo, setMaxCombo] = useState(0);
   const [seconds, setSeconds] = useState(0);
-  const [isTimerRunning, setIsTimerRunning] = useState(false);
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [xpEarned, setXpEarned] = useState(0);
   const [isGameOver, setIsGameOver] = useState(false);
   const [characterAction, setCharacterAction] = useState<CharacterAction>('idle');
   const [mascotAction, setMascotAction] = useState<'idle' | 'happy' | 'sad'>('idle');
   const [particleTrigger, setParticleTrigger] = useState(0);
 
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const timeoutsRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
+  const resolved = useRef(false);
+  const timeoutsRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   const clearScheduledTimeouts = useCallback(() => {
     timeoutsRef.current.forEach((id) => clearTimeout(id));
@@ -304,42 +353,12 @@ export default function MatchGameScreen() {
     return id;
   }, []);
 
-  // Prepare cards when currentSet changes
   const initGame = () => {
     clearScheduledTimeouts();
-    if (!currentSet || currentSet.questions.length < 3) {
-      setCards([]);
-      setTotalPairs(0);
-      return;
-    }
-
-    // Pick up to 6 questions for a balanced 12-card puzzle
-    const questionsPool = shuffle(currentSet.questions).slice(0, 6);
-    const newCards: MatchCard[] = [];
-
-    questionsPool.forEach((q, index) => {
-      const pairId = `pair-${index}`;
-      const correctOption = q.options[q.correctIndex]!;
-
-      newCards.push({
-        id: `${pairId}-q`,
-        pairId,
-        type: 'question',
-        text: q.content,
-        state: 'hidden',
-      });
-
-      newCards.push({
-        id: `${pairId}-a`,
-        pairId,
-        type: 'answer',
-        text: correctOption,
-        state: 'hidden',
-      });
-    });
-
-    setCards(shuffle(newCards));
-    setTotalPairs(questionsPool.length);
+    resolved.current = false;
+    setCards(makeBoard(currentSet));
+    setStartedAt(null);
+    setXpEarned(0);
     setMatchedPairs(0);
     setMoves(0);
     setHit(null);
@@ -350,46 +369,32 @@ export default function MatchGameScreen() {
     setSelectedCards([]);
     setIsEvaluating(false);
     setIsGameOver(false);
-    setIsTimerRunning(false);
-
-    if (timerRef.current) {
-      clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
   };
 
-  useEffect(() => {
-    initGame();
-    return () => {
-      clearScheduledTimeouts();
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
-  }, [currentSet?.id]);
+  useEffect(() => clearScheduledTimeouts, [clearScheduledTimeouts]);
 
-  // Stopwatch timer
   useEffect(() => {
-    if (isTimerRunning && !isGameOver) {
-      timerRef.current = setInterval(() => {
-        setSeconds((prev) => prev + 1);
-      }, 1000);
-    } else if (timerRef.current) {
-      clearInterval(timerRef.current);
-    }
-
+    if (startedAt === null || isGameOver) return;
+    const tick = () => setSeconds(elapsedSeconds(startedAt, Date.now()));
+    const timer = setInterval(tick, 1000);
+    const listener = AppState.addEventListener('change', status => {
+      if (status === 'active') tick();
+    });
     return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
+      clearInterval(timer);
+      listener.remove();
     };
-  }, [isTimerRunning, isGameOver]);
+  }, [startedAt, isGameOver]);
 
   const handleCardPress = useCallback((card: MatchCard) => {
-    if (hp === 0 || isEvaluating || card.state === 'matched' || card.state === 'flipped') return;
+    if (resolved.current || hp === 0 || isEvaluating || card.state === 'matched' || card.state === 'flipped') return;
 
     sfx.playCardFlip();
 
     // Start timer on first card tap
-    if (!isTimerRunning) {
-      setIsTimerRunning(true);
-    }
+    const now = Date.now();
+    if (startedAt === null) setStartedAt(now);
+    const elapsed = elapsedSeconds(startedAt ?? now, now);
 
     const nextFlippedCard: MatchCard = { ...card, state: 'flipped' };
     const nextCards = cards.map((c) => (c.id === card.id ? nextFlippedCard : c));
@@ -422,6 +427,19 @@ export default function MatchGameScreen() {
         setMascotAction('happy');
         setParticleTrigger((p) => p + 1);
 
+        const won = matchedPairs + 1 === totalPairs;
+        if (won) {
+          resolved.current = true;
+          setSeconds(elapsed);
+          setStartedAt(null);
+          const reward = matchReward(totalPairs, elapsed, Math.max(maxCombo, nextCombo), isVip);
+          if (usePapyrusStore.getState().activeUserId === owner &&
+              (useAuthStore.getState().user?.id ?? 'guest') === owner) {
+            usePapyrusStore.getState().addBonusXp(reward);
+            setXpEarned(reward);
+            useStreakStore.getState().recordActivity('study_quiz');
+          }
+        }
         scheduleTimeout(() => {
           setCards((prev) =>
             prev.map((c) =>
@@ -434,11 +452,9 @@ export default function MatchGameScreen() {
           const nextMatched = matchedPairs + 1;
           setMatchedPairs(nextMatched);
 
-          if (nextMatched === totalPairs) {
+          if (won) {
             sfx.playLevelUp();
-            useStreakStore.getState().recordActivity('study_quiz');
             setIsGameOver(true);
-            setIsTimerRunning(false);
             setCharacterAction('victory');
             setMascotAction('happy');
           } else {
@@ -447,7 +463,12 @@ export default function MatchGameScreen() {
           }
         }, 760);
       } else {
-        const strike = guard.strike(hp);
+        const strike = guardStrike(hp);
+        if (!strike.remaining) {
+          resolved.current = true;
+          setSeconds(elapsed);
+          setStartedAt(null);
+        }
         setHit(strike);
         sfx.playWrong();
         setCombo(0);
@@ -470,7 +491,6 @@ export default function MatchGameScreen() {
           setSelectedCards([]);
           setIsEvaluating(false);
           if (strike.remaining === 0) {
-            setIsTimerRunning(false);
             setIsGameOver(true);
           } else {
             setCharacterAction('idle');
@@ -479,7 +499,7 @@ export default function MatchGameScreen() {
         }, 900);
       }
     }
-  }, [guard.strike, hp, cards, combo, isEvaluating, isTimerRunning, matchedPairs, maxCombo, scheduleTimeout, selectedCards, totalPairs]);
+  }, [guardStrike, owner, isVip, hp, cards, combo, isEvaluating, startedAt, matchedPairs, maxCombo, scheduleTimeout, selectedCards, totalPairs]);
 
   // Calculations for Victory
   const starsEarned = useMemo(() => {
@@ -488,14 +508,6 @@ export default function MatchGameScreen() {
     if (moves <= totalPairs * 2) return 2;
     return 1;
   }, [moves, totalPairs]);
-
-  const xpEarned = useMemo(() => {
-    const base = totalPairs * 20;
-    const speedBonus = Math.max(0, 50 - Math.floor(seconds / 2));
-    const comboBonus = maxCombo * 10;
-    const total = base + speedBonus + comboBonus;
-    return total * (isVip ? 2 : 1);
-  }, [totalPairs, seconds, maxCombo, isVip]);
 
   const formatTimer = (totalSeconds: number) => {
     const mins = Math.floor(totalSeconds / 60);

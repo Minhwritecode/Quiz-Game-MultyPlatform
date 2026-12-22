@@ -1,5 +1,4 @@
 import { Alert, StyleSheet, Text, View } from 'react-native';
-import { useRouter } from 'expo-router';
 import { Badge, Button, Card, usePalette } from '@/shared/ui';
 import { radii, spacing, typography } from '@/core/theme/tokens';
 import type { QuizItem } from '../domain/models';
@@ -13,7 +12,6 @@ interface QuizCardProps {
 
 export function QuizCard({ quiz, onDelete, onStartLive, onReview }: QuizCardProps) {
   const palette = usePalette();
-  const router = useRouter();
 
   const confirmDelete = () => {
     Alert.alert('Xác nhận xóa', `Bạn có chắc muốn xóa quiz "${quiz.title}"?`, [

@@ -1,4 +1,4 @@
-import { createArmory, guardHit, guardPercent, rankOf, swordSchema, type ArmorySync, type Sword } from './armory';
+import { createArmory, inventoryCache, guardHit, guardPercent, rankOf, swordSchema, type ArmorySync, type Sword } from './armory';
 import { takeHit } from '@/features/study/domain/combatHealth';
 
 const first: Sword = { id: '11111111-1111-4111-8111-111111111111', marks: [true, true, true], forged_at: 12 };
@@ -99,4 +99,36 @@ it('keeps the original damage roll and instant knockout while guarding nonlethal
   }
   expect(guardHit(32, first, .89)).toEqual({ remaining: 6, damage: 26, critical: true, blocked: 6 });
   expect(guardHit(3, first, .89)).toMatchObject({ remaining: 0, damage: 3, blocked: 0 });
+});
+
+it('coalesces focus refreshes but still forces a manual refresh without rewriting unchanged cache', async () => {
+  const storage = memory();
+  const persist = jest.spyOn(storage, 'setItem');
+  const cloud = jest.fn(async () => ({ swords: [], equipped: null }));
+  const a = createArmory('alice', storage, cloud);
+  await Promise.all([a.refreshIfStale(), a.refreshIfStale()]);
+  await a.refreshIfStale();
+  expect(cloud).toHaveBeenCalledTimes(1);
+  await a.retry();
+  expect(cloud).toHaveBeenCalledTimes(2);
+  expect(persist).not.toHaveBeenCalled();
+});
+
+it('evicts settled owners but preserves pending offline work and failed writes', async () => {
+  const storage = memory();
+  const inventories = inventoryCache(owner => createArmory(owner, storage, async () => { throw Error('offline'); }));
+  const alice = inventories('alice');
+  await alice.save(first);
+  await alice.refresh();
+  const bob = inventories('bob');
+  jest.spyOn(storage, 'setItem').mockResolvedValueOnce(undefined);
+  await bob.save(second);
+  await bob.refresh();
+  expect(bob.store.getState().saveFailed).toBe(true);
+  const restored = inventories('alice');
+  await restored.refresh();
+  expect(restored).not.toBe(alice);
+  expect(restored.store.getState()).toMatchObject({ swords: [first], pending: [first.id] });
+  expect(inventories('bob')).toBe(bob);
+  expect(bob.store.getState().swords).toEqual([second]);
 });

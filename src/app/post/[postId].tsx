@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { AppIcon } from '@/shared/AppIcon';
-import { Text, View } from 'react-native';
+import { Text } from 'react-native';
 import { Button, Card, Screen, TopBar, usePalette } from '@/shared/ui';
 import { spacing, typography } from '@/core/theme/tokens';
 import { useAuthStore } from '@/core/state/useAuthStore';

@@ -474,7 +474,7 @@ export default function ProfileScreen() {
 
   const last7Days = useMemo(() => {
     const activeSet = new Set(reconciledStreak.normalizedDates);
-    const out: Array<{ key: string; label: string; done: boolean; isToday: boolean }> = [];
+    const out: { key: string; label: string; done: boolean; isToday: boolean }[] = [];
     const now = new Date();
     for (let i = 6; i >= 0; i--) {
       const d = new Date(now);

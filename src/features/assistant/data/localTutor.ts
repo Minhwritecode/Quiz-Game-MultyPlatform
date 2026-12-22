@@ -214,7 +214,7 @@ function buildQuickQuizFromDocument(doc: string): string {
   ].join('\n');
 }
 
-const CORE_ENCYCLOPEDIA: Array<{ pattern: RegExp; reply: string }> = [
+const CORE_ENCYCLOPEDIA: { pattern: RegExp; reply: string }[] = [
   {
     pattern: /\b(python|javascript|typescript|react native|java|c\+\+|golang|rust)\b/i,
     reply:
@@ -243,13 +243,13 @@ function findMatchingKnowledge(query: string, extraSets?: QuestionSet[]): string
 
   const allSets = extraSets && extraSets.length > 0 ? extraSets : seedQuestionSets;
 
-  const scored: Array<{
+  const scored: {
     score: number;
     setTitle: string;
     content: string;
     answer: string;
     explanation: string;
-  }> = [];
+  }[] = [];
 
   const hasWholeWord = (text: string, token: string): boolean => {
     const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

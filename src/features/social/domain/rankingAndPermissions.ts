@@ -13,7 +13,7 @@ import type {
 export interface SocialGraphSnapshot {
   follows: FollowEdge[];
   friendRequests: FriendRequestRecord[];
-  relations: Array<{ actorId: string; targetId: string; type: UserRelationType }>;
+  relations: { actorId: string; targetId: string; type: UserRelationType }[];
   communities: SocialCommunityGroup[];
 }
 
@@ -231,7 +231,7 @@ export function rankAndFilterFeedPosts(params: {
   selectedLocationArea?: string;
   customFeed?: { topics: string[]; accountIds: string[]; communityIds: string[] } | null;
   nowMs?: number;
-}): Array<{ post: SocialPostItem; score: number; reason: string }> {
+}): { post: SocialPostItem; score: number; reason: string }[] {
   const nowMs = params.nowMs ?? Date.now();
   const algoActive =
     !params.algo.preferenceExpiresAt || Date.parse(params.algo.preferenceExpiresAt) > nowMs;
@@ -246,7 +246,7 @@ export function rankAndFilterFeedPosts(params: {
     w.trim().toLowerCase()
   ).filter(Boolean);
 
-  const results: Array<{ post: SocialPostItem; score: number; reason: string }> = [];
+  const results: { post: SocialPostItem; score: number; reason: string }[] = [];
   const seenIds = new Set<string>();
 
   for (const rawPost of params.posts) {

@@ -1,5 +1,5 @@
 import { HealthBar } from './visuals/HealthBar';
-import { useEffect, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { Animated, Image, StyleSheet, Text, View } from 'react-native';
 import { radii, spacing, typography } from '@/core/theme/tokens';
 import { usePalette } from './ui';
@@ -50,9 +50,9 @@ export function CharacterHero({
   const isVip = useMembershipStore((state) => state.tier === 'archmage');
   const activeMode = mode !== undefined ? mode : reduceMotion ? '2d' : '3d';
 
-  const floatAnim = useRef(new Animated.Value(0)).current;
-  const scaleAnim = useRef(new Animated.Value(1)).current;
-  const shakeAnim = useRef(new Animated.Value(0)).current;
+  const [floatAnim] = useState(() => new Animated.Value(0));
+  const [scaleAnim] = useState(() => new Animated.Value(1));
+  const [shakeAnim] = useState(() => new Animated.Value(0));
 
   const dim = size === 'sm' ? 84 : size === 'lg' ? 180 : 124;
   const height3D = size === 'sm' ? 130 : size === 'lg' ? 240 : 180;

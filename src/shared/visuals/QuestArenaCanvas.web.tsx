@@ -111,7 +111,7 @@ function ArcaneQuestEmblem() {
     }
   });
 
-  const runePositions: Array<[number, number, number]> = [
+  const runePositions: [number, number, number][] = [
     [1.48, 0.22, 0],
     [-1.48, -0.22, 0],
     [0, 0.26, 1.48],

@@ -31,7 +31,7 @@ import { sfx } from '@/core/audio/sfx';
 
 const { pickSourceImages, captureSourceImage, recognizeLocalImage } = dependencies.intake;
 
-const OCR_LANGUAGES: Array<{ code: string; label: string }> = [
+const OCR_LANGUAGES: { code: string; label: string }[] = [
   { code: 'vie+eng', label: 'Việt + Anh' },
   { code: 'vie', label: 'Tiếng Việt' },
   { code: 'eng', label: 'English' },

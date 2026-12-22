@@ -20,13 +20,13 @@ type EdgeQuestionRow = {
   explanation?: string;
   code_snippet?: string;
   codeSnippet?: string;
-  citations?: Array<{
+  citations?: {
     label?: string;
     documentName?: string;
     headingPath?: string;
     pageNumber?: number;
     excerpt?: string;
-  }>;
+  }[];
 };
 
 function mapEdgeQuestions(rows: EdgeQuestionRow[]): GeneratedQuestion[] {

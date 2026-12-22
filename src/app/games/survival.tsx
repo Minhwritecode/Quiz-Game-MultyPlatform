@@ -4,7 +4,7 @@ import { HealthBar } from '@/shared/visuals/HealthBar';
 import { playable } from '@/features/study/domain/gameDeck';
 import { AppIcon, type IconName } from '@/shared/AppIcon';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Modal,
@@ -16,9 +16,10 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useI18n } from '@/core/i18n';
+import type { QuestionSet } from '@/core/domain/models';
 import { usePapyrusStore } from '@/core/state/usePapyrusStore';
 import { radii, shadows, spacing, typography } from '@/core/theme/tokens';
-import { Badge, Button, Card, Screen, TopBar } from '@/shared/ui';
+import { Badge, Button, Screen, TopBar } from '@/shared/ui';
 import { CharacterHero, CharacterAction } from '@/shared/CharacterHero';
 import { GameEnvironment } from '@/shared/GameEnvironment';
 import { RpgCombatArena3D } from '@/shared/visuals/RpgCombatArena3D';
@@ -61,7 +62,7 @@ const TimerOrb = memo(function TimerOrb({ seconds, maxSeconds = 12 }: { seconds:
     ratio > 0.25 ? '#F59E0B' :
     '#EF4444';
 
-  const pulseAnim = useRef(new Animated.Value(1)).current;
+  const [pulseAnim] = useState(() => new Animated.Value(1));
   const reduceMotion = usePapyrusStore(state => state.reduceMotion);
   const isUrgent = !reduceMotion && seconds <= 3;
 
@@ -108,12 +109,8 @@ const TimerOrb = memo(function TimerOrb({ seconds, maxSeconds = 12 }: { seconds:
 
 // ─── Main Screen ───────────────────────────────────────────────────────────
 export default function SurvivalGameScreen() {
-  const guard = useSwordGuard();
-  const router = useRouter();
+  const owner = usePapyrusStore(s => s.activeUserId);
   const { setId } = useLocalSearchParams<{ setId?: string }>();
-  const isVip = useMembershipStore((state) => state.tier === 'archmage');
-  const { t, language } = useI18n();
-  const { width } = useWindowDimensions();
 
   const storeQuestionSets = usePapyrusStore((s) => s.questionSets);
   const questionSets = useMemo(
@@ -123,7 +120,6 @@ export default function SurvivalGameScreen() {
     [storeQuestionSets]
   );
   const [activeSetId, setActiveSetId] = useState<string | null>(setId ?? null);
-  const [showSetPicker, setShowSetPicker] = useState(false);
 
   const currentSet = useMemo(() => {
     if (activeSetId) {
@@ -133,6 +129,21 @@ export default function SurvivalGameScreen() {
     return questionSets.find((s) => s.questions.length >= 3) ?? questionSets[0] ?? null;
   }, [activeSetId, questionSets]);
 
+  return <SurvivalSession key={owner + ':' + currentSet?.id} currentSet={currentSet}
+    questionSets={questionSets} setActiveSetId={setActiveSetId} />;
+}
+
+function SurvivalSession({ currentSet, questionSets, setActiveSetId }: {
+  currentSet: QuestionSet | null;
+  questionSets: QuestionSet[];
+  setActiveSetId: (id: string) => void;
+}) {
+  const guard = useSwordGuard();
+  const router = useRouter();
+  const isVip = useMembershipStore((state) => state.tier === 'archmage');
+  const { t, language } = useI18n();
+  const { width } = useWindowDimensions();
+  const [showSetPicker, setShowSetPicker] = useState(false);
   const questions = currentSet?.questions ?? [];
 
   // Game Loop State
@@ -156,14 +167,14 @@ export default function SurvivalGameScreen() {
   const bossHp = Math.max(0, bossMaxHp - correctAnswersCount * 10);
 
   // Score display animation
-  const scoreDisplayAnim = useRef(new Animated.Value(1)).current;
+  const [scoreDisplayAnim] = useState(() => new Animated.Value(1));
 
   // Competitors Roster: User + 3 AI Challengers
   const [competitors, setCompetitors] = useState(() => createRoster(language));
 
-  const timerAnim = useRef(new Animated.Value(1)).current;
+  const [timerAnim] = useState(() => new Animated.Value(1));
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const timeoutsRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
+  const timeoutsRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   const clearScheduledTimeouts = useCallback(() => {
     timeoutsRef.current.forEach((id) => clearTimeout(id));
@@ -199,52 +210,6 @@ export default function SurvivalGameScreen() {
     roundLocked.current = false;
     setHit(null);
     setCompetitors(createRoster(language));
-  };
-
-  useEffect(() => {
-    startNewGame();
-  }, [currentSet?.id]);
-
-  // Round Timer & Countdown
-  useEffect(() => {
-    if (isGameOver || !currentQuestion || showSetPicker || isAnswerLocked) return;
-
-    setSecondsLeft(12);
-    timerAnim.setValue(1);
-
-    const barAnim = Animated.timing(timerAnim, {
-      toValue: 0,
-      duration: 12000,
-      useNativeDriver: true,
-    });
-    barAnim.start();
-
-    if (timerRef.current) clearInterval(timerRef.current);
-
-    deadline.current = Date.now() + 12000;
-    roundLocked.current = false;
-    timerRef.current = setInterval(() => {
-      const remaining = Math.max(0, Math.ceil((deadline.current - Date.now()) / 1000));
-      setSecondsLeft(remaining);
-      if (remaining <= 0) {
-        clearInterval(timerRef.current!);
-        resolveRound(null);
-      }
-    }, 250);
-
-    return () => {
-      barAnim.stop();
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
-  }, [questionIndex, isGameOver, currentQuestion, showSetPicker, isAnswerLocked]);
-
-  const handleOptionPress = (index: number) => {
-    if (roundLocked.current || isAnswerLocked || isGameOver || !userPlayer?.hp) return;
-    if (timerRef.current) clearInterval(timerRef.current);
-    timerAnim.stopAnimation();
-    const choice = Date.now() < deadline.current ? index : null;
-    setSelectedOption(choice);
-    resolveRound(choice);
   };
 
   const resolveRound = (userChoice: number | null) => {
@@ -308,6 +273,7 @@ export default function SurvivalGameScreen() {
         setIsGameOver(true);
         setCharacterAction('victory');
       } else {
+        setSecondsLeft(12);
         setQuestionIndex((i) => i + 1);
         setSelectedOption(null);
         setIsAnswerLocked(false);
@@ -315,6 +281,49 @@ export default function SurvivalGameScreen() {
       }
     }, 1800);
   };
+
+  const handleOptionPress = (index: number, now: number) => {
+    if (roundLocked.current || isAnswerLocked || isGameOver || !userPlayer?.hp) return;
+    if (timerRef.current) clearInterval(timerRef.current);
+    timerAnim.stopAnimation();
+    const choice = now < deadline.current ? index : null;
+    setSelectedOption(choice);
+    resolveRound(choice);
+  };
+
+  const timeOut = useEffectEvent(() => resolveRound(null));
+
+  // Round Timer & Countdown
+  useEffect(() => {
+    if (isGameOver || !currentQuestion || showSetPicker || isAnswerLocked) return;
+
+    timerAnim.setValue(1);
+
+    const barAnim = Animated.timing(timerAnim, {
+      toValue: 0,
+      duration: 12000,
+      useNativeDriver: true,
+    });
+    barAnim.start();
+
+    if (timerRef.current) clearInterval(timerRef.current);
+
+    deadline.current = Date.now() + 12000;
+    roundLocked.current = false;
+    timerRef.current = setInterval(() => {
+      const remaining = Math.max(0, Math.ceil((deadline.current - Date.now()) / 1000));
+      setSecondsLeft(remaining);
+      if (remaining <= 0) {
+        clearInterval(timerRef.current!);
+        timeOut();
+      }
+    }, 250);
+
+    return () => {
+      barAnim.stop();
+      if (timerRef.current) clearInterval(timerRef.current);
+    };
+  }, [questionIndex, isGameOver, currentQuestion, showSetPicker, isAnswerLocked, timerAnim]);
 
   const timerColor = secondsLeft <= 3 ? '#EF4444' : secondsLeft <= 6 ? '#F59E0B' : CYAN;
 
@@ -457,7 +466,7 @@ export default function SurvivalGameScreen() {
                     variant={btnVariant}
                     fullWidth
                     disabled={isAnswerLocked || (userPlayer?.hp ?? 0) <= 0}
-                    onPress={() => handleOptionPress(index)}
+                    onPress={() => handleOptionPress(index, Date.now())}
                   >
                     {String.fromCharCode(65 + index)}. {option}
                   </Button>
@@ -489,7 +498,7 @@ export default function SurvivalGameScreen() {
             <View style={[styles.modalContent, { backgroundColor: DARK, borderColor: CYAN, borderWidth: 1 }]}>
               <View style={styles.modalHeader}>
                 <Text style={[typography.title, { color: '#E0F7FF' }]}>{t.survival.selectSet}</Text>
-                <Pressable accessibilityRole="button" accessibilityLabel="Đóng" onPress={() => setShowSetPicker(false)} style={styles.closeBtn}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Đóng" onPress={() => { setSecondsLeft(12); setShowSetPicker(false); }} style={styles.closeBtn}>
                   <AppIcon name="close" size={24} color="#E0F7FF" />
                 </Pressable>
               </View>
@@ -499,6 +508,7 @@ export default function SurvivalGameScreen() {
                   <Pressable
                     key={s.id}
                     onPress={() => {
+                      setSecondsLeft(12);
                       setActiveSetId(s.id);
                       setShowSetPicker(false);
                     }}

@@ -111,12 +111,13 @@ jobs:
       - name: Export production Web bundle
         env:
           APP_VARIANT: production
+          EXPO_PUBLIC_API_ORIGIN: ${{ vars.EXPO_PUBLIC_API_ORIGIN || '' }}
           EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL || '' }}
           EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_ANON_KEY || '' }}
           EXPO_PUBLIC_GIPHY_API_KEY: ${{ vars.EXPO_PUBLIC_GIPHY_API_KEY || 'Mh4EFv3xXfqWSMPOp1Jb8C9N9RCCM3yE' }}
           EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${{ vars.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY || '' }}
           EXPO_PUBLIC_SENTRY_DSN: ${{ vars.EXPO_PUBLIC_SENTRY_DSN || '' }}
-        run: npx --no-install expo export --platform web
+        run: npm run build:web
 
       - name: Package release archive & SHA-256 checksums
         env:

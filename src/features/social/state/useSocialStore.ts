@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { createSocialRefreshQueue, type SocialRefresh } from '../domain/socialRefresh';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { preferenceStorage } from '@/composition/preferences';
 import {
@@ -281,7 +282,7 @@ interface SocialStoreState {
   profilesById: Record<string, SocialUserProfile>;
   follows: FollowEdge[];
   friendRequests: FriendRequestRecord[];
-  relations: Array<{ actorId: string; targetId: string; type: UserRelationType }>;
+  relations: { actorId: string; targetId: string; type: UserRelationType }[];
   posts: SocialPostItem[];
   communities: SocialCommunityGroup[];
   conversations: MessagingConversation[];
@@ -324,7 +325,7 @@ interface SocialStoreState {
     }
   ) => Promise<boolean>;
   receiveChatDelivery: (uid: string, event: ChatDelivery) => boolean;
-  syncCloudDirectory: () => Promise<void>;
+  syncCloudDirectory: (requested?: SocialRefresh) => Promise<void>;
   loadSocialProfile: (profileId: string) => Promise<void>;
   incrementProfileView: (targetUserId: string, viewerId: string) => void;
 
@@ -652,6 +653,164 @@ export const useSocialStore = create<SocialStoreState>()(
       const getSlice = (state: SocialStoreState, uid: string): ScopedUserSlice =>
         state.userSlices[uid] ?? emptyScopedSlice(uid);
 
+      async function syncSnapshot(requested: SocialRefresh) {
+        const directory = requested === 'directory';
+        if (directory) {
+          void triggerServerPostLifecycleSweep();
+          get().migrateLegacyUserContent();
+        }
+        const revision = directory ? ++hydration : hydration;
+
+        const scope = get().activeScopeUserId;
+        if (scope === 'guest') return;
+        const previousPrivacy = get().profilesById[scope]?.privacy;
+        const pendingIds = new Set((directory ? get().chatMessages : [])
+          .filter(m => m.deliveryStatus === 'failed' || m.deliveryStatus === 'sending')
+          .map(m => m.conversationId));
+        const pendingDirectIds = (directory ? get().conversations : []).filter(c => c.kind === 'direct' && pendingIds.has(c.id)).map(c => c.id);
+        const snap = await fetchSocialHydrationSnapshot(undefined, pendingDirectIds, requested);
+        if (get().activeScopeUserId !== scope || hydration !== revision) return;
+        if (snap && snap.viewerId !== scope) return;
+        if (!snap) {
+          if (!directory) return;
+          const remote = await fetchRealProfilesDirectory(50);
+          if (get().activeScopeUserId !== scope || hydration !== revision) return;
+          set((state) => {
+            const merged = Object.fromEntries(remote.map(profile => [profile.id, profile]));
+            if (state.profilesById[scope]) merged[scope] = state.profilesById[scope];
+            return { profilesById: merged };
+          });
+          return;
+        }
+
+        if (directory && snap.relations) set({relations:snap.relations});
+        if (requested !== 'posts' && useCommunityStore.getState().owner===scope) {
+          useCommunityStore.getState().mergeCloudStories(snap.stories.filter(story=>!areUsersBlocked(scope,story.authorId,get())));
+        }
+
+        set((state) => {
+          const mergedProfiles = directory ? Object.fromEntries(snap.profiles.map(profile => [profile.id, profile]))
+            : { ...state.profilesById };
+          if (!directory) {
+            for (const profile of snap.profiles) {
+              const existing = mergedProfiles[profile.id];
+              mergedProfiles[profile.id] = existing ? { ...existing, displayName: profile.displayName, avatarUrl: profile.avatarUrl } : profile;
+            }
+          }
+          const own = state.profilesById[scope];
+          if (own) {
+            mergedProfiles[scope] = !profileWrites.has(scope) && snap.ownSettings?.id === scope && own.privacy === previousPrivacy
+              ? { ...own, privacy: { ...own.privacy, ...snap.ownSettings.privacy } }
+              : own;
+          }
+
+          if (requested === 'stories') return { profilesById: mergedProfiles };
+
+          // Merge posts by id (remote wins metadata while keeping any unsynced local posts)
+          const postMap = new Map<string, SocialPostItem>();
+          for (const lp of state.posts) {
+            if ((writes.has(lp.id) || lp.authorId === scope) && !LEGACY_FAKE_POST_IDS.has(lp.id) && !LEGACY_FAKE_USER_IDS.has(lp.authorId)) {
+              postMap.set(lp.id, lp);
+            }
+          }
+          for (const rp of snap.posts) {
+            if (writes.has(rp.id) || areUsersBlocked(scope, rp.authorId, state)) continue;
+            const prev = postMap.get(rp.id);
+            postMap.set(
+              rp.id,
+              prev
+                ? {
+                    ...prev,
+                    ...rp,
+                    // Preserve local session blob media if any
+                    mediaItems: rp.mediaItems.length > 0 ? rp.mediaItems : prev.mediaItems,
+                  }
+                : rp
+            );
+          }
+
+          const posts = [...postMap.values()].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+          if (!directory) return { profilesById: mergedProfiles, posts };
+
+          // Merge communities by slug/id
+          const commBySlug = new Map<string, SocialCommunityGroup>();
+          for (const sc of state.communities) {
+            commBySlug.set(sc.slug || sc.id, sc);
+          }
+          for (const rc of snap.communities) {
+            const prev = commBySlug.get(rc.slug || rc.id);
+            commBySlug.set(
+              rc.slug || rc.id,
+              prev
+                ? {
+                    ...prev,
+                    ...rc,
+                    avatarEmoji: prev.avatarEmoji || rc.avatarEmoji,
+                    accentColor: prev.accentColor || rc.accentColor,
+                    events: rc.events.length > 0 ? rc.events : prev.events,
+                  }
+                : rc
+            );
+          }
+
+          // Merge conversations & messages
+          const convMap = new Map<string, MessagingConversation>();
+          for (const lc of state.conversations) {
+            if (lc.kind !== 'direct' && !LEGACY_FAKE_CONV_IDS.has(lc.id) && state.chatMessages.some(m=>m.conversationId===lc.id &&
+              (m.deliveryStatus==='failed' || m.deliveryStatus==='sending'))) convMap.set(lc.id,lc);
+          }
+          for (const rc of snap.conversations) {
+            if (rc.kind==='direct' && rc.memberIds.some(id=>areUsersBlocked(scope,id,state))) continue;
+            const prev = convMap.get(rc.id);
+            convMap.set(rc.id, prev ? { ...prev, ...rc } : rc);
+          }
+
+          const msgMap = new Map<string, DirectOrGroupMessage>();
+          for (const lm of state.chatMessages) {
+            if (convMap.has(lm.conversationId) && !LEGACY_FAKE_MSG_IDS.has(lm.id)) msgMap.set(lm.id, lm);
+          }
+          for (const rm of snap.chatMessages) {
+            if (convMap.get(rm.conversationId)?.memberIds.includes(scope)) {
+              const prior = msgMap.get(rm.id);
+              if (prior?.readByIds.includes(scope) && !rm.readByIds.includes(scope)) rm.readByIds.push(scope);
+              msgMap.set(rm.id, rm);
+            }
+          }
+
+          // Merge follows & friendRequests if remote returned rows
+          const followKey = (f: FollowEdge) => `${f.followerId}->${f.followingId}`;
+          const followMap = new Map<string, FollowEdge>();
+
+          for (const rf of snap.follows) followMap.set(followKey(rf), rf);
+
+          const freqMap = new Map<string, FriendRequestRecord>();
+          for (const rfr of snap.friendRequests) {
+            freqMap.set(`${rfr.senderId}->${rfr.receiverId}`, rfr);
+          }
+
+          const unread=new Map<string,number>();
+          for (const message of msgMap.values()) {
+            if (message.senderId===scope || message.readByIds.includes(scope)) continue;
+            unread.set(message.conversationId,(unread.get(message.conversationId)??0)+1);
+          }
+          return {
+            profilesById: mergedProfiles,
+            posts,
+            communities: Array.from(commBySlug.values()),
+            conversations: Array.from(convMap.values()).map(c=>({
+              ...c, unreadByUserIds:{...c.unreadByUserIds,[scope]:unread.get(c.id)??0},
+            })),
+            chatMessages: Array.from(msgMap.values()).sort(
+              (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)
+            ),
+            follows: Array.from(followMap.values()),
+            friendRequests: Array.from(freqMap.values()),
+          };
+        });
+      }
+
+      let refreshQueue = createSocialRefreshQueue(syncSnapshot);
+
       return {
         waitForPost: id => writes.get(id) ?? Promise.resolve(false),
         chatConnection: 'connecting',
@@ -674,6 +833,8 @@ export const useSocialStore = create<SocialStoreState>()(
           const scope = userId || 'guest';
           if (get().activeScopeUserId === scope) return;
           hydration++;
+          refreshQueue.dispose();
+          refreshQueue = createSocialRefreshQueue(syncSnapshot);
           alertedMessageIds.clear();
           set((state) => {
             const previous = state.activeScopeUserId;
@@ -1043,147 +1204,7 @@ export const useSocialStore = create<SocialStoreState>()(
           return saved;
         },
 
-        syncCloudDirectory: async () => {
-          void triggerServerPostLifecycleSweep();
-          const revision = ++hydration;
-          get().migrateLegacyUserContent();
-
-          const scope = get().activeScopeUserId;
-          if (scope === 'guest') return;
-          const previousPrivacy = get().profilesById[scope]?.privacy;
-          const pendingIds = new Set(get().chatMessages
-            .filter(m => m.deliveryStatus === 'failed' || m.deliveryStatus === 'sending')
-            .map(m => m.conversationId));
-          const pendingDirectIds = get().conversations.filter(c => c.kind === 'direct' && pendingIds.has(c.id)).map(c => c.id);
-          const snap = await fetchSocialHydrationSnapshot(undefined, pendingDirectIds);
-          if (get().activeScopeUserId !== scope || hydration !== revision) return;
-          if (snap && snap.viewerId !== scope) return;
-          if (!snap) {
-            const remote = await fetchRealProfilesDirectory(50);
-            if (get().activeScopeUserId !== scope || hydration !== revision) return;
-            set((state) => {
-              const merged = Object.fromEntries(remote.map(profile => [profile.id, profile]));
-              if (state.profilesById[scope]) merged[scope] = state.profilesById[scope];
-              return { profilesById: merged };
-            });
-            return;
-          }
-
-          if (snap.relations) set({relations:snap.relations});
-          if (useCommunityStore.getState().owner===scope) {
-            useCommunityStore.getState().mergeCloudStories(snap.stories.filter(story=>!areUsersBlocked(scope,story.authorId,get())));
-          }
-
-          set((state) => {
-            const mergedProfiles = Object.fromEntries(snap.profiles.map(profile => [profile.id, profile]));
-            const own = state.profilesById[scope];
-            if (own) {
-              mergedProfiles[scope] = !profileWrites.has(scope) && snap.ownSettings?.id === scope && own.privacy === previousPrivacy
-                ? { ...own, privacy: { ...own.privacy, ...snap.ownSettings.privacy } }
-                : own;
-            }
-
-            // Merge posts by id (remote wins metadata while keeping any unsynced local posts)
-            const postMap = new Map<string, SocialPostItem>();
-            for (const lp of state.posts) {
-              if ((writes.has(lp.id) || lp.authorId === scope) && !LEGACY_FAKE_POST_IDS.has(lp.id) && !LEGACY_FAKE_USER_IDS.has(lp.authorId)) {
-                postMap.set(lp.id, lp);
-              }
-            }
-            for (const rp of snap.posts) {
-              if (writes.has(rp.id) || areUsersBlocked(scope, rp.authorId, state)) continue;
-              const prev = postMap.get(rp.id);
-              postMap.set(
-                rp.id,
-                prev
-                  ? {
-                      ...prev,
-                      ...rp,
-                      // Preserve local session blob media if any
-                      mediaItems: rp.mediaItems.length > 0 ? rp.mediaItems : prev.mediaItems,
-                    }
-                  : rp
-              );
-            }
-
-            // Merge communities by slug/id
-            const commBySlug = new Map<string, SocialCommunityGroup>();
-            for (const sc of state.communities) {
-              commBySlug.set(sc.slug || sc.id, sc);
-            }
-            for (const rc of snap.communities) {
-              const prev = commBySlug.get(rc.slug || rc.id);
-              commBySlug.set(
-                rc.slug || rc.id,
-                prev
-                  ? {
-                      ...prev,
-                      ...rc,
-                      avatarEmoji: prev.avatarEmoji || rc.avatarEmoji,
-                      accentColor: prev.accentColor || rc.accentColor,
-                      events: rc.events.length > 0 ? rc.events : prev.events,
-                    }
-                  : rc
-              );
-            }
-
-            // Merge conversations & messages
-            const convMap = new Map<string, MessagingConversation>();
-            for (const lc of state.conversations) {
-              if (lc.kind !== 'direct' && !LEGACY_FAKE_CONV_IDS.has(lc.id) && state.chatMessages.some(m=>m.conversationId===lc.id &&
-                (m.deliveryStatus==='failed' || m.deliveryStatus==='sending'))) convMap.set(lc.id,lc);
-            }
-            for (const rc of snap.conversations) {
-              if (rc.kind==='direct' && rc.memberIds.some(id=>areUsersBlocked(scope,id,state))) continue;
-              const prev = convMap.get(rc.id);
-              convMap.set(rc.id, prev ? { ...prev, ...rc } : rc);
-            }
-
-            const msgMap = new Map<string, DirectOrGroupMessage>();
-            for (const lm of state.chatMessages) {
-              if (convMap.has(lm.conversationId) && !LEGACY_FAKE_MSG_IDS.has(lm.id)) msgMap.set(lm.id, lm);
-            }
-            for (const rm of snap.chatMessages) {
-              if (convMap.get(rm.conversationId)?.memberIds.includes(scope)) {
-                const prior = msgMap.get(rm.id);
-                if (prior?.readByIds.includes(scope) && !rm.readByIds.includes(scope)) rm.readByIds.push(scope);
-                msgMap.set(rm.id, rm);
-              }
-            }
-
-            // Merge follows & friendRequests if remote returned rows
-            const followKey = (f: FollowEdge) => `${f.followerId}->${f.followingId}`;
-            const followMap = new Map<string, FollowEdge>();
-
-            for (const rf of snap.follows) followMap.set(followKey(rf), rf);
-
-            const freqMap = new Map<string, FriendRequestRecord>();
-            for (const rfr of snap.friendRequests) {
-              freqMap.set(`${rfr.senderId}->${rfr.receiverId}`, rfr);
-            }
-
-            const unread=new Map<string,number>();
-            for (const message of msgMap.values()) {
-              if (message.senderId===scope || message.readByIds.includes(scope)) continue;
-              unread.set(message.conversationId,(unread.get(message.conversationId)??0)+1);
-            }
-            return {
-              profilesById: mergedProfiles,
-              posts: Array.from(postMap.values()).sort(
-                (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
-              ),
-              communities: Array.from(commBySlug.values()),
-              conversations: Array.from(convMap.values()).map(c=>({
-                ...c, unreadByUserIds:{...c.unreadByUserIds,[scope]:unread.get(c.id)??0},
-              })),
-              chatMessages: Array.from(msgMap.values()).sort(
-                (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)
-              ),
-              follows: Array.from(followMap.values()),
-              friendRequests: Array.from(freqMap.values()),
-            };
-          });
-        },
+        syncCloudDirectory: requested => refreshQueue.request(requested),
 
         loadSocialProfile: async (profileId) => {
           if (!profileId) return;
@@ -1764,9 +1785,7 @@ export const useSocialStore = create<SocialStoreState>()(
               if (p.id !== postId) return p;
               const alreadySame = (p.reactions[reaction] ?? []).includes(userId);
               const cleanedReactions: Partial<Record<EmojiReactionType, string[]>> = {};
-              for (const [k, list] of Object.entries(p.reactions) as Array<
-                [EmojiReactionType, string[]]
-              >) {
+              for (const [k, list] of Object.entries(p.reactions) as [EmojiReactionType, string[]][]) {
                 const filtered = (list ?? []).filter((id) => id !== userId);
                 if (filtered.length > 0) cleanedReactions[k] = filtered;
               }

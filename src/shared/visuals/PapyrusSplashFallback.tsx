@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Animated, Easing, Image, Platform, StyleSheet, View } from 'react-native';
 
 const PAPYRUS_LOGO = require('../../../assets/icon-ui.webp');
@@ -17,9 +17,9 @@ export interface PapyrusSplashFallbackProps {
  * Used automatically on native devices, when Reduce Motion is enabled, or when WebGL2 is unavailable.
  */
 export function PapyrusSplashFallback({ reduceMotion = false }: PapyrusSplashFallbackProps) {
-  const morphAnim = useRef(new Animated.Value(reduceMotion ? 1 : 0)).current;
-  const ringSpin = useRef(new Animated.Value(0)).current;
-  const flarePulse = useRef(new Animated.Value(reduceMotion ? 1 : 0)).current;
+  const [morphAnim] = useState(() => new Animated.Value(reduceMotion ? 1 : 0));
+  const [ringSpin] = useState(() => new Animated.Value(0));
+  const [flarePulse] = useState(() => new Animated.Value(reduceMotion ? 1 : 0));
 
   useEffect(() => {
     if (reduceMotion) {

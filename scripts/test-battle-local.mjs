@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 
 // Keys stay in memory and this harness refuses any hosted URL.
-const config=JSON.parse(execFileSync('npx',['--offline','supabase','status','-o','json'],{encoding:'utf8',stdio:['ignore','pipe','pipe']}));
+const config=JSON.parse(execFileSync(process.env.SUPABASE_CLI || 'supabase',['status','-o','json'],{encoding:'utf8',stdio:['ignore','pipe','pipe']}));
 assert.equal(new URL(config.API_URL).hostname,'127.0.0.1');
 const opts={auth:{persistSession:false,autoRefreshToken:false}};
 const admin=createClient(config.API_URL,config.SERVICE_ROLE_KEY,opts);

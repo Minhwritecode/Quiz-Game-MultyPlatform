@@ -4,7 +4,7 @@ import { Meteor } from '@/shared/visuals/Meteor';
 import { playable } from '@/features/study/domain/gameDeck';
 import { AppIcon } from '@/shared/AppIcon';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Modal,
@@ -50,6 +50,7 @@ const METEOR_PALETTES = [
  */
 export default function RuneArcherGameScreen() {
   const guard = useSwordGuard();
+  const guardStrike = guard.strike;
   const router = useRouter();
   const { setId } = useLocalSearchParams<{ setId?: string }>();
   const reduceMotion = usePapyrusStore(s => s.reduceMotion);
@@ -80,7 +81,7 @@ export default function RuneArcherGameScreen() {
   const [gameOver, setGameOver] = useState(false);
   const [victory, setVictory] = useState(false);
 
-  const fallAnim = useRef(new Animated.Value(0)).current;
+  const [fallAnim] = useState(() => new Animated.Value(0));
   const waveResolvedRef = useRef(false);
   const spentMeteors = useRef(new Set<string>());
 
@@ -93,7 +94,7 @@ export default function RuneArcherGameScreen() {
   const scoreRef = useRef(0);
   const [session, setSession] = useState(0);
   const damage = useCallback(() => {
-    const strike = guard.strike(hpRef.current);
+    const strike = guardStrike(hpRef.current);
     setHit(strike);
     hpRef.current = strike.remaining;
     setShieldHp(hpRef.current);
@@ -104,7 +105,7 @@ export default function RuneArcherGameScreen() {
     setVictory(false);
     recordGameResult(scoreRef.current, false);
     return false;
-  }, [fallAnim, recordGameResult, guard.strike]);
+  }, [fallAnim, recordGameResult, guardStrike]);
 
   const drop = useCallback((duration: number) => {
     Animated.timing(fallAnim, { toValue: 1, duration, useNativeDriver: true }).start(({ finished }) => {
@@ -159,8 +160,8 @@ export default function RuneArcherGameScreen() {
     [deck, fallAnim, drop]
   );
 
-  useEffect(() => {
-    if (gameOver || deck.length === 0) return;
+  // Read the latest loadout and score without restarting an active falling animation.
+  const startWave = useEffectEvent(() => {
     if (wave >= Math.min(12, deck.length)) {
       setGameOver(true);
       setVictory(true);
@@ -172,13 +173,19 @@ export default function RuneArcherGameScreen() {
     setFrozenUntil(0);
     setCombatState('idle');
     spawnWave(wave);
+  });
+
+  useEffect(() => {
+    if (gameOver || deck.length === 0) return;
+    const frame = requestAnimationFrame(() => startWave());
     return () => {
+      cancelAnimationFrame(frame);
       waveResolvedRef.current = true;
       clearTimeout(nextTimer.current);
       clearTimeout(thawTimer.current);
       fallAnim.stopAnimation();
     };
-  }, [wave, gameOver, deck.length, session, activeSetId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [wave, gameOver, deck.length, session, activeSetId, fallAnim]);
 
   const fireAtMeteor = (meteor: FallingMeteor) => {
     if (waveResolvedRef.current || gameOver || meteor.shattered || spentMeteors.current.has(meteor.id)) return;

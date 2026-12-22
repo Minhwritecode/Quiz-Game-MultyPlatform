@@ -23,15 +23,15 @@ jobs:
       - name: TypeScript check
         run: npm run typecheck
       - name: Lint
-        run: npm run lint
+        run: npm run lint -- --max-warnings 0
       - name: Unit tests
         run: npm test -- --ci --coverage
       - name: Release guard tests
-        run: node --test scripts/release.test.cjs
+        run: node --test scripts/release.test.cjs scripts/test-music-search.mjs scripts/web-release.test.cjs
       - name: Architecture boundary check
         run: ./scripts/check_architecture.sh
       - name: Web build smoke test
-        run: npx --no-install expo export --platform web
+        run: npm run build:web
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -62,12 +62,18 @@ jobs:
         run: node scripts/test-inbox-moments-local.mjs
       - name: Verify social visibility and durable notifications
         run: node scripts/test-social-delivery-local.mjs
+      - name: Verify learning sync and multiplayer with disposable accounts
+        run: |
+          node scripts/test-learning-sync-local.mjs
+          node scripts/test-sync-local.mjs
+          node scripts/test-battle-local.mjs
+          node scripts/test-survival-local.mjs
       - name: Start local functions and validate auth boundaries
         run: |
           supabase functions serve > "$RUNNER_TEMP/functions.log" 2>&1 &
           ready=false
-          for attempt in $(seq 1 30); do
-            if curl --fail --silent -X OPTIONS http://127.0.0.1:54321/functions/v1/delete-account; then ready=true; break; fi
+          for attempt in $(seq 1 5); do
+            if curl --max-time 70 --fail --silent -X OPTIONS http://127.0.0.1:54321/functions/v1/delete-account; then ready=true; break; fi
             sleep 2
           done
           test "$ready" = true

@@ -12,12 +12,12 @@ export type EmojiReactionType =
   | 'bulb'
   | 'clap';
 
-export const EMOJI_REACTION_CATALOG: Array<{
+export const EMOJI_REACTION_CATALOG: {
   type: EmojiReactionType;
   emoji: string;
   label: string;
   color: string;
-}> = [
+}[] = [
   { type: 'like', emoji: '👍', label: 'Thích', color: '#3B82F6' },
   { type: 'love', emoji: '❤️', label: 'Yêu thích', color: '#EF4444' },
   { type: 'haha', emoji: '😆', label: 'Haha', color: '#F59E0B' },
@@ -386,7 +386,7 @@ export interface SocialCommunityGroup {
   pinnedPostIds: string[];
   announcements: string[];
   events: CommunityEventItem[];
-  activityLogs: Array<{ id: string; actorName: string; action: string; createdAt: string }>;
+  activityLogs: { id: string; actorName: string; action: string; createdAt: string }[];
   createdAt: string;
 }
 
@@ -517,12 +517,12 @@ export interface AdminManagedDocument {
   downloadCount: number;
   recipientUserIds: string[]; // 'all' in array means gifted to all eligible users
   recipientCommunityIds: string[];
-  giftHistory: Array<{
+  giftHistory: {
     id: string;
     targetLabel: string;
     giftedAt: string;
     expiresAt?: string | null;
-  }>;
+  }[];
   createdAt: string;
   updatedAt: string;
 }

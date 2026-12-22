@@ -11,25 +11,20 @@ module.exports = defineConfig([
       },
     },
   },
-  // Legacy compiler diagnostics remain visible. Game code is owned by the team;
-  // changing its timer/state behavior is outside this release infrastructure task.
+  // These JSX properties are native to React Three Fiber, outside the HTML DOM.
   {
-    files: [
-      'src/app/games/*.tsx',
-      'src/app/_layout.tsx',
-      'src/app/auth.tsx',
-      'src/app/battle.tsx',
-      'src/app/sync.tsx',
-      'src/app/create/generate.tsx',
-      'src/app/study/result.tsx',
-      'src/shared/*.tsx',
-      'src/shared/**/*.tsx',
-    ],
+    files: ['src/shared/Model3DCanvas.web.tsx', 'src/shared/visuals/*Canvas.web.tsx'],
     rules: {
-      'react-hooks/refs': 'warn',
-      'react-hooks/set-state-in-effect': 'warn',
-      'react-hooks/immutability': 'warn',
-      'react-hooks/purity': 'warn',
+      'react/no-unknown-property': ['error', { ignore: [
+        'args', 'attach', 'blending', 'castShadow', 'depthWrite', 'emissive', 'emissiveIntensity',
+        'flatShading', 'geometry', 'intensity', 'metalness', 'object', 'position', 'rotation',
+        'roughness', 'sizeAttenuation', 'toneMapped', 'transparent', 'vertexColors', 'visible', 'wireframe',
+      ] }],
     },
+  },
+  // Metro resolves literal asset requires inside the selected model branch.
+  {
+    files: ['src/composition/modelAssets.ts'],
+    rules: { '@typescript-eslint/no-require-imports': ['error', { allow: ['[.]glb$'] }] },
   },
 ]);

@@ -6,11 +6,11 @@ import { useRouteRefreshStore } from '@/core/state/useRouteRefreshStore';
 import { usePalette } from '@/shared/ui';
 import { radii, spacing, typography } from '@/core/theme/tokens';
 
-const ASTRAL_MORPH_ICONS: Array<{
+const ASTRAL_MORPH_ICONS: {
   icon: 'sparkles' | 'diamond-outline' | 'book-outline' | 'prism-outline';
   accent: string;
   radius: number;
-}> = [
+}[] = [
   { icon: 'sparkles', accent: '#818CF8', radius: 20 },
   { icon: 'diamond-outline', accent: '#22D3EE', radius: 28 },
   { icon: 'book-outline', accent: '#A78BFA', radius: 16 },

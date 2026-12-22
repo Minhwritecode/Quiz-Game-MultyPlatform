@@ -1,81 +1,80 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useFocusEffect } from 'expo-router';
-import { supabase } from '@/core/network/supabase';
-import { useAuthStore } from '@/core/state/useAuthStore';
+import { requestMoment, watchMoments, type MomentAction } from '@/composition/moments';
+import { feedRefresh } from './feedRefresh';
 import type { Moment } from './moments';
-
-type Action =
-  | 'feed'
-  | 'archive'
-  | 'friends'
-  | 'circle'
-  | 'publish'
-  | 'edit'
-  | 'delete'
-  | 'open'
-  | 'react'
-  | 'reply';
 
 export function useMoments(me: string) {
   const [feed, setFeed] = useState<Moment[]>([]);
   const [online, setOnline] = useState<boolean | null>(null);
   const [now, setNow] = useState(Date.now);
-  const sequence = useRef(0);
+  const reader = useRef<ReturnType<typeof feedRefresh> | null>(null);
   const request = useCallback(
-    async <T>(op: Action, input: object = {}): Promise<T> => {
-      if (!supabase || useAuthStore.getState().user?.id !== me) throw Error('account');
-      const { data, error } = await supabase.rpc('inbox_moments', { p_action: op, p_input: input });
-      if (error || useAuthStore.getState().user?.id !== me) throw Error(error?.message ?? 'account');
-      return data;
-    },
+    <T>(op: MomentAction, input: object = {}) => requestMoment<T>(me, op, input),
     [me],
   );
-  const refresh = useCallback(async () => {
-    const seq = ++sequence.current;
-    try {
-      const data = await request<Moment[]>('feed');
-      if (seq !== sequence.current) return;
-      setNow(Date.now());
-      setFeed(data);
-      setOnline(true);
-    } catch {
-      if (seq !== sequence.current) return;
-      setFeed([]);
-      setOnline(false);
-    }
-  }, [request]);
+  const refresh = useCallback(() => reader.current?.refresh() ?? Promise.resolve(), []);
 
   useFocusEffect(
     useCallback(() => {
-      const db = supabase;
       let active = true;
-      const update = () => {
-        if (active && AppState.currentState !== 'background') void refresh();
-      };
-      update();
-      const sub = db
-        ?.channel('moments:' + me)
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'moment_signals', filter: 'user_id=eq.' + me },
-          update,
-        )
-        .subscribe((status) => {
-          if (status === 'SUBSCRIBED') update();
-        });
-      const listener = AppState.addEventListener('change', (state) => {
-        if (state === 'active') update();
+      const visible = () => active && AppState.currentState !== 'background';
+      const feedReader = feedRefresh(async () => {
+        try {
+          const data = await request<Moment[]>('feed');
+          if (!active) return;
+          setNow(Date.now());
+          setFeed(data);
+          setOnline(true);
+        } catch {
+          if (!active) return;
+          setFeed([]);
+          setOnline(false);
+        }
       });
-      const timer = setInterval(update, 45000);
+      reader.current = feedReader;
+      // Subscribe first, then take a snapshot. Don't block initial display on a slow socket.
+      const fallback = setTimeout(() => {
+        if (visible()) void feedReader.refresh(false);
+      }, 450);
+      let healthy = false;
+      let lastCheck = Date.now();
+      const stop = watchMoments(
+        me,
+        (revision) => {
+          if (visible()) feedReader.invalidate(revision);
+        },
+        (connected) => {
+          if (!active || healthy === connected) return;
+          healthy = connected;
+          if (healthy) {
+            clearTimeout(fallback);
+            if (visible()) void feedReader.refresh();
+          }
+        },
+      );
+      const listener = AppState.addEventListener('change', (state) => {
+        if (active && state === 'active') {
+          setNow(Date.now());
+          void feedReader.refresh();
+        }
+      });
+      const timer = setInterval(() => {
+        if (!visible() || (healthy && Date.now() - lastCheck < 180000)) return;
+        lastCheck = Date.now();
+        void feedReader.refresh(false);
+      }, 45000);
       return () => {
         active = false;
-        sequence.current++;
+        reader.current = null;
+        feedReader.dispose();
+        clearTimeout(fallback);
         clearInterval(timer);
         listener.remove();
-        if (sub) void db?.removeChannel(sub);
+        stop();
       };
-    }, [me, refresh]),
+    }, [me, request]),
   );
   useEffect(() => {
     const next = Math.min(60000, ...feed.map((item) => Date.parse(item.expires) - now).filter((n) => n > 0));

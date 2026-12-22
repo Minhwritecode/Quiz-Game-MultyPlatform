@@ -74,7 +74,7 @@ export function NotificationBell() {
     });
     if (!groupSimilar) return visible;
     const seenGroups = new Map<string, (typeof visible)[number] & { groupedCount?: number }>();
-    const out: Array<(typeof visible)[number] & { groupedCount?: number }> = [];
+    const out: ((typeof visible)[number] & { groupedCount?: number })[] = [];
     for (const item of visible) {
       const gKey = item.groupKey || `${item.kind}:${item.actionRoute || item.title}`;
       const existing = seenGroups.get(gKey);

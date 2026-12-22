@@ -1,4 +1,5 @@
 import type { Track } from '../moments';
+import { requestAudius as request } from '@/composition/momentsAudius';
 import type { Song } from './catalog';
 
 const api = 'https://api.audius.co/v1/tracks';
@@ -81,15 +82,26 @@ function trackUrl(track: Track) {
   return api + '/' + id;
 }
 export const streamUrl = (track: Track) => trackUrl(track) + '/stream?app_name=Papyrus';
-async function request(url: string, signal: AbortSignal) {
-  const response = await fetch(url + (url.includes('?') ? '&' : '?') + 'app_name=Papyrus', { signal });
-  if (!response.ok) throw Error('Audius ' + response.status);
-  return (await response.json()).data;
-}
 export async function resolveSong(track: Track, signal: AbortSignal) {
   const song = parseTrack(await request(trackUrl(track), signal));
   if (song?.track !== track) throw Error('Unavailable');
   return song;
+}
+
+// Only public IDs go to Audius. Re-check playback access for every selection in resolveSong.
+export async function popularAudius(tracks: Track[], signal: AbortSignal): Promise<Song[]> {
+  const ids = [
+    ...new Set(tracks.filter((track) => track.startsWith('audius:') && idPattern.test(track.slice(7)))),
+  ];
+  if (!ids.length) return [];
+  const data = await request(api + '?' + ids.map((id) => 'id=' + id.slice(7)).join('&'), signal);
+  if (!Array.isArray(data)) throw Error('Audius unavailable');
+  const available = new Map<Track, Song>();
+  for (const entry of data) {
+    const song = parseTrack(entry);
+    if (song) available.set(song.track, song);
+  }
+  return ids.flatMap((id) => available.get(id) ?? []);
 }
 
 export async function discover(genre: Genre, query: string, page: number, signal: AbortSignal) {

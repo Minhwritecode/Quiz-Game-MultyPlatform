@@ -16,7 +16,7 @@ const REASON_LABELS: Record<QuestionReportItem['reason'], string> = {
   duplicate: 'Trùng lặp / mơ hồ',
 };
 
-const REPORT_TABS: Array<{ key: ModerationStatus; label: string }> = [
+const REPORT_TABS: { key: ModerationStatus; label: string }[] = [
   { key: 'open', label: 'Chờ duyệt' },
   { key: 'reviewed', label: 'Đã xử lý' },
   { key: 'dismissed', label: 'Bỏ qua' },

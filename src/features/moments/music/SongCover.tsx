@@ -1,28 +1,32 @@
 import { useEffect, useState } from 'react';
 import Svg, { Circle, Ellipse, Path } from 'react-native-svg';
 import { Image, View } from 'react-native';
-import { supabase } from '@/core/network/supabase';
 import { Wash } from '../MomentArt';
 import { themes } from '../moments';
 import type { Song } from './catalog';
-export function SongCover({ song, size = 52 }: { song: Song; size?: number }) {
+export function SongCover({
+  song,
+  size = 52,
+  loadCover,
+}: {
+  song: Song;
+  size?: number;
+  loadCover: (path: string) => Promise<string | undefined>;
+}) {
   const [cover, setCover] = useState<string>();
   const [failed, setFailed] = useState(false);
   const colors = themes[song.tone] ?? themes[5];
   useEffect(() => {
     let alive = true;
     if (song.cover?.endsWith('.jpg') && song.track.startsWith('catalog:')) {
-      void supabase?.storage
-        .from('note-covers')
-        .createSignedUrl(song.cover, 120)
-        .then(({ data }) => {
-          if (alive) setCover(data?.signedUrl);
-        });
+      void loadCover(song.cover).then((uri) => {
+        if (alive) setCover(uri);
+      });
     }
     return () => {
       alive = false;
     };
-  }, [song.cover, song.track]);
+  }, [song.cover, song.track, loadCover]);
   const uri =
     song.track.startsWith('audius:') || song.cover?.startsWith('https://i.scdn.co/') ? song.cover : cover;
   if (uri && !failed && !song.track.startsWith('audius:'))

@@ -53,12 +53,12 @@ type AdminSection =
 type DateRangeKey = '7d' | '30d' | 'all';
 type InspectorTab = 'overview' | 'status' | 'gift' | 'notify';
 
-const NAV_ITEMS: Array<{
+const NAV_ITEMS: {
   id: AdminSection;
   label: string;
   shortLabel: string;
   icon: IconName;
-}> = [
+}[] = [
   { id: 'overview', label: '1. Tổng quan Hệ thống', shortLabel: 'Tổng quan', icon: 'grid-outline' },
   { id: 'users', label: '2. Quản lý Người dùng', shortLabel: 'Người dùng', icon: 'people-outline' },
   { id: 'content', label: '3. Quản lý Bài viết & Kho đề', shortLabel: 'Nội dung', icon: 'newspaper-outline' },
@@ -195,15 +195,15 @@ export default function AdminPortalScreen() {
 
   // Question Set / VIP / Streak Gift State
   const [giftType, setGiftType] = useState<AdminGiftItem['giftType']>('question_set');
-  const [selectedSetId, setSelectedSetId] = useState<string>(seedQuestionSets[0]?.id ?? '');
-  const [customTitle, setCustomTitle] = useState('');
-  const [customDocText, setCustomDocText] = useState('');
-  const [giftMessage, setGiftMessage] = useState('');
+  const [selectedSetId] = useState<string>(seedQuestionSets[0]?.id ?? '');
+  const [customTitle] = useState('');
+  const [customDocText] = useState('');
+  const [giftMessage] = useState('');
 
   // Broadcast / Scheduled Notification State (Section 14.7)
   const [broadcastTitle, setBroadcastTitle] = useState('');
   const [broadcastBody, setBroadcastBody] = useState('');
-  const [broadcastKind, setBroadcastKind] = useState<'system' | 'update'>('system');
+  const [broadcastKind] = useState<'system' | 'update'>('system');
 
   // Sensitive Action Confirmation Modal (Section 14.9)
   const [confirmDialog, setConfirmDialog] = useState<{
@@ -2063,7 +2063,7 @@ export default function AdminPortalScreen() {
                                   { act: 'warning', label: '⚠️ Cảnh cáo' },
                                   { act: 'remove_content', label: '🗑️ Gỡ nội dung' },
                                   { act: 'account_suspension', label: '⏸️ Tạm khóa user' },
-                                ] as Array<{ act: ModerationActionKind; label: string }>
+                                ] as { act: ModerationActionKind; label: string }[]
                               ).map((btn) => (
                                 <Button
                                   key={btn.act}

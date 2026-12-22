@@ -71,6 +71,7 @@ function GenerationEditor() {
   const [csvRawText, setCsvRawText] = useState('');
   const [count, setCount] = useState(10);
   const [difficulty, setDifficulty] = useState<'Easy' | 'Balanced' | 'Challenge'>('Balanced');
+  const [generating, setGenerating] = useState(false);
   const [busy, setBusy] = useState(false);
   const [jobs, setJobs] = useState<GenerationJob[]>([]);
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
@@ -136,6 +137,7 @@ function GenerationEditor() {
     liveJobs.add(id);
     const controller = new AbortController();
     generation.current = { id, controller };
+    setGenerating(true);
     const isCurrent = () => alive() && selectedJob.current === id
       && generation.current?.controller === controller && !controller.signal.aborted;
     let requestId: string | undefined;
@@ -196,6 +198,7 @@ function GenerationEditor() {
       } finally {
         liveJobs.delete(id);
         generation.current = null;
+        if (alive()) setGenerating(false);
         await refreshJobs(owner);
       }
     }
@@ -375,7 +378,7 @@ function GenerationEditor() {
     ? { queued: 'Đang chờ', running: 'Đang tạo', partial: 'Chưa đủ câu', failed: 'Gián đoạn', completed: 'Hoàn tất', cancelled: 'Đã hủy' }
     : { queued: 'Queued', running: 'Generating', partial: 'Partial', failed: 'Interrupted', completed: 'Complete', cancelled: 'Cancelled' };
   const activeJob = queueJobs.find(job => job.id === selectedJobId);
-  const running = busy && Boolean(generation.current || activeJob?.status === 'running');
+  const running = busy && (generating || activeJob?.status === 'running');
   const failed = activeJob?.status === 'failed';
   const received = `${validCount}/${count}`;
   const status = running
@@ -658,7 +661,7 @@ function GenerationEditor() {
             { id: 'word_cloud', label: '☁️ Word Cloud' },
             { id: 'rating', label: '⭐ Đánh giá' },
             { id: 'open_text', label: '✍️ Tự luận' },
-          ] as Array<{ id: QuestionType; label: string }>
+          ] as { id: QuestionType; label: string }[]
         ).map((item) => {
           const active = (question.questionType ?? 'multiple_choice') === item.id;
           return (

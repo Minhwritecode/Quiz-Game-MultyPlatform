@@ -35,7 +35,7 @@ export function VideoCoverEditorModal({
   const [aspect, setAspect] = useState<'9:16' | '16:9' | '1:1' | '4:5'>(defaultAspect);
   const [selectedThumb, setSelectedThumb] = useState<string>(initialThumbnailUri || '');
   const [selectedSecond, setSelectedSecond] = useState<number>(0.15);
-  const [frames, setFrames] = useState<Array<{ second: number; uri: string }>>([]);
+  const [frames, setFrames] = useState<{ second: number; uri: string }[]>([]);
   const [durationSec, setDurationSec] = useState<number>(8);
   const [busy, setBusy] = useState(false);
 

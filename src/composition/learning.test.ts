@@ -38,12 +38,12 @@ type AuthState = { user: { id: string } | null; status: string };
 function setup(initialOwner: string | null = 'alice') {
   // Each test gets fresh coordinator singleton state (running/refreshVersion/notify).
   jest.resetModules();
-  const { cloudSets } = require('@/features/sync/data/cloudSets');
-  const { learningSync } = require('@/features/sync/data/learningSync');
-  const { questionSetRepository } = require('@/features/question-sets/data/persistence');
-  const { canSync, observeSyncWake } = require('@/features/sync/data/connectivity');
-  const { useAuthStore } = require('@/core/state/useAuthStore');
-  const { usePapyrusStore } = require('@/core/state/usePapyrusStore');
+  const { cloudSets } = jest.requireMock('@/features/sync/data/cloudSets');
+  const { learningSync } = jest.requireMock('@/features/sync/data/learningSync');
+  const { questionSetRepository } = jest.requireMock('@/features/question-sets/data/persistence');
+  const { canSync, observeSyncWake } = jest.requireMock('@/features/sync/data/connectivity');
+  const { useAuthStore } = jest.requireMock('@/core/state/useAuthStore');
+  const { usePapyrusStore } = jest.requireMock('@/core/state/usePapyrusStore');
   let auth: AuthState = { user: initialOwner ? { id: initialOwner } : null, status: initialOwner ? 'authenticated' : 'guest' };
   const listeners = new Set<(state: AuthState, previous: AuthState) => void>();
   const unsubscribe = jest.fn();
@@ -68,7 +68,7 @@ function setup(initialOwner: string | null = 'alice') {
   let signal: (() => void) | undefined;
   const stopSignals = jest.fn(() => { signal = undefined; });
   observeSyncWake.mockImplementation((wake: () => void) => { signal = wake; return stopSignals; });
-  const { learning } = require('./learning') as typeof import('./learning');
+  const { learning } = jest.requireActual('./learning') as typeof import('./learning');
   return {
     learning, cloudSets, learningSync, canSync, observeSyncWake, view, unsubscribe, stopSignals, listeners,
     signal: () => signal?.(),

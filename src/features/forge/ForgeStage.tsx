@@ -1,19 +1,10 @@
-import { Asset } from 'expo-asset';
-import { File } from 'expo-file-system';
-import { useEffect, useState } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { forgeAssets } from '@/composition/forgeAssets';
+import { Suspense, useEffect, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { Model3DErrorBoundary } from '@/shared/Model3DErrorBoundary';
 import { grade, qualities, type Forge } from './forge';
-import ForgeCanvas from './ForgeCanvas';
-
-async function assetUrl(moduleId: number, mime: string) {
-  const asset = Asset.fromModule(moduleId);
-  if (Platform.OS === 'web') return asset.uri;
-  const { localUri } = await asset.downloadAsync();
-  if (!localUri) throw new Error('Missing forge asset');
-  return 'data:' + mime + ';base64,' + await new File(localUri).base64();
-}
+import { ForgeCanvas } from '@/composition/gameCanvases';
 
 function FlatForge({ game }: { game: Forge }) {
   const done = game.phase === 'done';
@@ -41,10 +32,7 @@ export function ForgeStage({ game, reduced, paused, turn }: { game: Forge; reduc
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let active = true;
-    Promise.all([
-      assetUrl(require('../../../assets/models/runeforge.glb'), 'model/gltf-binary'),
-      assetUrl(require('../../../assets/models/forge-decoder.bin'), 'text/javascript'),
-    ]).then(data => { if (active) setUrls(data); }).catch(() => { if (active) setFailed(true); });
+    forgeAssets().then(data => { if (active) setUrls(data); }).catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
   }, []);
   const flat = <FlatForge game={game} />;
@@ -52,9 +40,11 @@ export function ForgeStage({ game, reduced, paused, turn }: { game: Forge; reduc
     <View pointerEvents={turn === undefined ? 'none' : 'auto'} style={{ width: '100%', aspectRatio: 1.73, backgroundColor: '#201A2E' }}>
       <Model3DErrorBoundary fallback={flat}>
         {failed || !urls.length ? flat : (
-          <ForgeCanvas model={urls[0]!} decoder={urls[1]!} phase={game.phase} marks={game.marks} turn={turn}
-            reduced={reduced} paused={paused} failed={async () => setFailed(true)}
-            dom={{ useExpoDOMWebView: false, scrollEnabled: false, style: StyleSheet.absoluteFill }} />
+          <Suspense fallback={flat}>
+            <ForgeCanvas model={urls[0]!} decoder={urls[1]!} phase={game.phase} marks={game.marks} turn={turn}
+              reduced={reduced} paused={paused} failed={async () => setFailed(true)}
+              dom={{ useExpoDOMWebView: false, scrollEnabled: false, style: StyleSheet.absoluteFill }} />
+          </Suspense>
         )}
       </Model3DErrorBoundary>
     </View>

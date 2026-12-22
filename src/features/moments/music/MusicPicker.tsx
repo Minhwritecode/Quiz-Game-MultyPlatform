@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  FlatList,
   Keyboard,
   Platform,
   Linking,
@@ -27,7 +28,9 @@ import {
   type Song,
   type Section,
 } from './catalog';
-import { catalog, findOnSpotify, shelfAction } from './library';
+import { findOnSpotify, shelfAction, signCovers } from '@/composition/momentsMusic';
+import { coverLoader, mergeSongs } from './library';
+import { useCatalog } from './useCatalog';
 import { genres } from './audius';
 import { useDiscovery } from './useAudius';
 import { ClipEditor } from './ClipEditor';
@@ -58,30 +61,34 @@ export function MusicPicker({
   const [section, setSection] = useState<Section>('Dành cho bạn');
   const [chosen, setChosen] = useState<Song>();
   const [limit, setLimit] = useState(18);
-  const [local, setLocal] = useState<Song[]>([]);
+  const [loadCover] = useState(() => coverLoader(signCovers));
   const [shelf, setShelf] = useState<Shelf>({ mine: [], popular: [] });
   const [loaded, setLoaded] = useState(false);
   const [lookup, setLookup] = useState<{ term: string; rows?: Song[]; failed?: boolean }>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const request = useRef<AbortController | null>(null);
-  const list = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const list = useRef<FlatList<Song>>(null);
   const input = query.trim(),
     link = spotifyTrack(input);
   const audius = section === 'Audius' && !link;
   const discovery = useDiscovery(audius, input);
   const results = discovery.data;
+  const catalog = useCatalog(shelf, section, input, limit, !!link);
+  const { local, special } = catalog;
   const online = lookup?.term === input ? lookup : undefined;
   useEffect(() => {
     let alive = true;
-    void Promise.allSettled([catalog(), shelfAction('list')]).then(([music, prefs]) => {
-      if (!alive) return;
-      if (music.status === 'fulfilled') setLocal(music.value);
-      if (prefs.status === 'fulfilled') setShelf(prefs.value);
-      if (music.status === 'rejected' || prefs.status === 'rejected')
-        setError('Chưa tải đủ thư viện cá nhân. Các bài có sẵn vẫn dùng được.');
-      setLoaded(true);
-    });
+    void shelfAction('list')
+      .then((prefs) => {
+        if (alive) setShelf(prefs);
+      })
+      .catch(() => {
+        if (alive) setError('Chưa tải đủ thư viện cá nhân. Các bài có sẵn vẫn dùng được.');
+      })
+      .finally(() => {
+        if (alive) setLoaded(true);
+      });
     return () => {
       alive = false;
       request.current?.abort();
@@ -89,18 +96,7 @@ export function MusicPicker({
   }, []);
   const rows = useMemo(() => {
     if (audius) return results?.rows ?? [];
-    const songs = [...local, ...bundled, ...selections];
-    const ids = new Set(songs.map((s) => s.track));
-    for (const p of shelf.mine)
-      if (!ids.has(p.track) && (p.track.startsWith('spotify:') || p.track.startsWith('audius:'))) {
-        const [title, ...artist] = p.label?.split(' · ') ?? [];
-        songs.push({
-          track: p.track,
-          title: title || (p.track.startsWith('audius:') ? 'Audius' : 'Spotify'),
-          artist: artist.join(' · '),
-          tone: 2,
-        });
-      }
+    const songs = mergeSongs([...local, ...(special ?? []), ...bundled, ...selections], shelf, section);
     if (link)
       return [
         songs.find((s) => s.track === link) ?? {
@@ -113,13 +109,13 @@ export function MusicPicker({
     const matches = selectSongs(songs, shelf, section, input);
     const found = new Set(online?.rows?.map((r) => r.track));
     return [...(online?.rows ?? []), ...matches.filter((s) => !found.has(s.track))];
-  }, [shelf, local, section, input, link, online, audius, results]);
+  }, [shelf, local, special, section, input, link, online, audius, results]);
   function reset() {
     discovery.resetPage();
     request.current?.abort();
     setLookup(undefined);
     setLimit(18);
-    list.current?.scrollTo({ y: 0, animated: false });
+    list.current?.scrollToOffset({ offset: 0, animated: false });
   }
   async function search() {
     if (!input || link) return;
@@ -201,7 +197,11 @@ export function MusicPicker({
           <AppIcon name="chevron-back" size={18} color={c.accent} />
           <Text style={{ color: c.accent, fontWeight: '600' }}>Thư viện</Text>
         </Pressable>
-        <SongCover song={chosen} size={height < 580 ? 75 : chosen.track.startsWith('audius:') ? 104 : 126} />
+        <SongCover
+          loadCover={loadCover}
+          song={chosen}
+          size={height < 580 ? 75 : chosen.track.startsWith('audius:') ? 104 : 126}
+        />
         <View style={{ gap: 4, alignItems: 'center' }}>
           <Text numberOfLines={2} style={[s.title, { fontSize: 21, color: c.ink }]}>
             {chosen.title}
@@ -368,42 +368,50 @@ export function MusicPicker({
         </ScrollView>
       )}
       {notice}
-      <ScrollView
+      <FlatList<Song>
         ref={list}
+        data={rows.slice(0, limit)}
+        initialNumToRender={9}
+        windowSize={5}
+        maxToRenderPerBatch={8}
+        keyExtractor={(song) => song.track}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 14 }}
-      >
-        {track && <Pill label="Gỡ nhạc" icon="close" action={() => onSong(null, null)} />}
-        {!!input && !audius && !link && (
-          <Pill
-            label="Tìm trên Audius"
-            icon="search"
-            action={() => {
-              Keyboard.dismiss();
-              reset();
-              setSection('Audius');
-            }}
-          />
-        )}
-        {!audius && input.length >= 2 && input.length <= 100 && !link && (
+        ListHeaderComponent={
           <>
-            {online?.failed || online?.rows?.length === 0 ? (
+            {track && <Pill label="Gỡ nhạc" icon="close" action={() => onSong(null, null)} />}
+            {!!input && !audius && !link && (
               <Pill
-                label="Tìm trong ứng dụng Spotify"
-                icon="logo-spotify"
-                action={() => external('https://open.spotify.com/search/' + encodeURIComponent(input))}
+                label="Tìm trên Audius"
+                icon="search"
+                action={() => {
+                  Keyboard.dismiss();
+                  reset();
+                  setSection('Audius');
+                }}
               />
-            ) : !online ? (
-              <Pill label="Tìm thêm trên Spotify" icon="logo-spotify" action={() => void search()} />
-            ) : !online.rows ? (
-              <ActivityIndicator color={c.accent} />
-            ) : null}
+            )}
+            {!audius && input.length >= 2 && input.length <= 100 && !link && (
+              <>
+                {online?.failed || online?.rows?.length === 0 ? (
+                  <Pill
+                    label="Tìm trong ứng dụng Spotify"
+                    icon="logo-spotify"
+                    action={() => external('https://open.spotify.com/search/' + encodeURIComponent(input))}
+                  />
+                ) : !online ? (
+                  <Pill label="Tìm thêm trên Spotify" icon="logo-spotify" action={() => void search()} />
+                ) : !online.rows ? (
+                  <ActivityIndicator color={c.accent} />
+                ) : null}
+              </>
+            )}
+            {section === 'Thịnh hành' && (
+              <Text style={muted}>Được ít nhất 5 người nghe hoặc mở trong 7 ngày qua.</Text>
+            )}
           </>
-        )}
-        {section === 'Thịnh hành' && (
-          <Text style={muted}>Được ít nhất 5 người nghe hoặc mở trong 7 ngày qua.</Text>
-        )}
-        {rows.slice(0, limit).map((song) => {
+        }
+        renderItem={({ item: song }) => {
           const saved = shelf.mine.some((p) => p.track === song.track && p.saved);
           const remote = song.track.startsWith('spotify:');
           const active = track === song.track;
@@ -423,7 +431,7 @@ export function MusicPicker({
                 onPress={() => (remote ? external(spotifyUrl(song.track), song) : setChosen(song))}
                 style={{ paddingVertical: 8 }}
               >
-                <SongCover song={song} />
+                <SongCover loadCover={loadCover} song={song} />
               </Pressable>
               <Pressable
                 accessibilityRole="button"
@@ -478,39 +486,51 @@ export function MusicPicker({
               </Pressable>
             </View>
           );
-        })}
-        {audius && (!results || results.busy) && (
-          <ActivityIndicator
-            accessibilityLabel="Đang tìm nhạc"
-            style={{ marginVertical: 20 }}
-            color={c.accent}
-          />
-        )}
-        {audius && results?.failed && <Pill label="Tải lại Audius" action={discovery.retry} />}
-        {audius && results?.more && limit >= rows.length && (
-          <Pill
-            label="Thêm bài từ Audius"
-            action={() => {
-              setLimit((l) => l + 18);
-              discovery.more();
-            }}
-          />
-        )}
-        {loaded && !rows.length && (!audius || (results && !results.busy && !results.failed)) && (
-          <Text style={[muted, { textAlign: 'center', marginVertical: 30 }]}>
-            {audius
-              ? 'Chưa tìm thấy bài có thể phát. Thử tên khác nhé.'
-              : input
-                ? 'Chưa có kết quả trong mục này.'
-                : section === 'Đã lưu'
-                  ? 'Chạm biểu tượng đánh dấu để lưu bài hát.'
-                  : section === 'Gần đây'
-                    ? 'Bài đã nghe hoặc mở sẽ hiện ở đây.'
-                    : 'Chưa đủ lượt nghe để xếp hạng.'}
-          </Text>
-        )}
-        {limit < rows.length && <Pill label="Xem thêm" action={() => setLimit((l) => l + 18)} />}
-      </ScrollView>
+        }}
+        ListFooterComponent={
+          <>
+            {catalog.loading && <ActivityIndicator color={c.accent} />}
+            {catalog.failed && <Pill label="Tải lại danh mục" action={catalog.retry} />}
+            {audius && (!results || results.busy) && (
+              <ActivityIndicator
+                accessibilityLabel="Đang tìm nhạc"
+                style={{ marginVertical: 20 }}
+                color={c.accent}
+              />
+            )}
+            {audius && results?.failed && <Pill label="Tải lại Audius" action={discovery.retry} />}
+            {audius && results?.more && limit >= rows.length && (
+              <Pill
+                label="Thêm bài từ Audius"
+                action={() => {
+                  setLimit((l) => l + 18);
+                  discovery.more();
+                }}
+              />
+            )}
+            {loaded &&
+              !catalog.loading &&
+              !catalog.failed &&
+              !rows.length &&
+              (!audius || (results && !results.busy && !results.failed)) && (
+                <Text style={[muted, { textAlign: 'center', marginVertical: 30 }]}>
+                  {audius
+                    ? 'Chưa tìm thấy bài có thể phát. Thử tên khác nhé.'
+                    : input
+                      ? 'Chưa có kết quả trong mục này.'
+                      : section === 'Đã lưu'
+                        ? 'Chạm biểu tượng đánh dấu để lưu bài hát.'
+                        : section === 'Gần đây'
+                          ? 'Bài đã nghe hoặc mở sẽ hiện ở đây.'
+                          : 'Chưa đủ lượt nghe để xếp hạng.'}
+                </Text>
+              )}
+            {(limit < rows.length || (catalog.more && !catalog.loading && !catalog.failed)) && (
+              <Pill label="Xem thêm" action={() => setLimit((l) => l + 18)} />
+            )}
+          </>
+        }
+      />
     </View>
   );
 }

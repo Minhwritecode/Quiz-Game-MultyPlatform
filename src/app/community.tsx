@@ -75,7 +75,7 @@ const QUICK_SEARCH_TOPICS = [
 
 type SearchSourceGroup = 'all' | 'press' | 'coding' | 'academic' | 'wiki';
 
-const SEARCH_SOURCE_FILTERS: Array<{ id: SearchSourceGroup; label: string }> = [
+const SEARCH_SOURCE_FILTERS: { id: SearchSourceGroup; label: string }[] = [
   { id: 'all', label: 'Tất cả nguồn' },
   { id: 'press', label: 'Thời sự & Báo chí' },
   { id: 'coding', label: 'Stack Overflow & Code' },

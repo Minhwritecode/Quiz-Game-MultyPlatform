@@ -69,7 +69,7 @@ export function formatStudyReportSummary(report: SessionAnalyticsReport): string
 
 export function buildLeaderboardCsv(
   roomCode: string,
-  players: Array<{ nickname: string; score: number }>
+  players: { nickname: string; score: number }[]
 ): string {
   const header = '"Rank","Player","Score","RoomCode"';
   const rows = players.map(

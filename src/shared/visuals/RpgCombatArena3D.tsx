@@ -1,12 +1,12 @@
 import { SpellBurst } from './SpellBurst';
 import { ArenaSky } from './ArenaSky';
 import { CombatHud, GOLEM_IMPACT, HERO_IMPACT, type RpgCombatArena3DProps, type RpgSpellElement } from './CombatHud';
-export type { RpgCombatArena3DProps, RpgSpellElement, RpgCombatState } from './CombatHud';
 import { memo, useEffect, useState } from 'react';
 import { Animated, Easing, Platform, StyleSheet, View } from 'react-native';
 import { Model3DView } from '@/shared/Model3DView';
 import { Model3DErrorBoundary } from '@/shared/Model3DErrorBoundary';
 import { radii } from '@/core/theme/tokens';
+export type { RpgCombatArena3DProps, RpgSpellElement, RpgCombatState } from './CombatHud';
 
 export const RpgCombatArena3D = memo(function RpgCombatArena3D(props: RpgCombatArena3DProps) {
   const { combatState, triggerKey = 0, bossHp = 100, bossMaxHp = 100, arenaTheme = 'colosseum',

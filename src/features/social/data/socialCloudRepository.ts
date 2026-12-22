@@ -1,5 +1,7 @@
+import type { SocialRefresh } from '../domain/socialRefresh';
+import { compareMessages, ROOM_PAGE_SIZE } from '../domain/chatHistory';
 import { storeChatMedia } from './chatMedia';
-import { Platform } from 'react-native';
+import { papyrusApi } from '@/core/network/apiOrigin';
 import { fetch } from 'expo/fetch';
 import { supabase } from '@/core/network/supabase';
 import { dispatchPendingNotificationPush } from '@/features/notifications/data/pushNotifier';
@@ -52,12 +54,6 @@ async function getAuthenticatedUserId(): Promise<string | null> {
   }
 }
 
-function papybotApiUrl(): string {
-  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.origin) {
-    return `${window.location.origin}/api/papybot`;
-  }
-  return 'https://papyrus-lyart-five.vercel.app/api/papybot';
-}
 
 type OwnDirectorySettings = Pick<SocialUserProfile['privacy'], 'isPrivateAccount' | 'showOnlineStatus'>;
 
@@ -70,7 +66,7 @@ export interface CloudSocialSnapshot {
   communities: SocialCommunityGroup[];
   conversations: MessagingConversation[];
   chatMessages: DirectOrGroupMessage[];
-  relations?: Array<{actorId:string;targetId:string;type:'block'|'mute'|'restrict'}>;
+  relations?: {actorId:string;targetId:string;type:'block'|'mute'|'restrict'}[];
   follows: FollowEdge[];
   friendRequests: FriendRequestRecord[];
 }
@@ -262,11 +258,17 @@ function mapConversation(
  * Hydrates full real-data Social Snapshot from Supabase (Posts, Stories, Communities,
  * Conversations, Messages, Follows, Friend Requests & Profiles).
  */
-export async function fetchSocialHydrationSnapshot(targetProfileId?: string, pendingDirectIds: string[] = []): Promise<CloudSocialSnapshot | null> {
+export async function fetchSocialHydrationSnapshot(
+  targetProfileId?: string,
+  pendingDirectIds: string[] = [],
+  requested: SocialRefresh = 'directory',
+): Promise<CloudSocialSnapshot | null> {
   if (!supabase) return null;
   try {
     const uid = await getAuthenticatedUserId() ?? (targetProfileId ? 'guest' : null);
     if (!uid) return null;
+    const directory = requested === 'directory' && !targetProfileId;
+    const skipped = Promise.resolve({ data: [], error: null });
 
     const [
       ownSettingsRes,
@@ -283,22 +285,34 @@ export async function fetchSocialHydrationSnapshot(targetProfileId?: string, pen
       freqsRes,
       relationsRes,
     ] = await Promise.allSettled([
-      uid === 'guest'
+      !directory || uid === 'guest'
         ? Promise.resolve({ data: null, error: null })
         : supabase.from('profiles').select('id, is_private, show_online_status').eq('id', uid).maybeSingle(),
       supabase.from('scholar_directory').select('id, display_name, avatar_url, total_score').order('total_score', { ascending: false }).limit(80),
       targetProfileId ? supabase.rpc('get_social_profile', { p_profile_id: targetProfileId }) : Promise.resolve({ data: null, error: null }),
-      (targetProfileId ? supabase.from('social_posts').select('*').eq('author_id', targetProfileId) : supabase.from('social_posts').select('*')).order('created_at', { ascending: false }).limit(targetProfileId ? 100 : 100),
-      (targetProfileId ? supabase.from('social_stories').select('*').eq('author_id', targetProfileId) : supabase.from('social_stories').select('*')).order('created_at', { ascending: false }).limit(targetProfileId ? 100 : 80),
-      supabase.from('social_communities').select('*').order('created_at', { ascending: true }).limit(40),
-      supabase.from('social_community_members').select('*').limit(300),
-      supabase.from('social_community_events').select('*').order('starts_at', { ascending: true }).limit(60),
-      supabase.from('chat_conversations').select('*, chat_conversation_members(*)').order('updated_at', { ascending: false }).limit(50),
-      supabase.from('chat_messages').select('*').order('created_at', { ascending: false }).limit(250),
-      supabase.from('social_follows').select('*').limit(300),
-      supabase.from('social_friend_requests').select('*').limit(200),
-      uid==='guest' ? Promise.resolve({data:[]}) : supabase.from('social_user_relations').select('actor_id,target_id,relation_type').eq('actor_id',uid),
+      requested === 'stories' ? skipped : (targetProfileId ? supabase.from('social_posts').select('*').eq('author_id', targetProfileId) : supabase.from('social_posts').select('*')).order('created_at', { ascending: false }).limit(100),
+      requested === 'posts' ? skipped : (targetProfileId ? supabase.from('social_stories').select('*').eq('author_id', targetProfileId) : supabase.from('social_stories').select('*')).order('created_at', { ascending: false }).limit(targetProfileId ? 100 : 80),
+      !directory ? skipped : supabase.from('social_communities').select('*').order('created_at', { ascending: true }).limit(40),
+      !directory ? skipped : supabase.from('social_community_members').select('*').limit(300),
+      !directory ? skipped : supabase.from('social_community_events').select('*').order('starts_at', { ascending: true }).limit(60),
+      !directory ? skipped : supabase.from('chat_conversations').select('*, chat_conversation_members(*), latest:chat_messages(*)')
+        .order('updated_at', { ascending: false }).limit(50)
+        .order('created_at', { referencedTable: 'latest', ascending: false })
+        .order('id', { referencedTable: 'latest', ascending: false })
+        .limit(1, { referencedTable: 'latest' }),
+      !directory ? skipped : supabase.from('chat_messages').select('*').order('created_at', { ascending: false })
+        .order('id', { ascending: false }).limit(250),
+      !directory ? skipped : supabase.from('social_follows').select('*').limit(300),
+      !directory ? skipped : supabase.from('social_friend_requests').select('*').limit(200),
+      !directory || uid==='guest' ? Promise.resolve({data:[]}) : supabase.from('social_user_relations').select('actor_id,target_id,relation_type').eq('actor_id',uid),
     ]);
+
+    // Keep the last snapshot if a feed or conversation read failed. Only a
+    // successful empty response can mean that content has been removed.
+    if (postsRes.status === 'rejected' || postsRes.value.error ||
+        storiesRes.status === 'rejected' || storiesRes.value.error ||
+        convsRes.status === 'rejected' || convsRes.value.error ||
+        msgsRes.status === 'rejected' || msgsRes.value.error) return null;
 
     const profiles: SocialUserProfile[] =
       profilesRes.status === 'fulfilled' && Array.isArray(profilesRes.value.data)
@@ -443,11 +457,11 @@ export async function fetchSocialHydrationSnapshot(targetProfileId?: string, pen
 
     const commMembersRaw =
       commMembersRes.status === 'fulfilled' && Array.isArray(commMembersRes.value.data)
-        ? (commMembersRes.value.data as Array<Record<string, unknown>>)
+        ? (commMembersRes.value.data as Record<string, unknown>[])
         : [];
     const commEventsRaw =
       commEventsRes.status === 'fulfilled' && Array.isArray(commEventsRes.value.data)
-        ? (commEventsRes.value.data as Array<Record<string, unknown>>)
+        ? (commEventsRes.value.data as Record<string, unknown>[])
         : [];
 
     const communities: SocialCommunityGroup[] =
@@ -522,6 +536,15 @@ export async function fetchSocialHydrationSnapshot(targetProfileId?: string, pen
       msgsRes.status === 'fulfilled' && Array.isArray(msgsRes.value.data)
         ? msgsRes.value.data.map(row => mapChatMessage(row, profileMap)).reverse()
         : [];
+    // Keep previews for quiet rooms outside the global search window.
+    const known = new Set(chatMessages.map(message => message.id));
+    if (convsRes.status === 'fulfilled') {
+      for (const room of convsRes.value.data ?? []) {
+        const preview = room.latest?.[0];
+        if (preview && !known.has(preview.id)) chatMessages.push(mapChatMessage(preview, profileMap));
+      }
+    }
+    chatMessages.sort(compareMessages);
     const latest = new Map(chatMessages.map(message => [message.conversationId, message]));
     const conversations =
       convsRes.status === 'fulfilled' && Array.isArray(convsRes.value.data)
@@ -984,16 +1007,19 @@ export async function markInboxRead(id:string, owner:string, timestamp:string) {
     .or('last_read_at.is.null,last_read_at.lt.' + timestamp);
 }
 
-export async function fetchOlderMessages(id:string, owner:string, before:DirectOrGroupMessage) {
-  if (!supabase || !isValidUuid(id) || !isValidUuid(before.id) || before.conversationId !== id ||
-    await getAuthenticatedUserId() !== owner) return null;
-  if (!/^\d{4}-\d{2}-\d{2}T[0-9:.+Z-]+$/.test(before.createdAt)) return null;
-  const date = before.createdAt;
-  const {data,error} = await supabase.from('chat_messages').select('*').eq('conversation_id',id)
-    .or('created_at.lt.'+date+',and(created_at.eq.'+date+',id.lt.'+before.id+')')
-    .order('created_at',{ascending:false}).order('id',{ascending:false}).limit(40);
+export async function fetchOlderMessages(id: string, owner: string, before?: DirectOrGroupMessage) {
+  if (!supabase || !isValidUuid(id) || await getAuthenticatedUserId() !== owner) return null;
+  let query = supabase.from('chat_messages').select('*').eq('conversation_id', id);
+  if (before) {
+    if (!isValidUuid(before.id) || before.conversationId !== id ||
+        !/^\d{4}-\d{2}-\d{2}T[0-9:.+Z-]+$/.test(before.createdAt)) return null;
+    const date = before.createdAt;
+    query = query.or('created_at.lt.' + date + ',and(created_at.eq.' + date + ',id.lt.' + before.id + ')');
+  }
+  const { data, error } = await query.order('created_at', { ascending: false })
+    .order('id', { ascending: false }).limit(ROOM_PAGE_SIZE);
   if (error || !data || await getAuthenticatedUserId() !== owner) return null;
-  return data.map(row=>mapChatMessage(row)).reverse();
+  return data.map(row => mapChatMessage(row)).reverse();
 }
 
 export async function persistChatMessageToSupabase(
@@ -1199,7 +1225,7 @@ export async function generatePapyAiPostSummary(post: SocialPostItem): Promise<A
   const revisionHash = `${post.updatedAt}-${post.comments.length}`;
 
   try {
-    const res = await fetch(papybotApiUrl(), {
+    const res = await fetch(papyrusApi('/api/papybot'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1249,7 +1275,7 @@ export async function askPapyAiFeedAssistant(instruction: string): Promise<{
   patch: Partial<YourAlgoConfig>;
 }> {
   try {
-    const res = await fetch(papybotApiUrl(), {
+    const res = await fetch(papyrusApi('/api/papybot'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

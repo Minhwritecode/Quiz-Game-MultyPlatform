@@ -38,11 +38,11 @@ const BUILTIN_STICKER_PACKS: StickerOrGifItem[] = [
   { id: 'gif-hug', kind: 'gif', category: 'love', title: 'Tiếp Năng Lượng', shortcode: ':cheer_up:', uri: makeAnimatedStickerDataUri('#9D174D', '#FB7185', '🤗', 'CỐ LÊN BẠN ƠI!') },
 ];
 
-export const EMOJI_PICKER_CATEGORIES: Array<{
+export const EMOJI_PICKER_CATEGORIES: {
   id: string;
   label: string;
   emojis: string[];
-}> = [
+}[] = [
     { id: 'popular', label: 'Phổ biến', emojis: ['❤️', '🔥', '😂', '👏', '💡', '🎉', '👍', '🙌', '✨', '🥰', '😮', '😢'] },
     { id: 'study', label: 'Học thuật & Code', emojis: ['📚', '💻', '🧠', '🔬', '📐', '🧬', '🏛️', '🚀', '⚡', '🎯', '📝', '🏆'] },
     { id: 'faces', label: 'Biểu cảm', emojis: ['😊', '😎', '🤓', '🤔', '🥳', '🤩', '😅', '😭', '😤', '🫡', '🤝', '🙏'] },
@@ -344,10 +344,10 @@ export async function extractVideoCoverFilmstrip(
   videoUri: string,
   aspect: '9:16' | '16:9' | '1:1' | '4:5' = '16:9',
   sampleCount = 4
-): Promise<{ frames: Array<{ second: number; uri: string }>; durationSec: number }> {
+): Promise<{ frames: { second: number; uri: string }[]; durationSec: number }> {
   const first = await captureVideoFrameAtTime(videoUri, 0.1, aspect);
   const dur = first.durationSec;
-  const frames: Array<{ second: number; uri: string }> = [{ second: 0.1, uri: first.thumbnailUri }];
+  const frames: { second: number; uri: string }[] = [{ second: 0.1, uri: first.thumbnailUri }];
   if (Platform.OS === 'web' && dur > 1.5) {
     for (let i = 1; i < sampleCount; i++) {
       const sec = Number(((dur * i) / sampleCount).toFixed(1));

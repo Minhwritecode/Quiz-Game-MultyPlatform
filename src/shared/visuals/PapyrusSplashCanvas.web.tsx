@@ -278,7 +278,7 @@ function buildParchmentMorphArrays(): MorphMeshArrays {
 function buildCosmicRibbonMorphArrays(): MorphMeshArrays {
   const ns = 56;
   const nc = 8;
-  const profile: Array<[number, number]> = [
+  const profile: [number, number][] = [
     [0.54, 0.13],
     [0.38, 0.25],
     [-0.38, 0.25],
@@ -464,7 +464,7 @@ function buildStarburstArrays(): { positions: Float32Array; indices: Uint16Array
  * Both left & right Liquid Gold turned roller finials merged into 1 single draw call.
  */
 function buildMergedFinialsArrays(): { positions: Float32Array; indices: Uint16Array } {
-  const rings: Array<[number, number]> = [
+  const rings: [number, number][] = [
     [0.055, 0.76],
     [0.145, 0.8],
     [0.162, 0.85],
@@ -501,7 +501,7 @@ function buildMergedFinialsArrays(): { positions: Float32Array; indices: Uint16A
   return { positions: new Float32Array(pos), indices: new Uint16Array(idx) };
 }
 
-const STARDUST_COORDS: Array<[number, number, number, number, boolean]> = [
+const STARDUST_COORDS: [number, number, number, number, boolean][] = [
   [-1.26, 0.58, 0.16, 0.044, true],
   [-1.08, -0.22, 0.22, 0.052, false],
   [-0.92, 0.16, -0.2, 0.032, false],
@@ -565,7 +565,7 @@ function buildMergedStardustArrays(): {
       colors[colCursor++] = rgb[2];
     }
 
-    const faces: Array<[number, number, number]> = [
+    const faces: [number, number, number][] = [
       [0, 2, 3], [0, 3, 4], [0, 4, 5], [0, 5, 2],
       [1, 3, 2], [1, 4, 3], [1, 5, 4], [1, 2, 5],
     ];

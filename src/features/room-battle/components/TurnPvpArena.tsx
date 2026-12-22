@@ -43,7 +43,7 @@ interface TurnWinner {
   isMe: boolean;
 }
 
-const TOPICS: Array<{ id: TurnTopicId; label: string; icon: string }> = [
+const TOPICS: { id: TurnTopicId; label: string; icon: string }[] = [
   { id: 'javascript', label: 'JavaScript', icon: '🟨' },
   { id: 'typescript', label: 'TypeScript', icon: '🔷' },
   { id: 'python', label: 'Python', icon: '🐍' },
@@ -54,7 +54,7 @@ const TOPICS: Array<{ id: TurnTopicId; label: string; icon: string }> = [
   { id: 'science', label: 'Khoa học', icon: '🔬' },
 ];
 
-const DIFFICULTIES: Array<{ id: TurnDifficulty; label: string; multiplier: number }> = [
+const DIFFICULTIES: { id: TurnDifficulty; label: string; multiplier: number }[] = [
   { id: 'easy', label: 'Dễ', multiplier: 1 },
   { id: 'medium', label: 'Vừa', multiplier: 1.15 },
   { id: 'hard', label: 'Khó', multiplier: 1.3 },

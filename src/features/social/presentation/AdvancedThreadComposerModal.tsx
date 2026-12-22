@@ -624,7 +624,7 @@ function ComposerInner({
 
             {showAudienceMenu ? (
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                {(Object.keys(AUDIENCE_LABELS) as Array<keyof typeof AUDIENCE_LABELS>).map((aud) => (
+                {(Object.keys(AUDIENCE_LABELS) as (keyof typeof AUDIENCE_LABELS)[]).map((aud) => (
                   <Pressable
                     key={aud}
                     onPress={() => {

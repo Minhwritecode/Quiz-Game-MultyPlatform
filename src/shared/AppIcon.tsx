@@ -119,7 +119,6 @@ import SwitchCamera from 'lucide-react-native/icons/switch-camera';
 import Tablet from 'lucide-react-native/icons/tablet';
 import Timer from 'lucide-react-native/icons/timer';
 import Trash from 'lucide-react-native/icons/trash';
-import Trash2 from 'lucide-react-native/icons/trash';
 import TrendingDown from 'lucide-react-native/icons/trending-down';
 import TrendingUp from 'lucide-react-native/icons/trending-up';
 import TriangleAlert from 'lucide-react-native/icons/triangle-exclamation-point';
@@ -298,7 +297,7 @@ const utilityIcons = {
   'text': Type,
   'time': Clock3,
   'timer': Timer,
-  'trash': Trash2,
+  'trash': Trash,
   'trash-bin': Trash,
   'trending-down': TrendingDown,
   'trending-up': TrendingUp,

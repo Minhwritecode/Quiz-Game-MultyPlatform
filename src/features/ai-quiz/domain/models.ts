@@ -41,7 +41,7 @@ export interface GenerateTopicPayload {
 export interface GenerateRagPayload {
   spaceId?: string;
   spaceName: string;
-  documents: Array<{ name: string; content: string }>;
+  documents: { name: string; content: string }[];
   prompt?: string;
   difficulty: QuizDifficulty;
   questions: number;

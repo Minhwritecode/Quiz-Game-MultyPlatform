@@ -4,6 +4,8 @@ import {
   type RealtimeBroadcastChannel,
 } from '@/composition/platform';
 
+import type { LiveKahootRoomState } from './room.api';
+
 export const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || 'supabase-realtime';
 
 export const SOCKET_EVENTS = {
@@ -38,8 +40,6 @@ export const SOCKET_EVENTS = {
   ROOM_SYNC_STATE: 'room-sync-state',
   QUIZ_ERROR: 'quiz-error',
 } as const;
-
-import type { LiveKahootRoomState } from './room.api';
 
 // Only publish the open question. Keys, explanations and individual responses stay on the host.
 export function publicRoom(room: LiveKahootRoomState) {

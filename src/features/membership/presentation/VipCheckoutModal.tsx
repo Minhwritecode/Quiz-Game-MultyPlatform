@@ -16,7 +16,7 @@ import {
 import { useMembershipStore } from '../state/useMembershipStore';
 import { useAiQuizStore } from '@/features/ai-quiz/state/useAiQuizStore';
 
-const PROVIDERS: Array<{ id: BillingProvider; label: string; icon: IconName }> = [
+const PROVIDERS: { id: BillingProvider; label: string; icon: IconName }[] = [
   { id: 'stripe', label: 'Stripe Card', icon: 'card-outline' },
   { id: 'payos', label: 'VietQR / PayOS', icon: 'qr-code-outline' },
   { id: 'iap_apple', label: 'Apple Pay / IAP', icon: 'logo-apple' },

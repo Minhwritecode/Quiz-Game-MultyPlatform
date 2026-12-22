@@ -21,6 +21,15 @@ async function spotifyToken(client, secret) {
 export default async function music(req, res) {
   res.setHeader('Cache-Control', 'private, no-store');
   const fail = (status) => res.status(status).json({ error: 'Music search unavailable' });
+  const origin = req.headers?.origin;
+  const allowed = (process.env.MUSIC_WEB_ORIGINS || '').split(',').map(value => value.trim());
+  if (origin && allowed.includes(origin)) {
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    if (req.method === 'OPTIONS') return res.status(204).end();
+  }
   if (req.method !== 'POST') return fail(405);
   const query = req.body?.query;
   if (typeof query !== 'string' || query.trim().length < 2 || query.length > 100) return fail(400);

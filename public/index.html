@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="%LANG_ISO_CODE%">
   <head>
+    <meta name="papyrus-base" content="/" />
     <meta charset="utf-8" />
     <meta http-equiv="X-UA-Compatible" content="IE=edge" />
     <meta
@@ -19,9 +20,9 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Papyrus" />
-    <link rel="manifest" href="./manifest.webmanifest" />
-    <link rel="icon" type="image/png" sizes="48x48" href="./favicon.png" />
-    <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
     <!-- The `react-native-web` recommended style reset + full dynamic viewport height for iOS Safari / PWA -->
     <style id="expo-reset">
       :root {
@@ -157,9 +158,10 @@
     <noscript>You need to enable JavaScript to run Papyrus.</noscript>
     <div id="root"></div>
     <script>
-      if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+      if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
         window.addEventListener('load', function () {
-          navigator.serviceWorker.register('./sw.js').catch(function () {});
+          const base = document.querySelector('meta[name="papyrus-base"]').content;
+          navigator.serviceWorker.register(base + 'sw.js', { scope: base }).catch(function () {});
         });
       }
     </script>

@@ -8,7 +8,7 @@ import {
   computeSplashMorphState,
 } from './splashMorphCurve';
 
-const PapyrusSplashCanvas = lazy(() => import('./PapyrusSplashCanvas.web'));
+const PapyrusSplashCanvas = lazy(async () => ({ default: (await import('@/composition/webScenes.web')).PapyrusSplashCanvas }));
 
 export interface PapyrusSplash3DProps {
   reduceMotion?: boolean;

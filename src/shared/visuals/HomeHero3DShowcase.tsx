@@ -10,12 +10,12 @@ import { Model3DErrorBoundary } from '@/shared/Model3DErrorBoundary';
 import { useIsDarkTheme, usePalette } from '@/shared/ui';
 import { radii, spacing } from '@/core/theme/tokens';
 
-const SHOWCASE_MODELS: Array<{
+const SHOWCASE_MODELS: {
   id: Model3DType;
   label: string;
   english: string;
   icon: 'sparkles' | 'school' | 'skull' | 'flame';
-}> = [
+}[] = [
   { id: 'royalScroll', label: 'Cuộn Papyrus', english: 'Papyrus scroll', icon: 'sparkles' },
   { id: 'character', label: 'Học giả 3D', english: 'Scholar', icon: 'school' },
   { id: 'bossGolem', label: 'Boss Golem', english: 'Golem', icon: 'skull' },

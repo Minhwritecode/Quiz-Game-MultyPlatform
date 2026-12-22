@@ -5,7 +5,7 @@ import type { ReactionKey, ThreadPost } from '../domain/models';
 import { Badge, Card, usePalette } from '@/shared/ui';
 import { radii, spacing, typography } from '@/core/theme/tokens';
 
-const REACTION_META: Array<{ key: ReactionKey; emoji: string; label: string }> = [
+const REACTION_META: { key: ReactionKey; emoji: string; label: string }[] = [
   { key: 'heart', emoji: '❤️', label: 'Thích' },
   { key: 'bulb', emoji: '💡', label: 'Hữu ích' },
   { key: 'fire', emoji: '🔥', label: 'Đỉnh' },

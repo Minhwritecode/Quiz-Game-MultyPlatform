@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import type { AuthVisualMode } from './AuthCosmicCanvas.web';
 import { Model3DErrorBoundary } from '../Model3DErrorBoundary';
 
-const LazyAuthCanvas = lazy(() => import('./AuthCosmicCanvas.web'));
+const LazyAuthCanvas = lazy(async () => ({ default: (await import('@/composition/webScenes.web')).AuthCosmicCanvas }));
 
 function hasWebGL(): boolean {
   if (typeof document === 'undefined') return false;

@@ -65,7 +65,7 @@ export function getEloTier(rating: number): EloTier {
 
 export type DuelCategoryId = 'general' | 'coding' | 'math' | 'science' | 'history' | 'english';
 
-export const DUEL_CATEGORIES: Array<{ id: DuelCategoryId; label: string; icon: string }> = [
+export const DUEL_CATEGORIES: { id: DuelCategoryId; label: string; icon: string }[] = [
   { id: 'coding', label: 'Lập trình', icon: '💻' },
   { id: 'general', label: 'Tổng hợp', icon: '🌐' },
   { id: 'math', label: 'Toán học', icon: '📐' },

@@ -1,7 +1,7 @@
 import { requestGeneratedQuestions } from './edgeFunctionClient';
 import { fetch } from 'expo/fetch';
-jest.mock('expo/fetch', () => ({ fetch: jest.fn() }));
 import type { GenerationRequest } from '@/core/domain/models';
+jest.mock('expo/fetch', () => ({ fetch: jest.fn() }));
 
 jest.mock('@/core/network/supabase', () => ({
   supabase: { auth: { getSession: jest.fn().mockResolvedValue({ data: { session: { access_token: 'user-jwt' } }, error: null }) } },

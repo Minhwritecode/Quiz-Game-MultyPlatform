@@ -13,14 +13,14 @@ export interface ScholarRankInfo {
   tierDescriptionVi: string;
 }
 
-const RANK_BANDS: Array<{
+const RANK_BANDS: {
   minLevel: number;
   titleVi: string;
   titleEn: string;
   badge: string;
   color: string;
   descVi: string;
-}> = [
+}[] = [
   {
     minLevel: 25,
     titleVi: 'Huyền Thoại Papyrus',

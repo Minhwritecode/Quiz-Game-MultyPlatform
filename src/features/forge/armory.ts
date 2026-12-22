@@ -16,7 +16,7 @@ const cacheSchema = z.object({
   changed: z.boolean(),
 });
 type Cache = z.infer<typeof cacheSchema>;
-export type ArmorySync = (owner: string, blades: Sword[], selection: string | null | undefined) =>
+export type ArmorySync = (owner: string, blades: Sword[], selection: string | null | undefined, known: readonly Sword[]) =>
   Promise<{ swords: Sword[]; equipped: string | null }>;
 
 export function rankOf(sword: Sword) {
@@ -63,6 +63,7 @@ export function createArmory(owner: string, storage: PreferenceStorage, cloud?: 
   let inFlight: Promise<void> | undefined;
   let selectionVersion = 0;
   let retrySync = false;
+  let syncedAt = 0;
 
   function hydrate() {
     return hydration ??= (async () => {
@@ -90,26 +91,34 @@ export function createArmory(owner: string, storage: PreferenceStorage, cloud?: 
     return task.then(() => { if (writes === task) set({ saving: false }); });
   }
 
-  async function refresh() {
+  async function refresh(ifStale = false) {
     await hydrate();
     if (!get().ready || !cloud) return;
-    if (inFlight) { retrySync = true; return inFlight; }
+    if (inFlight) {
+      if (!ifStale) retrySync = true;
+      return inFlight;
+    }
+    const { offline, changed, pending } = get();
+    if (ifStale && syncedAt && !offline && !changed && !pending.length && Date.now() - syncedAt < 30_000) return;
     const version = selectionVersion;
     const snapshot = get();
     const ids = new Set(snapshot.pending);
     set({ syncing: true });
     inFlight = (async () => {
       const remote = await cloud(owner, snapshot.swords.filter(s => ids.has(s.id)),
-        snapshot.changed ? snapshot.equipped : undefined);
+        snapshot.changed ? snapshot.equipped : undefined, snapshot.swords);
       const current = get();
-      const swords = union(current.swords, remote.swords);
+      const swords = remote.swords.length ? union(current.swords, remote.swords) : current.swords;
       const newerChoice = version !== selectionVersion;
       const choice = newerChoice ? current.equipped : remote.equipped;
+      const equipped = choice && swords.some(s => s.id === choice) ? choice : null;
+      syncedAt = Date.now();
+      const dirty = ids.size > 0 || snapshot.changed || remote.swords.length > 0 || equipped !== current.equipped;
       set({
-        swords, equipped: swords.some(s => s.id === choice) ? choice : null,
+        swords, equipped,
         changed: newerChoice, pending: current.pending.filter(id => !ids.has(id)), offline: false,
       });
-      await persist();
+      if (dirty) await persist();
     })().catch(() => set({ offline: true })).finally(() => {
       inFlight = undefined;
       set({ syncing: false });
@@ -143,5 +152,26 @@ export function createArmory(owner: string, storage: PreferenceStorage, cloud?: 
     await refresh();
   }
 
-  return { owner, store, refresh, retry, save, equip };
+  return { owner, store, refresh, refreshIfStale: () => refresh(true), retry, save, equip };
+}
+
+type Armory = ReturnType<typeof createArmory>;
+
+// Drop inactive accounts once their writes have settled. A failed local save
+// must remain in memory for retry, even when switching accounts.
+export function inventoryCache(create: (owner: string) => Armory) {
+  const inventories = new Map<string, Armory>();
+  return (owner: string) => {
+    for (const [id, entry] of inventories) {
+      if (id === owner) continue;
+      const state = entry.store.getState();
+      if (state.ready && !state.saving && !state.syncing && !state.saveFailed) inventories.delete(id);
+    }
+    let entry = inventories.get(owner);
+    if (!entry) {
+      entry = create(owner);
+      inventories.set(owner, entry);
+    }
+    return entry;
+  };
 }

@@ -1,4 +1,4 @@
-import { Platform } from 'react-native';
+import { papyrusApi } from '@/core/network/apiOrigin';
 import { supabase } from '@/core/network/supabase';
 import { extractCompleteSentences } from '@/features/scan-ocr/domain/ocrCleaner';
 import type {
@@ -12,7 +12,8 @@ export type CommunityRealtimeEvent =
   | { type: 'new-story'; story: ScholarStory };
 
 let communityChannel: any = null;
-const eventListeners = new Set<() => void>();
+type CommunityListener = (event: CommunityRealtimeEvent['type']) => void;
+const eventListeners = new Set<CommunityListener>();
 
 function ensureCommunityChannel() {
   if (!supabase) return null;
@@ -28,7 +29,7 @@ function ensureCommunityChannel() {
       if (payload?.type !== 'new-story' && payload?.type !== 'new-post') return;
       eventListeners.forEach((fn) => {
         try {
-          fn();
+          fn(payload.type);
         } catch {
           // Ignore
         }
@@ -41,7 +42,7 @@ function ensureCommunityChannel() {
 }
 
 export function subscribeCommunityRealtime(
-  onEvent: () => void
+  onEvent: CommunityListener
 ): () => void {
   eventListeners.add(onEvent);
   ensureCommunityChannel();
@@ -162,12 +163,6 @@ function stripAccents(str: string): string {
     .toLowerCase();
 }
 
-function getSearchApiEndpoint(params: string): string {
-  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.origin) {
-    return `${window.location.origin}/api/search?${params}`;
-  }
-  return `https://papyrus-lyart-five.vercel.app/api/search?${params}`;
-}
 
 function ensureArticleThumbnail(it: DailyKnowledgeArticle, query = ''): DailyKnowledgeArticle {
   const thumb =
@@ -190,7 +185,7 @@ export async function fetchDailyUpdatedKnowledgeFeed(
 ): Promise<DailyKnowledgeArticle[]> {
   try {
     const qs = forceFresh ? `mode=trending&fresh=1&_t=${Date.now()}` : 'mode=trending';
-    const res = await fetch(getSearchApiEndpoint(qs));
+    const res = await fetch(papyrusApi('/api/search') + '?' + qs);
     if (res.ok) {
       const json = (await res.json()) as { items?: DailyKnowledgeArticle[] };
       if (Array.isArray(json.items) && json.items.length > 0) {
@@ -208,7 +203,7 @@ export async function fetchDailyUpdatedKnowledgeFeed(
   const devToPromise = fetch('https://dev.to/api/articles?per_page=6&top=1')
     .then(async (res) => {
       if (!res.ok) return;
-      const arr = (await res.json()) as Array<{
+      const arr = (await res.json()) as {
         id: number;
         title: string;
         description: string;
@@ -217,7 +212,7 @@ export async function fetchDailyUpdatedKnowledgeFeed(
         social_image?: string | null;
         tag_list?: string[];
         readable_publish_date?: string;
-      }>;
+      }[];
       if (!Array.isArray(arr)) return;
       arr.forEach((item) => {
         if (!item.title || UNSAFE_CONTENT_RE.test(item.title)) return;
@@ -241,7 +236,7 @@ export async function fetchDailyUpdatedKnowledgeFeed(
     .then(async (res) => {
       if (!res.ok) return;
       const json = (await res.json()) as {
-        results?: Array<{
+        results?: {
           id: number;
           title?: string;
           summary?: string;
@@ -249,7 +244,7 @@ export async function fetchDailyUpdatedKnowledgeFeed(
           image_url?: string | null;
           news_site?: string;
           published_at?: string;
-        }>;
+        }[];
       };
       for (const sp of json.results ?? []) {
         if (!sp.title || !sp.url || UNSAFE_CONTENT_RE.test(sp.title)) continue;
@@ -275,7 +270,7 @@ export async function fetchDailyUpdatedKnowledgeFeed(
     .then(async (res) => {
       if (!res.ok) return;
       const data = (await res.json()) as {
-        hits?: Array<{ objectID: string; title?: string; url?: string; author?: string; points?: number }>;
+        hits?: { objectID: string; title?: string; url?: string; author?: string; points?: number }[];
       };
       for (const h of data.hits ?? []) {
         if (!h.title || UNSAFE_CONTENT_RE.test(h.title)) continue;
@@ -300,7 +295,7 @@ export async function fetchDailyUpdatedKnowledgeFeed(
     .then(async (res) => {
       if (!res.ok) return;
       const data = (await res.json()) as {
-        items?: Array<{
+        items?: {
           question_id: number;
           title?: string;
           link?: string;
@@ -308,7 +303,7 @@ export async function fetchDailyUpdatedKnowledgeFeed(
           answer_count?: number;
           score?: number;
           body?: string;
-        }>;
+        }[];
       };
       for (const q of data.items ?? []) {
         const cleanTitle = stripHtmlTags(q.title || '');
@@ -358,7 +353,7 @@ export async function searchAcademicKnowledgeLive(
   const encoded = encodeURIComponent(clean);
 
   try {
-    const res = await fetch(getSearchApiEndpoint(`q=${encoded}`), { signal });
+    const res = await fetch(papyrusApi('/api/search') + `?q=${encoded}`, { signal });
     if (res.ok) {
       const data = (await res.json()) as { items?: DailyKnowledgeArticle[] };
       if (Array.isArray(data.items) && data.items.length > 0) {
@@ -446,14 +441,14 @@ export async function searchAcademicKnowledgeLive(
     .then(async (res) => {
       if (!res.ok) return;
       const data = (await res.json()) as {
-        hits?: Array<{
+        hits?: {
           objectID: string;
           title?: string;
           url?: string;
           author?: string;
           points?: number;
           created_at?: string;
-        }>;
+        }[];
       };
       for (const h of data.hits ?? []) {
         if (!h.title || UNSAFE_CONTENT_RE.test(h.title)) continue;
@@ -477,13 +472,13 @@ export async function searchAcademicKnowledgeLive(
     .then(async (res) => {
       if (!res.ok) return;
       const json = (await res.json()) as {
-        results?: Array<{
+        results?: {
           id: string;
           title?: string;
           publication_year?: number;
           cited_by_count?: number;
           doi?: string;
-        }>;
+        }[];
       };
       for (const w of json.results ?? []) {
         if (!w.title || UNSAFE_CONTENT_RE.test(w.title)) continue;
@@ -507,7 +502,7 @@ export async function searchAcademicKnowledgeLive(
     .then(async (res) => {
       if (!res.ok) return;
       const data = (await res.json()) as {
-        items?: Array<{
+        items?: {
           question_id: number;
           title?: string;
           link?: string;
@@ -515,7 +510,7 @@ export async function searchAcademicKnowledgeLive(
           answer_count?: number;
           score?: number;
           body?: string;
-        }>;
+        }[];
       };
       for (const q of data.items ?? []) {
         const cleanTitle = stripHtmlTags(q.title || '');

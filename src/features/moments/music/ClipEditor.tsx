@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { useAudiusSong } from './useAudius';
 import { streamUrl } from './audius';
 import { usePlaybackWindow } from './usePlaybackWindow';
-import { supabase } from '@/core/network/supabase';
+import { songAudio, songPeaks } from '@/composition/momentsMusic';
 import { AudiusCredit, Pill, s, tracks, useInk } from '../MomentUI';
 import { type LocalTrack } from '../moments';
 import { clipStart, formatTime, type Clip, type Song } from './catalog';
@@ -20,19 +20,26 @@ export function ClipEditor({
   onPlay: (verified?: Song) => void;
 }) {
   const c = useInk();
+  const [peaks, setPeaks] = useState<number[]>();
   const [url, setUrl] = useState<string>();
   const [retry, setRetry] = useState(0);
   const audius = song.track.startsWith('audius:');
   const verified = useAudiusSong(song.track);
   const local = tracks[song.track as LocalTrack];
   useEffect(() => {
-    if (audius || local || !supabase) return;
+    if (audius || local) return;
     let alive = true;
-    void supabase.storage
-      .from('note-music')
-      .createSignedUrl(song.track.slice(8) + '.mp3', 120)
-      .then(({ data }) => {
-        if (alive) setUrl(data?.signedUrl ?? '');
+    void songPeaks(song.track)
+      .then((value) => {
+        if (alive) setPeaks(value);
+      })
+      .catch(() => undefined);
+    void songAudio(song.track)
+      .then((value) => {
+        if (alive) setUrl(value);
+      })
+      .catch(() => {
+        if (alive) setUrl('');
       });
     return () => {
       alive = false;
@@ -76,7 +83,7 @@ export function ClipEditor({
   return (
     <Segment
       source={local?.file ?? url!}
-      peaks={song.peaks}
+      peaks={song.peaks ?? peaks}
       initial={initial}
       adjustable={!local}
       choose={choose}

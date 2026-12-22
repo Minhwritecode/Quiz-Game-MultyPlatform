@@ -24,7 +24,7 @@ export type {
 
 export function evaluateQuizDraftModeration(
   title: string,
-  questions: Array<{ question: string; options: string[]; correctAnswer: number }>
+  questions: { question: string; options: string[]; correctAnswer: number }[]
 ): DraftModerationGateResult {
   const issues: string[] = [];
   let score = 100;

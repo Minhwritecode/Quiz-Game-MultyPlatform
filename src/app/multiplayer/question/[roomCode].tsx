@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { AppIcon } from '@/shared/AppIcon';
-import { ClassicStudyTheme, Badge, Card, Screen, TopBar, usePalette } from '@/shared/ui';
+import { ClassicStudyTheme, Card, Screen, TopBar, usePalette } from '@/shared/ui';
 import { radii, spacing, typography } from '@/core/theme/tokens';
 import { gameApi } from '@/composition/platform';
 import { socket, SOCKET_EVENTS } from '@/features/multiplayer/services/socket';
@@ -88,7 +88,7 @@ function QuestionContent() {
 
   useEffect(() => {
     const initial = setTimeout(() => void fetchQuestion(), 0);
-    return () => { clearTimeout(initial); fetchId.current++; round.current = -1; };
+    return () => { clearTimeout(initial); fetchId.current += 1; round.current = -1; };
   }, [fetchQuestion]);
 
   useEffect(() => {

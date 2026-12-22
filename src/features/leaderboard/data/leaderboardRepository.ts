@@ -30,7 +30,7 @@ const TOPIC_KEYWORDS: Record<LeaderboardTopic, string> = {
 
 const AVATARS = ['🏆', '🥈', '🥉', '⭐', '⚡', '🎯', '🔥', '💫', '🌟', '✨'];
 
-const COMMUNITY_BENCHMARK: Array<Omit<LeaderboardEntry, 'scoreLabel'>> = [
+const COMMUNITY_BENCHMARK: Omit<LeaderboardEntry, 'scoreLabel'>[] = [
   { id: 'b1', rank: 1, name: 'Linh Nguyễn', score: 14500, gamesPlayed: 24, streak: 12, avatar: '🏆', isMe: false, topic: 'math' },
   { id: 'b2', rank: 2, name: 'Minh Trần', score: 12800, gamesPlayed: 19, streak: 9, avatar: '🥈', isMe: false, topic: 'physics' },
   { id: 'b3', rank: 3, name: 'An Phạm', score: 11200, gamesPlayed: 17, streak: 7, avatar: '🥉', isMe: false, topic: 'chemistry' },
@@ -243,7 +243,7 @@ export async function fetchFriendsLeaderboard(params: {
             .order('created_at', { ascending: false })
             .limit(30);
 
-          for (const d of (duels ?? []) as Array<{ challenger_id?: string | null; opponent_id?: string | null }>) {
+          for (const d of (duels ?? []) as { challenger_id?: string | null; opponent_id?: string | null }[]) {
             if (d.challenger_id && d.challenger_id !== uid) opponentIds.add(d.challenger_id);
             if (d.opponent_id && d.opponent_id !== uid) opponentIds.add(d.opponent_id);
           }

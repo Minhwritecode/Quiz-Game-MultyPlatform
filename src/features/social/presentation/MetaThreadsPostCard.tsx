@@ -132,9 +132,9 @@ export const MetaThreadsPostCard = memo(function MetaThreadsPostCard({
   isFollowingAuthor: boolean;
   profilesById: Record<string, SocialUserProfile>;
   graph: SocialGraphSnapshot;
-  collections: Array<{ id: string; name: string; coverEmoji: string }>;
-  conversations: Array<{ id: string; title: string; kind: string }>;
-  communities: Array<{ id: string; name: string }>;
+  collections: { id: string; name: string; coverEmoji: string }[];
+  conversations: { id: string; title: string; kind: string }[];
+  communities: { id: string; name: string }[];
   onToggleFollow: (targetId: string) => void;
   onReactPost: (postId: string, reaction: EmojiReactionType) => void;
   onTogglePureRepost: (postId: string) => void;
@@ -217,7 +217,7 @@ export const MetaThreadsPostCard = memo(function MetaThreadsPostCard({
   // Compute user's active reaction & total count
   let myReaction: EmojiReactionType | null = null;
   let totalReactions = 0;
-  const activeEmojis: Array<{ type: EmojiReactionType; emoji: string; count: number }> = [];
+  const activeEmojis: { type: EmojiReactionType; emoji: string; count: number }[] = [];
   for (const meta of EMOJI_REACTION_CATALOG) {
     const arr = post.reactions[meta.type] ?? [];
     if (arr.length > 0) {

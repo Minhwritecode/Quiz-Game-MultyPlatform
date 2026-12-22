@@ -57,3 +57,24 @@ test('server search validates login, passes only metadata and honors provider er
   limited = true;
   assert.equal((await run()).code, 429);
 });
+
+test('music preflight allows only configured web origins', async t => {
+  const previous = process.env.MUSIC_WEB_ORIGINS;
+  process.env.MUSIC_WEB_ORIGINS = 'https://example.test, https://pages.test';
+  t.after(() => {
+    if (previous === undefined) delete process.env.MUSIC_WEB_ORIGINS;
+    else process.env.MUSIC_WEB_ORIGINS = previous;
+  });
+  for (const origin of ['https://pages.test', 'https://pages.test.invalid']) {
+    const headers = {};
+    const res = {
+      setHeader(k, v) { headers[k] = v; },
+      status(code) { this.code = code; return this; },
+      end() {}, json() {},
+    };
+    await music({ method: 'OPTIONS', headers: { origin } }, res);
+    const allowed = origin === 'https://pages.test';
+    assert.equal(res.code, allowed ? 204 : 405);
+    assert.equal(headers['Access-Control-Allow-Origin'], allowed ? origin : undefined);
+  }
+});

@@ -32,7 +32,7 @@ export default function HostRoomScreen() {
   const { roomCode } = useLocalSearchParams<{ roomCode: string }>();
 
   const [room, setRoom] = useState<RoomData | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [, setIsLoading] = useState(true);
   const [maxPlayers, setMaxPlayers] = useState(6);
   const [timePerQuestion, setTimePerQuestion] = useState(20);
   const [readTimeSec, setReadTimeSec] = useState<0 | 3 | 5 | 10>(3);

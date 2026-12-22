@@ -1,3 +1,4 @@
+import { papyrusApi } from '@/core/network/apiOrigin';
 import { Platform } from 'react-native';
 import { supabase } from '@/core/network/supabase';
 import { preferenceStorage } from '@/features/preferences/data/storage';
@@ -431,7 +432,7 @@ export async function isPlatformPasskeyAvailable(): Promise<boolean> {
 
 async function fetchWebAuthnApi(body: Record<string, unknown>): Promise<Record<string, any> | null> {
   try {
-    const res = await fetch('/api/webauthn', {
+    const res = await fetch(papyrusApi('/api/webauthn'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),

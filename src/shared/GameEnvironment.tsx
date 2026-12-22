@@ -1,5 +1,5 @@
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
-import React, { ReactNode, memo, useEffect, useRef, useState } from 'react';
+import React, { ReactNode, memo, useEffect, useState } from 'react';
 import { Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppIcon } from '@/shared/AppIcon';
@@ -35,8 +35,8 @@ const FloatingOrb = memo(function FloatingOrb({
   duration: number;
   reduceMotion: boolean;
 }) {
-  const anim = useRef(new Animated.Value(0)).current;
-  const opacityAnim = useRef(new Animated.Value(0.45)).current;
+  const [anim] = useState(() => new Animated.Value(0));
+  const [opacityAnim] = useState(() => new Animated.Value(0.45));
 
   useEffect(() => {
     if (reduceMotion) {
@@ -99,8 +99,8 @@ const StarParticle = memo(function StarParticle({
   delay: number;
   reduceMotion: boolean;
 }) {
-  const floatAnim = useRef(new Animated.Value(0)).current;
-  const opacityAnim = useRef(new Animated.Value(reduceMotion ? 0.5 : 0)).current;
+  const [floatAnim] = useState(() => new Animated.Value(0));
+  const [opacityAnim] = useState(() => new Animated.Value(reduceMotion ? 0.5 : 0));
 
   useEffect(() => {
     if (reduceMotion) {
@@ -161,7 +161,7 @@ const CandleFlicker = memo(function CandleFlicker({
   top: number;
   reduceMotion: boolean;
 }) {
-  const flicker = useRef(new Animated.Value(0.8)).current;
+  const [flicker] = useState(() => new Animated.Value(0.8));
 
   useEffect(() => {
     if (reduceMotion) {
@@ -209,7 +209,7 @@ const CandleFlicker = memo(function CandleFlicker({
 
 /** Game 1: Đỉnh Tháp Hư Không (Celestial Spire) */
 const CelestialSpireBackdrop = memo(function CelestialSpireBackdrop({ reduceMotion }: { reduceMotion: boolean }) {
-  const pulseAnim = useRef(new Animated.Value(0.6)).current;
+  const [pulseAnim] = useState(() => new Animated.Value(0.6));
   useEffect(() => {
     if (reduceMotion) {
       pulseAnim.setValue(0.65);

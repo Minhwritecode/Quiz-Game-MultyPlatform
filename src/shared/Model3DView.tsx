@@ -33,7 +33,11 @@ interface Model3DViewProps {
   bossHeat?: 0 | 1 | 2;
 }
 
-export function Model3DView({
+export function Model3DView(props: Model3DViewProps) {
+  return <ModelInstance key={props.model} {...props} />;
+}
+
+function ModelInstance({
   model,
   style,
   height = 240,
@@ -51,8 +55,6 @@ export function Model3DView({
 
   useEffect(() => {
     let active = true;
-    setModelDataUri(null);
-    setLoadError(false);
 
     loadModelDataUri(model)
       .then((uri) => {

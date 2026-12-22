@@ -262,7 +262,7 @@ export async function listAllUsersForAdmin(): Promise<AdminUserSummary[]> {
     // Non-fatal
   }
 
-  for (const cu of overview.users as Array<Record<string, unknown>>) {
+  for (const cu of overview.users as Record<string, unknown>[]) {
     const id = String(cu.id ?? '');
     if (!id) continue;
     const prev = byId.get(id);
@@ -290,7 +290,7 @@ export async function listAllUsersForAdmin(): Promise<AdminUserSummary[]> {
       p_offset: 0,
     });
     if (!error && Array.isArray(data)) {
-      for (const row of data as Array<Record<string, unknown>>) {
+      for (const row of data as Record<string, unknown>[]) {
         const id = String(row.user_id ?? '');
         if (!id) continue;
         const prev = byId.get(id);
@@ -361,7 +361,7 @@ export async function broadcastAdminNotificationToCloud(input: {
 }): Promise<{ stored: boolean; push: { sent: number; queued: number; error?: string }; error?: string }> {
   if (!supabase) return { stored: false, push: { sent: 0, queued: 0 }, error: 'Supabase chưa được cấu hình.' };
   try {
-    const { data, error } = await supabase.rpc('publish_admin_notification', {
+    const { error } = await supabase.rpc('publish_admin_notification', {
       p_user_id: input.recipientId === 'all' ? null : input.recipientId,
       p_kind: input.kind,
       p_title: input.title,
@@ -443,7 +443,7 @@ export function mapRealtimeCloudNotification(row: Record<string, unknown>): Clou
 }
 
 export async function fetchCloudGiftsForCurrentUser(): Promise<
-  Array<{
+  {
     id: string;
     recipientId: string;
     recipientName: string;
@@ -454,7 +454,7 @@ export async function fetchCloudGiftsForCurrentUser(): Promise<
     documentText?: string;
     claimed: boolean;
     createdAt: string;
-  }>
+  }[]
 > {
   if (!supabase) return [];
   try {

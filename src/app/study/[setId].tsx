@@ -3,7 +3,7 @@ import { randomUUID } from 'expo-crypto';
 import { AppIcon } from '@/shared/AppIcon';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { AnswerGate, canAdvance, keepsProgress } from '@/features/study/domain/sessionPolicy';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ClassicStudyTheme, Badge, Button, Card, ProgressBar, Screen, TopBar, usePalette } from '@/shared/ui';
 import { useAssistantUiStore } from '@/core/state/useAssistantUiStore';
@@ -79,7 +79,7 @@ function StudySession({ owner }: { owner?: string }) {
     return () => clearTimeout(timer);
   }, [levelUpMessage]);
   const effectiveQuestions = activeQuestions.length > 0 ? activeQuestions : questionSet?.questions ?? [];
-  const question = useMemo(() => effectiveQuestions[index], [index, effectiveQuestions]);
+  const question = effectiveQuestions[index];
 
   useEffect(() => {
     let active = true;

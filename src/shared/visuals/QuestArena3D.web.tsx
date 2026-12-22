@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { usePapyrusStore } from '@/core/state/usePapyrusStore';
 import { QuestArena3DFallback } from './QuestArenaFallback';
 
-const QuestArenaCanvas = lazy(() => import('./QuestArenaCanvas.web'));
+const QuestArenaCanvas = lazy(async () => ({ default: (await import('@/composition/webScenes.web')).QuestArenaCanvas }));
 
 function supportsWebGL2() {
   if (typeof document === 'undefined') return false;

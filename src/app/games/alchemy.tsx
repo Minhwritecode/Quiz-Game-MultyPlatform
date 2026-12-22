@@ -4,10 +4,10 @@ import { HealthBar } from '@/shared/visuals/HealthBar';
 import { alchemyGroups } from '@/features/study/domain/gameDeck';
 import { AppIcon } from '@/shared/AppIcon';
 import { useRouter } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Badge, Button, Card, Screen, TopBar } from '@/shared/ui';
-import AlchemyCanvas from '@/features/alchemy/AlchemyCanvas';
+import { AlchemyCanvas } from '@/composition/gameCanvases';
 import { brew, brewScore, mastered, metals, names } from '@/features/alchemy/recipe';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Model3DErrorBoundary } from '@/shared/Model3DErrorBoundary';
@@ -19,19 +19,21 @@ import { sfx } from '@/core/audio/sfx';
 import { radii, spacing, typography } from '@/core/theme/tokens';
 
 export default function AlchemySorterGameScreen() {
+  const owner = usePapyrusStore(s => s.activeUserId);
+  const storeSets = usePapyrusStore((s) => s.questionSets);
+
+  const groups = useMemo(() => alchemyGroups(storeSets.length ? storeSets : seedQuestionSets), [storeSets]);
+  return <AlchemyRound key={owner + ':' + (groups.length >= 3)} groups={groups} />;
+}
+
+function AlchemyRound({ groups }: { groups: ReturnType<typeof alchemyGroups> }) {
+  const recordGameResult = usePapyrusStore((s) => s.recordGameResult);
   const { width } = useWindowDimensions();
   const guard = useSwordGuard();
   const router = useRouter();
-  const storeSets = usePapyrusStore((s) => s.questionSets);
-  const recordGameResult = usePapyrusStore((s) => s.recordGameResult);
-
-  const groups = useMemo(() => alchemyGroups(storeSets.length ? storeSets : seedQuestionSets), [storeSets]);
   const insets = useSafeAreaInsets();
   const [round, setRound] = useState(() => brew(groups, 0));
   const { deck, triad, target } = round;
-  useEffect(() => {
-    if (!deck.length && groups.length >= 3) setRound(brew(groups, 0));
-  }, [deck.length, groups]);
   const [flat, setFlat] = useState(false);
   const [fills, setFills] = useState([0, 0, 0]);
   const [hint, setHint] = useState(false);
@@ -196,14 +198,16 @@ export default function AlchemySorterGameScreen() {
               {flat ? (
                 fallback
               ) : (
-                <AlchemyCanvas
-                  levels={fills.map((n) => n / target)}
-                  hit={hit}
-                  correct={!!feedback?.ok}
-                  reduced={reduceMotion}
-                  failed={async () => setFlat(true)}
-                  dom={{ useExpoDOMWebView: false, scrollEnabled: false, style: StyleSheet.absoluteFill }}
-                />
+                <Suspense fallback={fallback}>
+                  <AlchemyCanvas
+                    levels={fills.map((n) => n / target)}
+                    hit={hit}
+                    correct={!!feedback?.ok}
+                    reduced={reduceMotion}
+                    failed={async () => setFlat(true)}
+                    dom={{ useExpoDOMWebView: false, scrollEnabled: false, style: StyleSheet.absoluteFill }}
+                  />
+                </Suspense>
               )}
             </Model3DErrorBoundary>
           </View>
