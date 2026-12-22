@@ -6,7 +6,7 @@
     "extra": {
       "eas": { "projectId": "f4872061-8848-48a7-9d26-a1dbec552c6b" }
     },
-    "version": "3.1.0",
+    "version": "3.2.0",
     "orientation": "default",
     "scheme": "papyrus",
     "userInterfaceStyle": "automatic",
@@ -19,8 +19,8 @@
     "newArchEnabled": true,
     "plugins": [
       "expo-router",
-      ["expo-image-picker", {"cameraPermission": "Allow Papyrus to scan your study notes and capture Instants.", "photosPermission": "Allow Papyrus to read selected study material and photos for Instants.", "microphonePermission": false}],
-      ["expo-camera", {"cameraPermission": "Allow Papyrus to scan your study notes and capture Instants.", "microphonePermission": false, "recordAudioAndroid": false}],
+      ["expo-image-picker", {"cameraPermission": "Allow Papyrus to scan room QR codes and study notes, and capture Instants.", "photosPermission": "Allow Papyrus to read selected study material and photos for Instants.", "microphonePermission": false}],
+      ["expo-camera", {"cameraPermission": "Allow Papyrus to scan room QR codes and study notes, and capture Instants.", "microphonePermission": false, "recordAudioAndroid": false}],
       ["expo-audio", {"microphonePermission": false, "recordAudioAndroid": false, "enableBackgroundPlayback": false}],
       "expo-sqlite",
       "expo-secure-store"
@@ -33,10 +33,12 @@
       "output": "single"
     },
     "android": {
-      "package": "com.papyrus.app"
+      "versionCode": 30200,
+      "package": "com.papyrus.quizclash"
     },
     "ios": {
-      "bundleIdentifier": "com.papyrus.app"
+      "buildNumber": "30200",
+      "bundleIdentifier": "com.papyrus.quizclash"
     }
   }
 }

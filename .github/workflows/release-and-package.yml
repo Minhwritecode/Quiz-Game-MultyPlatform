@@ -136,34 +136,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
-          OWNER_RAW: ${{ github.repository_owner }}
         run: |
-          OWNER_LOWER=$(echo "${OWNER_RAW}" | tr '[:upper:]' '[:lower:]')
-          VERSION_NUM="${RELEASE_TAG#v}"
-          cat <<EOF > release-notes.md
-          ## Papyrus ${RELEASE_TAG}
-
-          **From Ancient Scroll to AI Power** — Cross-platform AI Study Studio, 3D Gamified Quiz Arena, Real-Time Multiplayer & Academic Social Network.
-
-          ### Highlights in ${RELEASE_TAG}
-          - **Warm Paper & Egyptian Ink Design System**: Glare-free, mobile-first responsive interface across iOS, Android, and Web with Light/Dark theme support, tactile pull-to-refresh, and distinct navigation loaders vs. offline skeletons.
-          - **Social Threads, Study Communities & Dedicated Messaging**: Connected multi-part Threads, public/private Study Communities with RBAC roles and events, Dedicated Messaging Center (\`/messages\`), Full Post Editor (media, polls, quizzes, code, debates), GIPHY GIF/Sticker integration, custom video cover frame selection, and Supabase Cloud Storage (papyrus-media) for persistent covers & story videos.
-          - **24-Hour Grouped Stories, Luminous Avatar Rings & Viewer Analytics**: Per-author 9:16 Stories with thin luminous glowing avatar rings, slide flipping, viewer & reaction tracking, cloud-persisted full-length video playback, strict 24-hour feed expiration, and Profile Story Pinning.
-          - **Instant Press, Study & Research Search Engine**: Keystroke-instant live discovery across VNExpress, VTV News, VietNamNet, Tuổi Trẻ, Dân Trí, Thanh Niên, Stack Overflow, freeCodeCamp, ScienceDaily, arXiv Research, Wikipedia (VI/EN), OpenAlex, Dev.to, and Hacker News with source filter pills and one-tap AI Quiz generation or document saving.
-          - **4 Gamified 3D Modes & Live Kahoot / 1v1 ELO Arena**: 3D Target Archer, 3D Alchemy Cauldron, 3D Survival Boss Arena, Memory Match, 6-digit PIN / QR Kahoot Live rooms, and server-authoritative 1v1 ELO duels.
-          - **Multimodal Papybot AI, Security Center & Admin Console**: Camera/Gallery OCR, PDF/DOCX/TXT ingestion, Voice I/O, \`pgvector\` RAG tutoring, WebAuthn Passkeys + 2FA TOTP + Device Session management, and Enterprise Admin Console with Document Gift distribution.
-
-          ### Quick Start via Docker (GitHub Packages)
-          \`\`\`bash
-          docker pull ghcr.io/${OWNER_LOWER}/papyrus-web:${VERSION_NUM}
-          docker run -d -p 8080:80 --name papyrus-web ghcr.io/${OWNER_LOWER}/papyrus-web:${VERSION_NUM}
-          \`\`\`
-          Open http://localhost:8080 after starting the container.
-
-          ### Included Release Assets
-          - \`papyrus-web-${RELEASE_TAG}.zip\` — Ready-to-deploy static production web bundle (Nginx, Cloudflare Pages, Netlify, Vercel).
-          - \`SHA256SUMS.txt\` — SHA-256 checksum for download verification.
-          EOF
+          test "$RELEASE_TAG" = "v$(node -p "require('./package.json').version")"
+          notes="docs/release/$RELEASE_TAG.md"
+          if test -s "$notes"; then
+            cp "$notes" release-notes.md
+          else
+            gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$RELEASE_TAG" -f target_commitish="$GITHUB_SHA" --jq .body > release-notes.md
+          fi
 
           if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
             gh release upload "${RELEASE_TAG}" release-assets/* --clobber
@@ -172,6 +152,5 @@ jobs:
             gh release create "${RELEASE_TAG}" release-assets/* \
               --target "${GITHUB_SHA}" \
               --title "Papyrus ${RELEASE_TAG}" \
-              --notes-file release-notes.md \
-              --generate-notes
+              --notes-file release-notes.md
           fi

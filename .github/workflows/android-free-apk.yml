@@ -135,7 +135,7 @@ jobs:
           ALIGNED_APK="${RUNNER_TEMP}/signing/aligned.apk"
           SIGNED_APK="release-apk/${APK_NAME}"
 
-          if "${BUILD_TOOLS}/zipalign" -f -p -P 16 4 "${RAW_APK}" "${ALIGNED_APK}" 2>/dev/null; then
+          if "${BUILD_TOOLS}/zipalign" -f -P 16 4 "${RAW_APK}" "${ALIGNED_APK}" 2>/dev/null; then
             echo "Aligned APK with 16 KB page alignment"
           else
             "${BUILD_TOOLS}/zipalign" -f -p 4 "${RAW_APK}" "${ALIGNED_APK}"
@@ -179,6 +179,7 @@ jobs:
             "${ALIGNED_APK}"
 
           "${BUILD_TOOLS}/apksigner" verify --verbose --print-certs "${SIGNED_APK}" | tee release-apk/android-signature.txt
+          echo "Signing mode: ${SIGNING_MODE}" >> release-apk/android-signature.txt
           (cd release-apk && sha256sum "${APK_NAME}" > SHA256SUMS-android.txt)
           rm -rf "${RUNNER_TEMP}/signing"
 
@@ -207,10 +208,19 @@ jobs:
           APK_NAME: ${{ steps.sign.outputs.apk_name }}
           SIGNING_MODE: ${{ steps.sign.outputs.signing_mode }}
         run: |
+          if [ -s "docs/release/${RELEASE_TAG}.md" ]; then
+            test "${RELEASE_TAG}" = "v$(node -p "require('./package.json').version")"
+            # The web job publishes the reviewed notes after its quality checks.
+            for attempt in {1..30}; do
+              if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then break; fi
+              sleep 20
+            done
+            gh release view "${RELEASE_TAG}" >/dev/null
+          fi
           if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
-            gh release upload "${RELEASE_TAG}" "release-apk/${APK_NAME}" "release-apk/SHA256SUMS-android.txt" --clobber
+            gh release upload "${RELEASE_TAG}" "release-apk/${APK_NAME}" "release-apk/SHA256SUMS-android.txt" "release-apk/android-signature.txt" --clobber
           else
-            gh release create "${RELEASE_TAG}" "release-apk/${APK_NAME}" "release-apk/SHA256SUMS-android.txt" \
+            gh release create "${RELEASE_TAG}" "release-apk/${APK_NAME}" "release-apk/SHA256SUMS-android.txt" "release-apk/android-signature.txt" \
               --target "${GITHUB_SHA}" \
               --title "Papyrus ${RELEASE_TAG}" \
               --notes "Signed Android APK (\`${APK_NAME}\`, signing mode: \`${SIGNING_MODE}\`) + SHA-256 verification checksum." \

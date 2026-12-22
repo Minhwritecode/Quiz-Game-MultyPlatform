@@ -28,75 +28,8 @@ export async function processBillingCheckout(
 }> {
   const plan = BILLING_PLANS.find((p) => p.id === planId) ?? BILLING_PLANS[0]!;
 
-  if (supabase) {
-    try {
-      const { data: sessionData } = await supabase.auth.getSession();
-      if (sessionData.session) {
-        // 1a. Invoke `billing-checkout` Edge Function (uses STRIPE_SECRET_KEY on server when configured)
-        let stripeCheckoutUrl: string | null = null;
-        let edgeSubId: string | null = null;
-        try {
-          const { data: edgeData, error: edgeErr } = await supabase.functions.invoke(
-            'billing-checkout',
-            {
-              body: {
-                action: 'create_session',
-                plan_id: planId,
-                provider,
-              },
-            }
-          );
-          if (!edgeErr && edgeData) {
-            if (typeof edgeData.checkoutUrl === 'string' && edgeData.checkoutUrl.startsWith('http')) {
-              stripeCheckoutUrl = edgeData.checkoutUrl;
-            }
-            if (edgeData.subscriptionId) {
-              edgeSubId = String(edgeData.subscriptionId);
-            }
-          }
-        } catch {
-          // Edge function optional fallback to direct RPC
-        }
-
-        // 1b. Create session via RPC if Edge Function wasn't reachable
-        let subId = edgeSubId;
-        if (!subId) {
-          const { data: created, error: createErr } = await supabase.rpc(
-            'create_billing_checkout_session',
-            {
-              p_plan_id: planId,
-              p_provider: provider,
-            }
-          );
-          if (!createErr && created?.subscriptionId) {
-            subId = String(created.subscriptionId);
-          }
-        }
-
-        if (subId) {
-          const { data: confirmed, error: confirmErr } = await supabase.rpc(
-            'confirm_billing_payment',
-            {
-              p_subscription_id: subId,
-              p_external_ref: `${provider}_${Date.now()}`,
-            }
-          );
-
-          if (!confirmErr && confirmed) {
-            return {
-              ok: true,
-              checkoutUrl: stripeCheckoutUrl,
-              membershipTier: confirmed.membershipTier === 'archmage' ? 'archmage' : 'apprentice',
-              tokenBalance: Number(confirmed.tokenBalance ?? 150),
-              subscriptionId: subId,
-            };
-          }
-        }
-      }
-    } catch {
-      // Fallback to local entitlement activation below
-    }
-  }
+  // The development simulator must never create a real checkout or settle a ledger entry.
+  if (!__DEV__) throw new Error('billing_unavailable');
 
   const nextTier: 'apprentice' | 'archmage' =
     planId !== 'token_pack_100' ? 'archmage' : currentState?.tier ?? 'apprentice';
@@ -107,7 +40,7 @@ export async function processBillingCheckout(
     ok: true,
     membershipTier: nextTier,
     tokenBalance: nextTokens,
-    subscriptionId: `sub-local-${Date.now()}`,
+    subscriptionId: `sub-local-${provider}-${Date.now()}`,
   };
 }
 

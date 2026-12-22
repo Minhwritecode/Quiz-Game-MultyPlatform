@@ -104,7 +104,7 @@ export default function LandingShowcaseScreen() {
   const [quickRoomCode, setQuickRoomCode] = useState('');
   const [interactive3D, setInteractive3D] = useState(false);
   const tier = useMembershipStore((s) => s.tier);
-  const demo = useMembershipStore(s=>s.activeUserId==='guest');
+  const demo = useMembershipStore(s=>__DEV__ && s.activeUserId==='guest');
   const toggleTier = useMembershipStore((s) => s.toggleTier);
 
   const handleQuickJoin = () => {

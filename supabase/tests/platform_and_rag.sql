@@ -162,9 +162,25 @@ set local role authenticated;
 
 select (public.create_billing_checkout_session('archmage_monthly', 'stripe')->>'subscriptionId')::uuid as sub_id \gset
 select pg_temp.assert_true(
+  not has_function_privilege('anon', 'public.confirm_billing_payment(uuid,text)', 'EXECUTE')
+  and not has_function_privilege('authenticated', 'public.confirm_billing_payment(uuid,text)', 'EXECUTE'),
+  'clients cannot settle a payment'
+);
+do $$ begin
+  perform public.confirm_billing_payment(null, 'untrusted');
+  raise exception 'client reached settlement';
+exception when insufficient_privilege then null; end $$;
+select pg_temp.assert_true(
+  (select status = 'pending' from public.billing_subscriptions where id = :'sub_id')
+  and public.get_ai_token_balance() = 50, 'pending checkout does not credit tokens'
+);
+-- Exercise the existing ledger as the database owner in this rollback-only test.
+reset role;
+select pg_temp.assert_true(
   (public.confirm_billing_payment(:'sub_id', 'stripe_pi_test_001')->>'membershipTier') = 'archmage',
   'confirm_billing_payment upgrades profile to archmage VIP and credits AI tokens'
 );
+set local role authenticated;
 select pg_temp.assert_true(public.get_ai_token_balance() = 150, 'billing payment adds +100 AI tokens to wallet');
 
 -- 7. Outsider isolation check

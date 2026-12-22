@@ -21,11 +21,15 @@ jobs:
   quality:
     uses: ./.github/workflows/ci.yml
   build:
+    # Store signing consumes EAS resources. Keep tag builds opt-in.
+    if: github.event_name == 'workflow_dispatch' || vars.EAS_BUILD_ON_TAG == 'true'
     needs: quality
     runs-on: ubuntu-latest
     environment: ${{ inputs.profile || 'production' }}
     env:
       APP_VARIANT: ${{ inputs.profile || 'production' }}
+      EXPO_PUBLIC_API_ORIGIN: ${{ vars.EXPO_PUBLIC_API_ORIGIN || '' }}
+      EXPO_PUBLIC_MUSIC_API_ORIGIN: ${{ vars.EXPO_PUBLIC_MUSIC_API_ORIGIN || '' }}
       EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
       EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL }}
       EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
@@ -79,4 +83,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Public release already exists. Keep signed candidate in protected build artifacts for device review."
+            exit 0
+          fi
           gh release create "$RELEASE_TAG" artifacts/* --verify-tag --draft --title "Papyrus $RELEASE_TAG" --notes "Release candidate. See docs/release/WEEK-12-CHECKLIST.md; device and signing evidence required before publishing."

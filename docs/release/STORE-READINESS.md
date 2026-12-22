@@ -1,7 +1,6 @@
 # Store submission preparation
 
-Draft only. Do not submit while the Week 12 checklist still has release blockers.
-Current code remains a development candidate with sample metrics/game data.
+**v3.2.0** is a web and source distribution. Store review is pending. Follow the [current release checklist](PRODUCTION.md) before signing or submitting. The Week 12 notes are historical.
 
 ## Listing copy (review against the shipped binary)
 
@@ -40,10 +39,13 @@ not publish an apparently final policy with placeholders or invented retention p
 | Study answers/results | Local attempt persistence; full attempt cloud sync not implemented | Do not promise cross-device history |
 | Battle membership/answers/scores | Supabase room tables and Realtime | State that deleting owner data can end related rooms |
 | Diagnostics | Optional configured Sentry in non-debug builds; filtered JS errors/spans | Inspect native collection, update Data Safety/App Privacy declarations |
+| Friends, messages, Notes and Instants | Audience checks, private replies and personal archive | Explain retention separately from the 24-hour visibility window. Verify block and deletion flows. |
+| Music and GIFs | Provider requests, track IDs, clip timing and media | Verify licensing and external processing disclosures |
+| Armory and memberships | Per-account loadout and billing history | Check deletion and entitlement handling |
 | Feedback | Opens configured support web page | Disclose that service's handling; no silent upload of app data |
 
 Policy content should explain access, purpose, recipients, retention, deletion, account
-rights, contact and changes. No advertising/payment SDK was added in this task.
+rights, contact and changes. Public builds disable simulated purchases. Verify provider receipts before enabling paid plans.
 This draft is an implementation inventory, not a legal certification.
 
 Deletion instructions: Settings → Quyền riêng tư & dữ liệu → type DELETE → confirm.

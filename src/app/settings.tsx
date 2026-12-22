@@ -728,16 +728,16 @@ export default function SettingsScreen() {
           </View>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={[typography.body, { color: palette.ink, fontWeight: '700' }]}>
-              {language === 'vi' ? 'Nâng cấp VIP & Nạp AI Token' : 'VIP & AI Token Upgrades'}
+              {language === 'vi' ? 'Thành viên & AI Token' : 'Membership & AI Tokens'}
             </Text>
             <Text style={[typography.caption, { color: palette.inkMuted, marginTop: 2 }]}>
               {language === 'vi'
-                ? 'Mở khóa tạo đề không giới hạn qua VietQR, Thẻ & Apple/Google Pay'
-                : 'Unlock unlimited AI quizzes via card, Apple Pay, Google Pay & history'}
+                ? 'Xem hạng thành viên và lịch sử giao dịch'
+                : 'View membership and transaction history'}
             </Text>
           </View>
           <Badge tone={membershipTier === 'archmage' ? 'reward' : 'primary'}>
-            {membershipTier === 'archmage' ? '👑 VIP' : language === 'vi' ? 'Nâng cấp' : 'Upgrade'}
+            {membershipTier === 'archmage' ? '👑 VIP' : 'Free'}
           </Badge>
         </Pressable>
       </Card>

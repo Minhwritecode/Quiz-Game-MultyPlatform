@@ -8,7 +8,7 @@
   </a>
 </p>
 
-<h1 align="center">Papyrus v3.1</h1>
+<h1 align="center">Papyrus v3.2.0</h1>
 
 <p align="center">
   <strong>From Ancient Scroll to AI Power.</strong><br/>
@@ -20,10 +20,10 @@
     <img alt="Live Web App" src="https://img.shields.io/badge/Live%20Demo-papyrus--lyart--five.vercel.app-1C3F94?style=for-the-badge&logo=vercel&logoColor=white" />
   </a>
   <a href="https://github.com/Minhwritecode/Quiz-Game-MultyPlatform/releases">
-    <img alt="Release v3.1.0" src="https://img.shields.io/badge/Release-v3.1.0-9A5804?style=for-the-badge&logo=github&logoColor=white" />
+    <img alt="Release v3.2.0" src="https://img.shields.io/badge/Release-v3.2.0-9A5804?style=for-the-badge&logo=github&logoColor=white" />
   </a>
   <a href="https://github.com/Minhwritecode/Quiz-Game-MultyPlatform/pkgs/container/papyrus-web">
-    <img alt="Docker GHCR" src="https://img.shields.io/badge/GHCR-papyrus--web%3A3.1.0-0F766E?style=for-the-badge&logo=docker&logoColor=white" />
+    <img alt="Docker GHCR" src="https://img.shields.io/badge/GHCR-papyrus--web%3A3.2.0-0F766E?style=for-the-badge&logo=docker&logoColor=white" />
   </a>
 </p>
 
@@ -32,7 +32,7 @@
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-Strict-3178C6?style=flat-square&logo=typescript&logoColor=white" />
   <img alt="Three.js & Blender" src="https://img.shields.io/badge/3D%20Engine-Three.js%20%2B%20Blender%204.2-7C3AED?style=flat-square&logo=three.js&logoColor=white" />
   <img alt="Supabase" src="https://img.shields.io/badge/Backend-Supabase%20%2B%20pgvector-15803D?style=flat-square&logo=supabase&logoColor=white" />
-  <img alt="Quality Gates" src="https://img.shields.io/badge/Tests-48%20Suites%20%C2%B7%20157%20Passed-16A34A?style=flat-square&logo=jest&logoColor=white" />
+  <img alt="Quality Gates" src="https://img.shields.io/badge/Tests-80%20Suites%20%C2%B7%20303%20Passed-16A34A?style=flat-square&logo=jest&logoColor=white" />
 </p>
 
 <p align="center">
@@ -46,6 +46,20 @@
 </p>
 
 ---
+
+## What's new in v3.2.0
+
+[Open Papyrus](https://papyrus-lyart-five.vercel.app) · [Release notes in Vietnamese](docs/release/v3.2.0.md) · [Production checklist and QR code](docs/release/PRODUCTION.md) · [Direct installation](docs/release/FREE-DISTRIBUTION.md)
+
+This web and source release is for evaluation. Android APKs are distributed separately from Google Play. No App Store or Play Store listing is live. VIP purchases are disabled pending verified billing.
+
+| Area | Changes since v3.1.0 |
+| --- | --- |
+| Study | Three-step quiz creation, question provenance, OCR validation, partial generation recovery, account-specific drafts and offline progress. |
+| Interface | Notebook home, subject covers, more accurate resume counts, reduced motion, responsive navigation, wider leaderboards and on-demand 3D. |
+| Games | Runeforge, a personal armory, new alchemy vessels and server-settled survival HP with critical hits. |
+| Inbox | Private Instants, 24-hour Notes, GIFs, music and 15–30 second Audius clips on supported tracks. |
+| Backend | 43 Supabase migrations in total, including 20 additions. Scoped private chat and media, social interactions, notification retries, Web Push, membership protection and server-controlled settlement. |
 
 ## Visual Showcase
 
@@ -77,7 +91,7 @@
 
 ## Key Features
 
-### 1. Warm Paper & Egyptian Ink Design System + Spatial 3D Onboarding
+### 1. Notebook design, Warm Paper and 3D onboarding
 - **Warm Paper & Egyptian Ink UI**: Glare-free academic design system (`#F7F3E8` Warm Paper, `#1C3F94` Egyptian Lapis Blue, `#9A5804` Amber Gold) with full **Light / Dark / System** themes, mobile-first responsiveness (`320px–390px` viewports scaling seamlessly to wide desktop layouts), pull-to-refresh, and distinct **Navigation Loaders** vs. **Offline/Slow-Network Skeletons**.
 - **3D Morph Splash Screen**: Modeled in **Blender 4.2** with GPU Shape Keys (Draco-compressed `.glb`, `96 KB`, `3,516 tris`) and rendered at 60fps in Three.js (`morphTargetInfluences`) with automatic 2D fallback (`Model3DErrorBoundary`) and **Reduce Motion** support.
 - **9.5s Optical-Illusion Onboarding Video (Remotion)**: Plays once per newly signed-in account (`WebM 662 KB`, `MP4 faststart 1.1 MB`, `WebP poster 21 KB`) with instant replay in **Settings**.
@@ -93,11 +107,14 @@
 | :--- | :--- | :--- |
 | **3D Target Archer** | `/games/archer` | Action reflex shooting arrows at moving 3D concept targets matching the prompt |
 | **3D Alchemy Cauldron** | `/games/alchemy` | Interactive 3D sorting & synthesis lab for formulas, terms, and reactions |
-| **3D Survival Boss Arena** | `/games/survival` | 3-heart streak combat with rigged 3D characters, elemental spells & Obsidian Boss |
+| **3D Survival Boss Arena** | `/games/survival` | 100 HP with variable damage, critical hits, elemental attacks and synchronized online settlement |
+| **Runeforge & Armory** | `/games/forge`, `/games/armory` | Time hammer strikes, collect four weapon tiers and equip personal swords in supported solo modes |
 | **Memory Match & Sanctuary** | `/games/match`, `/study/[setId]` | Timed card matching, wrong-answer drill mode, Pomodoro timer & PDF reports |
 | **Kahoot Live & 1v1 ELO** | `/battle`, `/multiplayer/*` | Unified **6-character PIN / QR Code** rooms, host migration, 30s grace & ELO ranks |
 
 ### 4. Academic Social Network, Stories, Cloud Media & Dedicated Messaging
+- **Inbox Moments** support friends and close friends, view-once Instants, a personal archive, private replies and reactions. Notes include backgrounds, GIFs and music. Audius playback depends on track availability. Spotify links require server configuration.
+- **Chat** restores message history and preserves access for the remaining participant when the other leaves. Membership and block checks apply to private content.
 - **Meta Threads-Style Social Feed (`/community`) & Full Post Editor**:
   - Distraction-free Thread Composer & **Full Post Editor** supporting creation and full-field editing across multi-part threads, long-form articles, multi-image/video carousels, **Video Cover Frame Editor** (`9:16`, `16:9`, `4:5`, `1:1`), **GIPHY Sticker & GIF Picker**, interactive polls, attached playable quizzes, code snippets, 24h Ghost Posts, spoiler gates, anonymous mode, 2-side Debate mode, topics, audience/reply rules, location labels, and scheduled publishing.
   - Feed lenses: *For You*, *Following*, *Friends*, *Trending*, *Academic*, *Debate*, *Nearby Area Clusters*, and user-created *Custom Feeds*, plus natural-language AI feed filtering.
@@ -152,7 +169,7 @@ Quiz-Game-MultyPlatform/
 ├── api/                      # Vercel Serverless APIs (/api/papybot, /api/search, /api/webauthn)
 ├── supabase/
 │   ├── migrations/           # PostgreSQL migrations (RLS, RPCs, pgvector RAG, papyrus-media Storage, social)
-│   ├── functions/            # Deno Edge Functions (generate-questions, papybot, rag-ingest, billing, delete-account)
+│   ├── functions/            # Deno Edge Functions (generate-questions, papybot, rag-ingest, billing, delete-account, send-user-notification-push)
 │   └── tests/                # SQL verification suites for RLS policies & battle lifecycle
 ├── assets/                   # Branding banners, Blender .glb 3D models, Remotion video & sprites
 ├── scripts/                  # Blender headless scripts, release preflight & AST architecture checker
@@ -215,10 +232,12 @@ Run `npm run build:web` for a deployable PWA. For a subpath, set `EXPO_WEB_BASE_
 ### 4. Set Up Supabase (Cloud or Local)
 
 ```bash
-# Link and push all PostgreSQL migrations (Core + RAG + Social + Stories + papyrus-media + Admin Gifts)
+# Use a disposable or staging project first. Review the target and pending files before applying.
 npx supabase login
 npx supabase link --project-ref <project-ref>
-npx supabase db push
+npx supabase migration list --remote
+npx supabase db push --remote --dry-run
+npx supabase db push --remote
 
 # Upload Edge Function secrets and deploy functions
 npx supabase secrets set --env-file supabase/.env.local
@@ -227,6 +246,7 @@ npx supabase functions deploy papybot
 npx supabase functions deploy rag-ingest
 npx supabase functions deploy billing-checkout
 npx supabase functions deploy delete-account
+npx supabase functions deploy send-user-notification-push
 ```
 
 ### 5. Run Locally (Web · iOS · Android)
@@ -245,8 +265,8 @@ npm run android    # Run on Android Emulator
 Pull and run the pre-built production container published by GitHub Actions:
 
 ```bash
-docker pull ghcr.io/minhwritecode/papyrus-web:3.1.0
-docker run -d -p 8080:80 --name papyrus-web ghcr.io/minhwritecode/papyrus-web:3.1.0
+docker pull ghcr.io/minhwritecode/papyrus-web:3.2.0
+docker run -d -p 8080:80 --name papyrus-web ghcr.io/minhwritecode/papyrus-web:3.2.0
 ```
 
 Or build locally with Docker Compose:
@@ -273,6 +293,8 @@ npm run build:web                          # 6. Production web bundle and PWA ch
 ```
 
 ---
+
+For SQL and local multi-client checks see [CI](.github/workflows/ci.yml). Never run disposable account fixtures against production.
 
 ## Project Documentation
 

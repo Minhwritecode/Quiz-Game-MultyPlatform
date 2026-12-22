@@ -24,3 +24,12 @@ test('media setup never provisions identities or overwrites passwords', () => {
     '../supabase/migrations/202611280001_media_storage_cover_and_real_users.sql'), 'utf8');
   require('node:assert/strict').doesNotMatch(sql, /encrypted_password|plain_pw|(?:insert\s+into|update)\s+auth\.(users|identities)/i);
 });
+
+test('package, lockfile, store and PWA versions agree', () => {
+  const {version} = require('../package.json');
+  const lock = require('../package-lock.json');
+  assert.equal(lock.version, version);
+  assert.equal(lock.packages[''].version, version);
+  assert.equal(require('../app.json').expo.version, version);
+  assert.equal(require('../public/version.json').version, version);
+});

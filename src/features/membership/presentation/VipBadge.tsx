@@ -40,7 +40,7 @@ export function VipBadge() {
             { color: isVip ? palette.gold : palette.ink, fontWeight: '800' },
           ]}
         >
-          {isVip ? 'PRO' : 'Free · Nâng cấp'}
+          {isVip ? 'PRO' : 'Free'}
         </Text>
       </Pressable>
 

@@ -1,21 +1,25 @@
-# Papyrus — Hướng dẫn Phát hành Miễn phí 100% (Android APK, Kho $0, Web PWA & iPhone qua Xcode)
+# Papyrus · Phân phối bản dùng thử và nộp cửa hàng
 
-Tài liệu này hướng dẫn đầy đủ 4 cách phát hành và cài đặt **Papyrus** hoàn toàn miễn phí ($0 phí Google Play / $0 phí Apple Developer) sử dụng sẵn hạ tầng trong repository.
+Để báo cáo, mở [Papyrus](https://papyrus-lyart-five.vercel.app) hoặc dùng [mã QR và phương án dự phòng](PRODUCTION.md). Bản tải trực tiếp và bản cài qua Xcode không tạo trang sản phẩm trên cửa hàng.
 
----
+| Kênh | Điều kiện chính |
+| --- | --- |
+| [Google Play](https://support.google.com/googleplay/android-developer/answer/6112435) | 25 USD một lần. Tài khoản cá nhân tạo sau 13/11/2023 phải có [ít nhất 12 người tham gia thử nghiệm kín liên tục 14 ngày](https://support.google.com/googleplay/android-developer/answer/14151465) trước khi xin quyền production. |
+| [App Store](https://developer.apple.com/programs/) | Phí thông thường 99 USD/năm. [Miễn phí cho tổ chức đủ điều kiện](https://developer.apple.com/help/account/membership/fee-waivers) không áp dụng cho việc bán ứng dụng hoặc gói mua trong app theo thỏa thuận ứng dụng trả phí. |
+| [Galaxy Store](https://developer.samsung.com/galaxy-store/faq.html) | Không thu phí đăng ký hoặc phí năm. Cần [duyệt người bán](https://developer.samsung.com/galaxy-store/prepare.html), có chia sẻ doanh thu khi giao dịch qua Samsung Checkout. Dành cho thiết bị Samsung. |
 
 ## 1. Android — Tự động build `.apk` miễn phí trên GitHub Actions & gắn lên GitHub Releases
 
 Workflow [`.github/workflows/android-free-apk.yml`](../../.github/workflows/android-free-apk.yml) tự động biên dịch bản Release Android (bật R8 minify + shrink resources, nén kiến trúc `arm64-v8a,armeabi-v7a` gọn nhẹ, căn chỉnh trang nhớ 16 KB, ký `apksigner` và tạo checksum `SHA256SUMS-android.txt`).
 
 ### Cách sử dụng
-1. **Tự động khi ra phiên bản mới**: Mỗi khi bạn đẩy tag `v*.*.*` (ví dụ `git tag -a v0.2.1 -m "Papyrus v0.2.1" && git push origin v0.2.1`), GitHub Actions tự động:
-   - Build file `papyrus-v0.2.1-android.apk` (không tốn quota EAS).
+1. **Tự động khi ra phiên bản mới**: Mỗi khi bạn đẩy tag `v*.*.*` (ví dụ `git tag -a v3.2.0 -m "Papyrus v3.2.0" && git push origin v3.2.0`), GitHub Actions tự động:
+   - Build file `papyrus-v3.2.0-android.apk` (không tốn quota EAS).
    - Xác minh chữ ký (`apksigner verify`) và kiểm tra không phải debug build.
    - Đính kèm file `.apk` + `SHA256SUMS-android.txt` thẳng vào mục **Releases** trên GitHub.
 2. **Chạy tay bất kỳ lúc nào (1 click)**:
    - Vào GitHub → tab **Actions** → chọn **Android Free APK Release** → bấm **Run workflow**.
-   - Điền `release_tag: v0.2.0` nếu muốn gắn trực tiếp file `.apk` vào bản Release `v0.2.0` đang có.
+   - Điền `release_tag: v3.2.0` nếu muốn gắn trực tiếp file `.apk` vào bản Release `v3.2.0` đang có.
 
 ### Cài đặt trên điện thoại Android
 1. Mở trang **Releases** của repo trên điện thoại Android → tải `papyrus-v*.apk`.
@@ -23,7 +27,7 @@ Workflow [`.github/workflows/android-free-apk.yml`](../../.github/workflows/andr
 
 ---
 
-## 2. Đưa lên các Kho Ứng dụng Android Miễn phí ($0 phí Developer)
+## 2. Chuẩn bị ký và phân phối Android
 
 > **Quan trọng trước khi nộp lên bất kỳ kho ứng dụng nào**: Bạn cần tạo **1 khóa ký cố định (Permanent Release Keystore)** để mọi bản cập nhật sau này cài đè được bản cũ mà không mất dữ liệu người dùng.
 
@@ -42,22 +46,16 @@ Script sẽ tạo khóa RSA-3072 an toàn trong `.local-signing/papyrus-release.
 
 Sau khi thêm 4 secret trên, mọi bản `.apk` build từ GitHub Actions sẽ được ký bằng **chứng chỉ phát hành vĩnh viễn của riêng bạn**, sẵn sàng nộp lên tất cả các kho dưới đây.
 
-### Bước B — Danh sách các kênh phân phối Android $0
+### Bước B — Kiểm tra trước khi gửi
 
-| Kênh phân phối | Phí Developer | Tệp cần nộp | Điểm mạnh & Lưu ý |
-|---|---|---|---|
-| **Amazon Appstore** | **$0** | Signed `.apk` | Đăng ký tại [developer.amazon.com](https://developer.amazon.com/apps-and-games), hỗ trợ toàn cầu, duyệt nhanh (1–3 ngày). |
-| **Samsung Galaxy Store** | **$0** | Signed `.apk` | Đăng ký tại [seller.samsungapps.com](https://seller.samsungapps.com), tiếp cận hàng triệu máy Samsung mà không cần CH Play. |
-| **Huawei AppGallery** | **$0** | Signed `.apk` + SHA-256 | Đăng ký tại [developer.huawei.com](https://developer.huawei.com), dán SHA-256 từ `npm run android:keystore`. |
-| **Firebase App Distribution** | **$0** | Tự động từ GitHub Actions! | Tạo project Firebase miễn phí → thêm 2 secrets `FIREBASE_ANDROID_APP_ID` và `FIREBASE_SERVICE_CREDENTIALS` vào GitHub → mỗi bản build tự gửi link cài đặt chuyên nghiệp tới nhóm tester. |
-| **APKPure / Uptodown** | **$0** | Signed `.apk` + `SHA256SUMS` | Cổng tải APK uy tín, nộp trực tiếp bằng tài khoản Developer miễn phí. |
+Đọc `android-signature.txt` kèm bản tải. Nếu có `ephemeral-community-certificate`, chỉ dùng để trình diễn. Đối chiếu SHA-256 và giữ bản sao khóa phát hành cố định ngoài Git. Xem bảng đầu trang để chọn kênh. Firebase App Distribution phục vụ thử nghiệm nội bộ.
 
 ### Bước C — Nội dung mô tả Store mẫu (Copy-Paste nhanh)
 - **App Name**: `Papyrus — AI Quiz & 3D Study Arena`
 - **Short Description (VI)**: `Quét tài liệu/PDF thành bộ câu hỏi AI, học cùng gia sư Papybot và đấu trí 1v1.`
 - **Short Description (EN)**: `Turn notes & PDFs into AI quizzes, study with Papybot RAG tutor, and compete in 3D arenas.`
 - **Category**: Education (Giáo dục)
-- **Content Rating**: Everyone (Mọi lứa tuổi)
+- **Content Rating** được xác định qua bảng hỏi từng cửa hàng, bao gồm chat và nội dung do người dùng tạo.
 - **Full Description (EN)**:
   > Papyrus transforms dense study notes, slides, and PDFs into interactive AI quizzes and gamified battles.
   >
@@ -68,7 +66,7 @@ Sau khi thêm 4 secret trên, mọi bản `.apk` build từ GitHub Actions sẽ 
 
 ---
 
-## 3. Web App / PWA Miễn phí 100% (Chạy như App thật trên iPhone, Android & PC — $0)
+## 3. Web và PWA
 
 Papyrus đã được cấu hình chuẩn **Progressive Web App (PWA)** đầy đủ:
 - [`public/manifest.webmanifest`](../../public/manifest.webmanifest) (khai báo `id` ổn định, `display: "standalone"`, icon 192px & 512px maskable, màu nền `#060A24`).
@@ -76,13 +74,9 @@ Papyrus đã được cấu hình chuẩn **Progressive Web App (PWA)** đầy �
 - [`public/sw.js`](../../public/sw.js) (Service Worker lưu đệm app shell + tài sản tĩnh giúp mở nhanh và hỗ trợ ngoại tuyến).
 - Nút **Cài App (`InstallWebAppButton`)** sử dụng chuẩn Web Install API (`navigator.install()`) kết hợp fallback `beforeinstallprompt` trên Chrome/Edge.
 
-### Chọn 1 trong 3 nơi host miễn phí trọn đời (đều có HTTPS tự động)
+### Lưu ý triển khai
 
-| Nền tảng | Chi phí | Cách triển khai (2 phút) |
-|---|---|---|
-| **Vercel** *(Khuyên dùng — URL gọn, SPA & PWA chuẩn sẵn)* | **$0** | Vào [vercel.com/new](https://vercel.com/new) → Import repo GitHub `Quiz-Game-MultyPlatform` → dự án đã có sẵn [`vercel.json`](../../vercel.json) nên không cần chỉnh gì → thêm các biến `EXPO_PUBLIC_SUPABASE_URL` & `EXPO_PUBLIC_SUPABASE_ANON_KEY` → bấm **Deploy**. |
-| **Cloudflare Pages** *(Băng thông không giới hạn)* | **$0** | Vào Cloudflare Dashboard → **Workers & Pages → Create → Pages → Connect to Git** → Build command: `npx expo export --platform web`, Output directory: `dist` → tự dùng sẵn `public/_redirects` & `public/_headers`. |
-| **GitHub Pages** *(Không cần tạo tài khoản ngoài)* | **$0** | Trên repo GitHub: **Settings → Pages → Build and deployment → Source: GitHub Actions** → vào tab **Actions → Deploy Web PWA (GitHub Pages) → Run workflow** → app lên sóng tại `https://<username>.github.io/Quiz-Game-MultyPlatform/`. |
+Vercel phục vụ cả API lẫn giao diện. GitHub Pages và máy chủ tĩnh cần địa chỉ API riêng cùng cấu hình origin phù hợp. Kiểm tra điều khoản sử dụng, hạn mức và chi phí của gói hạ tầng trước khi mở bán.
 
 ### Cách cài PWA ra màn hình chính (không cần App Store hay CH Play)
 - **iPhone / iPad (Safari)**: Mở link web của bạn bằng **Safari** → bấm biểu tượng **Chia sẻ (Share)** ở cạnh dưới → chọn **Thêm vào MH chính (Add to Home Screen)** → bấm **Thêm**. App Papyrus hiện icon logo riêng và chạy toàn màn hình không thanh địa chỉ!

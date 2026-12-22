@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AppIcon, type IconName } from '@/shared/AppIcon';
 import { Badge, Button, Card, usePalette } from '@/shared/ui';
 import { radii, spacing, typography } from '@/core/theme/tokens';
@@ -44,7 +44,7 @@ export function VipCheckoutModal({
   }, [visible]);
 
   const handleCheckout = async () => {
-    if (processing) return;
+    if (!__DEV__ || processing) return;
     setProcessing(true);
     try {
       const result = await processBillingCheckout(selectedPlan, provider, {
@@ -56,13 +56,10 @@ export function VipCheckoutModal({
           useMembershipStore.getState().upgradeToVip();
         }
         useAiQuizStore.setState({ tokenBalance: result.tokenBalance });
-        if (result.checkoutUrl) {
-          void Linking.openURL(result.checkoutUrl).catch(() => undefined);
-        }
         const refreshed = await fetchBillingHistory();
         setHistory(refreshed);
         Alert.alert(
-          '🎉 Thanh toán thành công!',
+          'Đã mô phỏng · Không thu tiền',
           `Đã kích hoạt quyền lợi (${result.membershipTier === 'archmage' ? 'Đại Pháp Sư VIP' : 'Học giả'}) · Số dư AI Token: ${result.tokenBalance}⚡`,
           [{ text: 'Tuyệt vời', onPress: onClose }]
         );
@@ -82,7 +79,7 @@ export function VipCheckoutModal({
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={[typography.label, { color: palette.gold }]}>GÓI THÀNH VIÊN PAPYRUS PRO</Text>
               <Text style={[typography.title, { color: palette.ink, fontSize: 19 }]}>
-                Nâng cấp Đại Pháp Sư & AI Token
+                {__DEV__ ? 'Mô phỏng nâng cấp' : 'Thành viên & AI Token'}
               </Text>
             </View>
             <Pressable onPress={onClose} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel="Đóng">
@@ -98,72 +95,81 @@ export function VipCheckoutModal({
               </Text>
             </View>
 
-            {/* Plan Selection */}
-            <Text style={[typography.caption, { color: palette.inkMuted, fontWeight: '800', marginBottom: 6 }]}>
-              1. CHỌN GÓI NÂNG CẤP HOẶC NẠP AI TOKEN
-            </Text>
-            <View style={{ gap: spacing.xs, marginBottom: spacing.md }}>
-              {BILLING_PLANS.map((plan) => {
-                const active = selectedPlan === plan.id;
-                return (
-                  <Pressable
-                    key={plan.id}
-                    onPress={() => setSelectedPlan(plan.id)}
-                    style={[
-                      styles.planCard,
-                      {
-                        borderColor: active ? palette.indigo : palette.paperMuted,
-                        backgroundColor: active ? palette.paperRaised : palette.paper,
-                      },
-                    ]}
-                  >
-                    <View style={styles.planTop}>
-                      <Text style={[typography.body, { color: palette.ink, fontWeight: '800', flex: 1 }]}>
-                        {plan.title}
-                      </Text>
-                      {plan.badge ? <Badge tone="reward">{plan.badge}</Badge> : null}
-                    </View>
-                    <Text style={[typography.caption, { color: palette.inkMuted, marginTop: 2 }]}>
-                      {plan.subtitle}
-                    </Text>
-                    <View style={[styles.planTop, { marginTop: 6 }]}>
-                      <Text style={[typography.title, { color: palette.indigo, fontSize: 16 }]}>
-                        {plan.priceLabel}
-                      </Text>
-                      <Badge tone="primary">+{plan.bonusTokens} AI Tokens</Badge>
-                    </View>
-                  </Pressable>
-                );
-              })}
-            </View>
+            {__DEV__ ? (
+              <>
+                {/* Plan Selection */}
+                <Text style={[typography.caption, { color: palette.inkMuted, fontWeight: '800', marginBottom: 6 }]}>
+                  1. CHỌN GÓI NÂNG CẤP HOẶC NẠP AI TOKEN
+                </Text>
+                <View style={{ gap: spacing.xs, marginBottom: spacing.md }}>
+                  {BILLING_PLANS.map((plan) => {
+                    const active = selectedPlan === plan.id;
+                    return (
+                      <Pressable
+                        key={plan.id}
+                        onPress={() => setSelectedPlan(plan.id)}
+                        style={[
+                          styles.planCard,
+                          {
+                            borderColor: active ? palette.indigo : palette.paperMuted,
+                            backgroundColor: active ? palette.paperRaised : palette.paper,
+                          },
+                        ]}
+                      >
+                        <View style={styles.planTop}>
+                          <Text style={[typography.body, { color: palette.ink, fontWeight: '800', flex: 1 }]}>
+                            {plan.title}
+                          </Text>
+                          {plan.badge ? <Badge tone="reward">{plan.badge}</Badge> : null}
+                        </View>
+                        <Text style={[typography.caption, { color: palette.inkMuted, marginTop: 2 }]}>
+                          {plan.subtitle}
+                        </Text>
+                        <View style={[styles.planTop, { marginTop: 6 }]}>
+                          <Text style={[typography.title, { color: palette.indigo, fontSize: 16 }]}>
+                            {plan.priceLabel}
+                          </Text>
+                          <Badge tone="primary">+{plan.bonusTokens} AI Tokens</Badge>
+                        </View>
+                      </Pressable>
+                    );
+                  })}
+                </View>
 
-            {/* Payment Provider Selector */}
-            <Text style={[typography.caption, { color: palette.inkMuted, fontWeight: '800', marginBottom: 6 }]}>
-              2. PHƯƠNG THỨC THANH TOÁN
-            </Text>
-            <View style={styles.providerGrid}>
-              {PROVIDERS.map((p) => {
-                const active = provider === p.id;
-                return (
-                  <Pressable
-                    key={p.id}
-                    onPress={() => setProvider(p.id)}
-                    style={[
-                      styles.providerChip,
-                      {
-                        borderColor: active ? palette.indigo : palette.paperMuted,
-                        backgroundColor: active ? palette.indigo : palette.paperRaised,
-                      },
-                    ]}
-                  >
-                    <AppIcon name={p.icon} size={16} color={active ? '#FFFFFF' : palette.ink} />
-                    <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#FFFFFF' : palette.ink }}>
-                      {p.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+                {/* Payment Provider Selector */}
+                <Text style={[typography.caption, { color: palette.inkMuted, fontWeight: '800', marginBottom: 6 }]}>
+                  2. PHƯƠNG THỨC THANH TOÁN
+                </Text>
+                <View style={styles.providerGrid}>
+                  {PROVIDERS.map((p) => {
+                    const active = provider === p.id;
+                    return (
+                      <Pressable
+                        key={p.id}
+                        onPress={() => setProvider(p.id)}
+                        style={[
+                          styles.providerChip,
+                          {
+                            borderColor: active ? palette.indigo : palette.paperMuted,
+                            backgroundColor: active ? palette.indigo : palette.paperRaised,
+                          },
+                        ]}
+                      >
+                        <AppIcon name={p.icon} size={16} color={active ? '#FFFFFF' : palette.ink} />
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#FFFFFF' : palette.ink }}>
+                          {p.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+              </>
+            ) : (
+              <Text style={[typography.body, { color: palette.inkMuted, flexShrink: 1 }]}>
+                Phiên bản này chưa mở bán gói VIP hoặc AI Token. Bạn vẫn có thể dùng quyền lợi hiện có và nhận quà tặng.
+              </Text>
+            )}
 
             {/* Recent Billing Transactions */}
             {history.length > 0 && (
@@ -194,17 +200,19 @@ export function VipCheckoutModal({
           </ScrollView>
 
           <View style={styles.footer}>
-            <Button
-              variant="reward"
-              icon="lock-closed-outline"
-              disabled={processing}
-              onPress={() => void handleCheckout()}
-              fullWidth
-            >
-              {processing ? 'Đang xác thực giao dịch...' : 'Thanh toán & Kích hoạt ngay'}
-            </Button>
+            {__DEV__ && (
+              <Button
+                variant="reward"
+                icon="lock-closed-outline"
+                disabled={processing}
+                onPress={() => void handleCheckout()}
+                fullWidth
+              >
+                {processing ? 'Đang mô phỏng...' : 'Mô phỏng trên thiết bị'}
+              </Button>
+            )}
             <Button variant="ghost" onPress={onClose} fullWidth>
-              Để sau
+              Đóng
             </Button>
           </View>
         </Card>
