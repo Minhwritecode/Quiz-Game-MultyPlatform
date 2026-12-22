@@ -48,7 +48,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!api/|_expo/|assets/|icons/|manifest\\.webmanifest|sw\\.js|version\\.json|favicon\\.png).*)",
+      "source": "/((?!legal/|api/|_expo/|assets/|icons/|manifest\\.webmanifest|sw\\.js|version\\.json|favicon\\.png).*)",
       "destination": "/index.html"
     }
   ]

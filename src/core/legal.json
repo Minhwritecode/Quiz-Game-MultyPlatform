@@ -1,0 +1,26 @@
+{
+  "publisher": "Đinh Trần Tiến Minh",
+  "team": "Đinh Trần Tiến Minh, Lê Tuấn Khải, Dư Thị Như Yến",
+  "emails": ["minhdtt.23it@vku.udn.vn", "khailt.23it@vku.udn.vn"],
+  "draft": true,
+  "privacy": [
+    ["Ai phụ trách dữ liệu?", "Đinh Trần Tiến Minh đại diện nhóm phát triển Papyrus. Liên hệ minhdtt.23it@vku.udn.vn hoặc khailt.23it@vku.udn.vn để yêu cầu truy cập, chỉnh sửa hoặc xóa thông tin."],
+    ["Tài khoản và học tập", "Ứng dụng lưu phiên đăng nhập, tùy chọn, bộ đề, bản nháp và tiến độ trên thiết bị. Khi đăng nhập, Papyrus dùng Supabase để xác thực, lưu email, mã tài khoản, hồ sơ và đồng bộ dữ liệu học, kết quả, kiếm đã rèn và số dư Token. Google hoặc Facebook xử lý đăng nhập khi bạn chọn dịch vụ đó."],
+    ["Ảnh, tài liệu và AI", "Camera và thư viện được dùng khi quét mã phòng, nhập tài liệu hoặc chia sẻ ảnh. Nhận dạng chữ bằng ML Kit trên Android diễn ra trên thiết bị. Khi yêu cầu AI, nội dung bạn chọn, câu hỏi, ảnh hoặc phần tài liệu liên quan có thể được gửi qua Supabase hoặc Vercel tới Google Gemini hay nhà cung cấp tương thích được cấu hình. Không gửi dữ liệu nhạy cảm hoặc tài liệu bạn không có quyền dùng."],
+    ["Cộng đồng và tin nhắn", "Supabase xử lý kết bạn, chặn, bình luận, tin nhắn, tệp, trạng thái phòng đấu và thông báo. Người nhận xem nội dung theo phạm vi bạn chọn. Nội dung công khai có thể được người khác sao chép. Ảnh xem một lần không ngăn được chụp màn hình. Bạn có thể tắt quyền thông báo trong cài đặt thiết bị."],
+    ["Dịch vụ bên ngoài", "Vercel phục vụ web và API. GIPHY, Audius và dịch vụ tìm kiếm nhạc được cấu hình có thể nhận từ khóa, mã nội dung, địa chỉ IP và thông tin kết nối khi dùng tính năng tương ứng. Dịch vụ thông báo nhận mã đăng ký thiết bị khi bật. Nếu bật Sentry, ứng dụng gửi lỗi và thông tin kỹ thuật đã lọc để chẩn đoán."],
+    ["Mua trong ứng dụng", "Trên Galaxy Store, Samsung xử lý thanh toán. Khi mở tính năng này, Papyrus gửi mã tài khoản ngẫu nhiên cho Samsung và lưu mã mua hàng, mã thanh toán, trạng thái, thời điểm và biến động Token tại Supabase để xác minh, chống cấp trùng và hỗ trợ giao dịch. Papyrus không yêu cầu bạn nhập thông tin thẻ vào ứng dụng."],
+    ["Lưu giữ và xóa", "Dữ liệu cục bộ tồn tại đến khi bạn xóa dữ liệu ứng dụng hoặc gỡ cài đặt. Dữ liệu tài khoản trực tuyến được giữ trong thời gian sử dụng cho đến khi bạn xóa nội dung hoặc tài khoản. Note và Instant hết hiển thị sau 24 giờ. Kho ảnh riêng có thể giữ bản gốc lâu hơn. Khi xóa tài khoản, liên kết từ biên lai Galaxy tới tài khoản bị gỡ. Thời hạn giữ biên lai, nhật ký và bản sao lưu đang được xác nhận trước khi mở bán."],
+    ["Quyền của bạn và cập nhật", "Bạn có thể sửa hồ sơ, giới hạn người xem, thu hồi quyền thiết bị, yêu cầu cung cấp dữ liệu hoặc xóa tài khoản trong Cài đặt. Khi thay đổi chính sách, nhóm sẽ thông báo trong ứng dụng hoặc qua email và cập nhật trang này."]
+  ],
+  "support": [
+    ["Hỗ trợ tài khoản", "Khi không đăng nhập được, hãy dùng Quên mật khẩu hoặc đăng nhập bằng phương thức ban đầu. Nếu vẫn gặp lỗi, gửi email từ địa chỉ đã đăng ký, ghi phiên bản Papyrus và dòng máy."],
+    ["Mua Token và hoàn tiền", "Nếu đã thanh toán nhưng chưa thấy Token, mở Cài đặt → Thành viên & AI Token → Đồng bộ giao dịch với đúng tài khoản đã mua. Không mua lại khi giao dịch đang chờ. Nếu cần hỗ trợ, gửi mã đơn hàng và thời điểm mua. Yêu cầu hoàn tiền được xử lý theo quy trình của Galaxy Store và quy định áp dụng."],
+    ["Báo cáo nội dung", "Gửi đường dẫn hoặc mã nội dung, thời điểm, mô tả vấn đề và ảnh đã che thông tin riêng tư nếu cần. Không gửi mật khẩu, mã OTP, số thẻ, giấy tờ định danh hay dữ liệu học riêng tư."]
+  ],
+  "delete": [
+    ["Xóa trong ứng dụng", "Đăng nhập đúng tài khoản. Mở Cài đặt → Quyền riêng tư & dữ liệu, cuộn đến phần xóa tài khoản. Nhập DELETE và nhấn nút xác nhận. Sao lưu tài liệu cần giữ trước khi thực hiện."],
+    ["Nếu không mở được ứng dụng", "Gửi email với tiêu đề Yêu cầu xóa tài khoản Papyrus từ hộp thư đã đăng ký. Nhóm hỗ trợ cần xác minh chủ tài khoản trước khi xử lý. Gửi email chưa phải là xác nhận đã xóa."],
+    ["Dữ liệu bị ảnh hưởng", "Thao tác xóa tài khoản không thể hoàn tác. Bạn sẽ mất quyền truy cập bộ đề, dữ liệu học, kho kiếm, số dư Token và dữ liệu liên kết. Hãy giải quyết giao dịch còn chờ trước khi xóa. Bản sao trên thiết bị khác, bản sao lưu và dữ liệu giao dịch có thể còn được giữ. Xóa dữ liệu ứng dụng trên các thiết bị khác nếu cần. Gỡ ứng dụng không xóa tài khoản máy chủ."]
+  ]
+}

@@ -17,6 +17,7 @@ import { useStreakStore } from '@/features/streak/state/useStreakStore';
 import { useMembershipStore } from '@/features/membership/state/useMembershipStore';
 import { useCommunityStore } from '@/features/community/state/useCommunityStore';
 import { combineRefresh, type SocialRefresh } from '@/features/social/domain/socialRefresh';
+import { useGalaxyRecovery } from '@/features/membership/presentation/GalaxyTokens';
 import { useSocialStore } from '@/features/social/state/useSocialStore';
 import { wrapRoot, reportFailure } from '@/core/observability/monitoring';
 import { ReleaseGate } from '@/shared/ReleaseGate';
@@ -82,6 +83,7 @@ function AssistantHost({ study }: { study: boolean }) {
 }
 
 function RootLayout() {
+  useGalaxyRecovery();
   const router = useRouter();
   const pathname = usePathname();
   const inRoom = pathname.startsWith('/multiplayer/');

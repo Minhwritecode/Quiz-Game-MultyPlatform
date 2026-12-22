@@ -1,3 +1,4 @@
+import { GalaxyTokens } from './GalaxyTokens';
 import { useEffect, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AppIcon, type IconName } from '@/shared/AppIcon';
@@ -10,6 +11,7 @@ import {
   type BillingSubscriptionRecord,
 } from '../domain/billing';
 import {
+  isGalaxy,
   fetchBillingHistory,
   processBillingCheckout,
 } from '@/composition/platform';
@@ -95,7 +97,7 @@ export function VipCheckoutModal({
               </Text>
             </View>
 
-            {__DEV__ ? (
+            {isGalaxy ? <GalaxyTokens /> : __DEV__ ? (
               <>
                 {/* Plan Selection */}
                 <Text style={[typography.caption, { color: palette.inkMuted, fontWeight: '800', marginBottom: 6 }]}>
@@ -175,7 +177,7 @@ export function VipCheckoutModal({
             {history.length > 0 && (
               <View style={{ marginTop: spacing.md }}>
                 <Text style={[typography.caption, { color: palette.inkMuted, fontWeight: '800', marginBottom: 6 }]}>
-                  LỊCH SỬ GIAO DỊCH SUPABASE ({history.length})
+                  LỊCH SỬ GIAO DỊCH ({history.length})
                 </Text>
                 {history.slice(0, 3).map((item) => (
                   <View
@@ -200,7 +202,7 @@ export function VipCheckoutModal({
           </ScrollView>
 
           <View style={styles.footer}>
-            {__DEV__ && (
+            {!isGalaxy && __DEV__ && (
               <Button
                 variant="reward"
                 icon="lock-closed-outline"

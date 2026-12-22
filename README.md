@@ -47,6 +47,12 @@
 
 ---
 
+## Samsung Galaxy Store preparation
+
+[Hướng dẫn đăng ký và phát hành trên Galaxy Store](docs/release/GALAXY-STORE.md) · [Privacy draft](public/legal/privacy.html) · [Support](public/legal/support.html)
+
+The Galaxy build has its own Android package and signing workflow. It adds one consumable pack of 100 AI Tokens, server verification and recovery for pending deliveries. Test receipts never credit the live wallet. Sales are disabled by default. The Galaxy test APK is separate from the v3.2.0 demo. The current database adds migration 44 for receipts and server-only AI charges and refunds.
+
 ## What's new in v3.2.0
 
 [Open Papyrus](https://papyrus-lyart-five.vercel.app) · [Release notes in Vietnamese](docs/release/v3.2.0.md) · [Production checklist and QR code](docs/release/PRODUCTION.md) · [Direct installation](docs/release/FREE-DISTRIBUTION.md)

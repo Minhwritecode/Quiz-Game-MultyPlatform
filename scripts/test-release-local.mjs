@@ -21,6 +21,13 @@ try {
     tokens.push(check(await client.auth.signInWithPassword({email,password})).session.access_token);
   }
   assert.equal((await call('delete-account',env.ANON_KEY,{confirmation:'DELETE'})).status,401);
+  assert.equal((await call('galaxy-iap',env.ANON_KEY,{action:'status'})).status,401);
+  for (const action of ['status','verify']) {
+    const response = await call('galaxy-iap',tokens[0],{action,mode:'PRODUCTION',owner:users[1],purchaseId:'mock-transaction'});
+    assert.equal(response.status,200);
+    assert.deepEqual(await response.json(),{enabled:false});
+  }
+  assert.deepEqual(check(await admin.from('galaxy_accounts').select('owner_id').in('owner_id',users)),[]);
   assert.equal((await call('delete-account',tokens[0],{confirmation:'NO'})).status,400);
   assert.equal((await call('generate-questions',tokens[0],'{bad json')).status,400);
   assert.equal((await call('generate-questions',tokens[0],{source_text:55,question_count:2,difficulty:'easy',language:'vi'})).status,400);

@@ -154,7 +154,8 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  if (!url.href.startsWith(scope) || url.href.startsWith(scope + 'api/')) return;
+  // Standalone policy pages must never overwrite the offline app shell.
+  if (!url.href.startsWith(scope) || url.href.startsWith(scope + 'api/') || url.href.startsWith(scope + 'legal/')) return;
 
   if (url.pathname.endsWith('/version.json') || url.pathname === '/version.json') {
     event.respondWith(fetch(request, { cache: 'no-store' }));

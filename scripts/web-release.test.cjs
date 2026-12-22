@@ -60,6 +60,8 @@ test('worker activation and notification destinations stay inside this app scope
   events.activate({ waitUntil(promise) { ready = promise; } });
   await ready;
   assert.deepEqual(removed, [prefix + 'old']);
+  events.fetch({request: {method:'GET',mode:'navigate',url:scope+'legal/privacy.html'},
+    respondWith() { assert.fail('legal pages must bypass the shell cache'); }});
   assert.equal(context.appUrl('/messages?id=1'), scope + 'messages?id=1');
   assert.equal(context.appUrl('/Papyrus/profile'), scope + 'profile');
   assert.equal(context.appUrl('https://external.test/'), scope);

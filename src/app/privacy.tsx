@@ -1,3 +1,4 @@
+import legal from '@/core/legal.json';
 import { errorMessage } from '@/core/domain/failure';
 import { useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -45,7 +46,7 @@ export default function PrivacyScreen() {
       setMessage(
         result.cleanupRequired
           ? 'Tài khoản trên máy chủ đã được xóa. Chưa dọn hết dữ liệu trên thiết bị; hãy xóa dữ liệu ứng dụng trong cài đặt hệ điều hành trước khi dùng lại.'
-          : 'Đã xóa tài khoản, dữ liệu cloud và dữ liệu học trên thiết bị này.'
+          : 'Đã xóa tài khoản và dọn dữ liệu học trên thiết bị này.'
       );
     } catch (error) {
       setMessage(errorMessage(error, 'Không thể xóa tài khoản.'));
@@ -91,15 +92,22 @@ export default function PrivacyScreen() {
       {tab === 'privacy' && (
         <Card style={styles.docCard}>
           <Badge tone="primary">CHÍNH SÁCH QUYỀN RIÊNG TƯ</Badge>
-          <Text style={[typography.body, { color: palette.ink, marginTop: spacing.sm, lineHeight: 22 }]}>
-            Ảnh tài liệu được OCR trực tiếp trên thiết bị. Khi bạn chọn tạo câu hỏi AI, chỉ văn bản đã duyệt mới được gửi tới dịch vụ AI. Bộ câu hỏi chỉ đồng bộ lên cloud khi bạn chủ động kích hoạt. Báo cáo lỗi đã lọc sạch thông tin nhạy cảm, mật khẩu và phiên đăng nhập.
-          </Text>
+          {legal.draft && <Text style={[typography.caption, { color: palette.inkMuted, marginTop: spacing.sm }]}>Dự thảo · Chưa áp dụng cho phát hành thương mại</Text>}
+          {legal.privacy.map(([heading, body]) => (
+            <View key={heading} style={{marginTop:spacing.md}}>
+              <Text style={[typography.label,{color:palette.ink}]}>{heading}</Text>
+              <Text style={[typography.body,{color:palette.ink,marginTop:spacing.xs,lineHeight:23}]}>{body}</Text>
+            </View>
+          ))}
           <View style={styles.btnStack}>
-            <Button variant="secondary" onPress={() => void open(process.env.EXPO_PUBLIC_PRIVACY_URL)}>
+            <Button variant="secondary" onPress={() => void open(process.env.EXPO_PUBLIC_PRIVACY_URL || 'https://papyrus-lyart-five.vercel.app/legal/privacy.html')}>
               Chính sách quyền riêng tư (Web)
             </Button>
-            <Button variant="secondary" onPress={() => void open(process.env.EXPO_PUBLIC_SUPPORT_URL)}>
+            <Button variant="secondary" onPress={() => void open(process.env.EXPO_PUBLIC_SUPPORT_URL || 'https://papyrus-lyart-five.vercel.app/legal/support.html')}>
               Hỗ trợ / Gửi phản hồi
+            </Button>
+            <Button variant="secondary" onPress={() => void open(process.env.EXPO_PUBLIC_ACCOUNT_DELETION_URL || 'https://papyrus-lyart-five.vercel.app/legal/delete.html')}>
+              Hướng dẫn xóa tài khoản
             </Button>
           </View>
         </Card>
@@ -131,19 +139,12 @@ export default function PrivacyScreen() {
 
       {tab === 'refund' && (
         <Card style={styles.docCard}>
-          <Badge tone="reward">CHÍNH SÁCH HOÀN TIỀN & GIA HẠN (REFUND POLICY)</Badge>
-          <Text style={[typography.title, { color: palette.ink, marginTop: spacing.sm }]}>
-            1. Gói Đại Pháp Sư (VIP Archmage)
+          <Badge tone="reward">GIAO DỊCH & HOÀN TIỀN</Badge>
+          <Text style={[typography.body,{color:palette.ink,marginTop:spacing.md}]}>
+            Gói 100 AI Token trên Galaxy Store là giao dịch mua lẻ, không tự gia hạn. Bản thử nghiệm không thu tiền hay cộng Token vào ví thật.
           </Text>
-          <Text style={[typography.caption, { color: palette.inkMuted, marginTop: 4, lineHeight: 20 }]}>
-            Gói VIP mở khóa không giới hạn lượt Scan/AI, tạo phòng đấu không giới hạn, nhân đôi điểm EXP và báo cáo phiên đấu nâng cao. Bạn có thể hủy gia hạn bất kỳ lúc nào; quyền lợi vẫn giữ nguyên tới hết chu kỳ đã thanh toán.
-          </Text>
-          <Text style={[typography.title, { color: palette.ink, marginTop: spacing.md }]}>
-            2. Hoàn tiền trong 7 ngày
-          </Text>
-          <Text style={[typography.caption, { color: palette.inkMuted, marginTop: 4, lineHeight: 20 }]}>
-            Nếu phát sinh lỗi thanh toán trùng lặp hoặc sự cố kỹ thuật khiến bạn không sử dụng được quyền lợi VIP, hãy liên hệ bộ phận hỗ trợ trong vòng 7 ngày kể từ ngày giao dịch để được hoàn tiền 100% (với giao dịch qua App Store / Google Play, quy trình hoàn tiền tuân theo chính sách của kho ứng dụng tương ứng).
-          </Text>
+          <Text style={[typography.body,{color:palette.ink,marginTop:spacing.md}]}>{legal.support[1]?.[1]}</Text>
+          <Text style={[typography.body,{color:palette.ink,marginTop:spacing.md}]}>{legal.emails.join(' · ')}</Text>
         </Card>
       )}
 

@@ -54,7 +54,10 @@ select pg_temp.assert_true(
 -- 2. AI Token Wallet atomic reserve & refund
 select pg_temp.assert_true(public.get_ai_token_balance() = 50, 'initial AI token balance is 50');
 select pg_temp.assert_true(public.reserve_ai_tokens(3, 'test_run') = 47, 'reserve decrements AI tokens atomically');
+select pg_temp.assert_true(not has_function_privilege(current_user, 'public.refund_ai_tokens(integer,text,uuid)', 'execute'), 'clients cannot credit their own wallet');
+reset role;
 select pg_temp.assert_true(public.refund_ai_tokens(3, 'test_refund', null) = 50, 'refund restores AI tokens atomically');
+set local role authenticated;
 
 -- 3. Pluggable Question Types + codeSnippet + multiSelect cloud sync
 select pg_temp.assert_true(

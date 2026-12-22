@@ -27,7 +27,9 @@ jobs:
       - name: Unit tests
         run: npm test -- --ci --coverage
       - name: Release guard tests
-        run: node --test scripts/release.test.cjs scripts/test-music-search.mjs scripts/web-release.test.cjs
+        run: |
+          node scripts/galaxy/pages.cjs --check
+          node --test scripts/release.test.cjs scripts/test-music-search.mjs scripts/web-release.test.cjs scripts/galaxy/receipt.test.mjs
       - name: Architecture boundary check
         run: ./scripts/check_architecture.sh
       - name: Web build smoke test
@@ -52,7 +54,7 @@ jobs:
         run: supabase start
       - name: SQL permission, lifecycle and account cleanup tests
         run: |
-          for file in supabase/tests/battle_security.sql supabase/tests/battle_lifecycle.sql supabase/tests/account_cleanup.sql supabase/tests/user_profiles.sql supabase/tests/user_notifications.sql supabase/tests/learning_sync.sql supabase/tests/quiz_generation.sql supabase/tests/platform_and_rag.sql supabase/tests/battle_lifecycle_and_friends.sql supabase/tests/social_multiplayer_permissions.sql supabase/tests/inbox_moments.sql; do
+          for file in supabase/tests/battle_security.sql supabase/tests/battle_lifecycle.sql supabase/tests/account_cleanup.sql supabase/tests/user_profiles.sql supabase/tests/user_notifications.sql supabase/tests/learning_sync.sql supabase/tests/quiz_generation.sql supabase/tests/platform_and_rag.sql supabase/tests/battle_lifecycle_and_friends.sql supabase/tests/social_multiplayer_permissions.sql supabase/tests/inbox_moments.sql supabase/tests/galaxy_iap.sql; do
             echo "=== Running $file ==="
             docker exec -i supabase_db_papyrus-local psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 < "$file"
           done

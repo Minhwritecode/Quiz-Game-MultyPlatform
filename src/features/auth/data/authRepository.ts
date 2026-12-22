@@ -102,7 +102,7 @@ function getAuthRedirectUrl(pathname: string): string | undefined {
   try {
     return Linking.createURL(pathname);
   } catch {
-    return 'papyrus://auth';
+    return Constants.expoConfig?.scheme === 'papyrus-galaxy' ? 'papyrus-galaxy://auth' : 'papyrus://auth';
   }
 }
 

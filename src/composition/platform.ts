@@ -103,3 +103,4 @@ export {
   subscribeCommunityRealtime,
   type CommunityRealtimeEvent,
 } from '@/features/community/data/communityRealtimeAndSearch';
+export { galaxyCheckout, isGalaxy, galaxyTest } from '@/features/membership/data/galaxy';

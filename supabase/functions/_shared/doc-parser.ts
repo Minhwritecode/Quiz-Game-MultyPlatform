@@ -21,7 +21,7 @@ async function inflateBytes(
   try {
     const ds = new DecompressionStream(format);
     const writer = ds.writable.getWriter();
-    void writer.write(compressed);
+    void writer.write(new Uint8Array(compressed));
     void writer.close();
     const out = await new Response(ds.readable).arrayBuffer();
     return new Uint8Array(out);

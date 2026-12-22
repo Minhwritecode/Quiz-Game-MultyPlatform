@@ -267,23 +267,19 @@ Deno.serve(async (request) => {
     return json({ error: "AI provider is not configured" }, 503);
   }
 
-  // Reserve 1 AI token atomically (best-effort if wallet RPC is deployed; refund on failure)
-  let tokenReserved = false;
-  let tokenBalance: number | null = null;
-  try {
-    const { data: bal, error: reserveErr } = await authClient.rpc("reserve_ai_tokens", {
-      p_amount: 1,
-      p_reason: `generate_${mode}`,
-    });
-    if (!reserveErr && typeof bal === "number") {
-      tokenReserved = true;
-      tokenBalance = bal;
-    } else if (reserveErr?.message?.includes("insufficient_ai_tokens")) {
-      return json({ error: "Insufficient AI tokens" }, 402);
-    }
-  } catch {
-    // Allow graceful operation if wallet migration hasn't run yet
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!serviceKey) return json({ error: "Token service unavailable" }, 503);
+  const wallet = createClient(url, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { data: charge, error: chargeError } = await wallet.rpc("charge_generation", { p_owner: userId });
+  if (chargeError?.message.includes("insufficient_ai_tokens")) {
+    return json({ error: "Insufficient AI tokens" }, 402);
   }
+  if (chargeError || !charge?.charge || !Number.isInteger(charge.balance)) {
+    return json({ error: "Token service unavailable" }, 503);
+  }
+  const tokenBalance = charge.balance;
 
   let runId: string | null = null;
 
@@ -406,7 +402,7 @@ Deno.serve(async (request) => {
           provider: providerConfig.provider,
           model: providerConfig.model,
           status: "pending",
-          token_cost: tokenReserved ? 1 : 0,
+          token_cost: 1,
         })
         .select("id")
         .single();
@@ -496,17 +492,10 @@ Deno.serve(async (request) => {
         // Ignore cleanup errors
       }
     }
-    if (tokenReserved) {
-      try {
-        await authClient.rpc("refund_ai_tokens", {
-          p_amount: 1,
-          p_reason: `refund_${mode}_failure`,
-          p_run_id: runId,
-        });
-      } catch {
-        // Ignore refund logging error
-      }
-    }
+    const { error: refundError } = await wallet.rpc("charge_generation", {
+      p_owner: userId, p_refund: charge.charge,
+    });
+    if (refundError) console.error("generate-questions: token refund requires reconciliation", charge.charge);
     console.error("generate-questions: validation or provider failure");
     return json({ error: "AI generation failed validation or timed out" }, 502);
   }

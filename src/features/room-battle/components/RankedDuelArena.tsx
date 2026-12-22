@@ -1,3 +1,4 @@
+import Constants from 'expo-constants';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Badge, Button, Card, usePalette } from '@/shared/ui';
@@ -347,7 +348,7 @@ export function RankedDuelArena({
     setInviteCode(code);
     setRated(false);
     await Share.share({
-      message: `⚔️ Thách đấu 1v1 giao hữu trên Papyrus!\nChủ đề: ${DUEL_CATEGORIES.find((c) => c.id === category)?.label}\nMã lời mời: ${code}\nLink: papyrus://battle?invite=${code}`,
+      message: `⚔️ Thách đấu 1v1 giao hữu trên Papyrus!\nChủ đề: ${DUEL_CATEGORIES.find((c) => c.id === category)?.label}\nMã lời mời: ${code}\nLink: ${Constants.expoConfig?.scheme === 'papyrus-galaxy' ? 'papyrus-galaxy' : 'papyrus'}://battle?invite=${code}`,
     }).catch(() => undefined);
   };
 
