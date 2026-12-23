@@ -4,6 +4,7 @@ import { Platform } from 'react-native';
 import { createAnswerParser } from './stream';
 import type { PdfAttachment } from './pdf';
 import { supabase } from '@/core/network/supabase';
+import { resolveSupabaseConfig } from '@/core/network/supabaseConfig';
 import type { ChatMessage, ImageAttachment } from '../domain/repository';
 import type { QuestionSet } from '@/core/domain/models';
 import { answerLocally } from './localTutor';
@@ -125,8 +126,9 @@ export async function askPapybot(
       return await fallbackConversational();
     }
 
-    const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
-    const key = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+    const config = resolveSupabaseConfig(process.env);
+    const url = config?.url;
+    const key = config?.anonKey;
 
     const buildRequestBody = (stream: boolean) => ({
       messages: normalizedMessages,
