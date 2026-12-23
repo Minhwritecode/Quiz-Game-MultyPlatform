@@ -1,21 +1,23 @@
 import {randomUUID} from 'expo-crypto';
 import {z} from 'zod';
 import {supabase} from '@/core/network/supabase';
+import {validateSupabaseConfig} from '@/core/network/supabaseConfig';
 import {CloudSets,cloudSetSchema,emptyCloudState,type CloudState} from '../domain/cloudSets';
 import {readCloudState,writeCloudState} from './cloudStorage';
 
 const storedSchema=z.object({cursor:z.string(),documents:z.array(cloudSetSchema),pending:z.array(z.object({mutationId:z.string().uuid(),baseRevision:z.string(),document:cloudSetSchema,failures:z.number(),retryAt:z.number(),conflict:cloudSetSchema.optional()})),imports:z.record(z.string(),z.string())});
 async function rpc(owner:string,name:string,args:object):Promise<unknown>{
- if(!supabase)throw new Error('Server is not configured.');
+ const configResult=validateSupabaseConfig(process.env);
+ if(!supabase||!configResult.ok)throw new Error(configResult.ok?'Server is not configured.':configResult.message);
  const {data,error}=await supabase.auth.getSession();
  if(error||data.session?.user.id!==owner)throw new Error('Sign in to the account that owns this queue.');
  // Capture this session token for the request; a concurrent account switch cannot rebind the owner.
  const controller=new AbortController();
  const timeout=setTimeout(()=>controller.abort(),15000);
  try {
- const response=await fetch(`${process.env.EXPO_PUBLIC_SUPABASE_URL}/rest/v1/rpc/${name}`,{
+ const response=await fetch(`${configResult.config.url}/rest/v1/rpc/${name}`,{
    signal:controller.signal,
-   method:'POST',headers:{'Content-Type':'application/json',apikey:process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY??'',Authorization:`Bearer ${data.session.access_token}`},body:JSON.stringify(args),
+   method:'POST',headers:{'Content-Type':'application/json',apikey:configResult.config.anonKey,Authorization:`Bearer ${data.session.access_token}`},body:JSON.stringify(args),
  });
  if(!response.ok)throw new Error(`Sync request failed (${response.status}). Your pending changes remain on this device.`);
  return await response.json();
