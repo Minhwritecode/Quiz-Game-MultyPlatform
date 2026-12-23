@@ -1,13 +1,16 @@
 import { memo } from 'react';
 import Svg, { Circle, Ellipse, G, Path, Rect } from 'react-native-svg';
+import { getDecorativeSvgProps } from '@/shared/svgProps';
 
 const ink = '#183469';
 const amber = '#F4B74D';
 
 // A reed pen over an open codex, with a desert horizon behind it.
 export const NotebookArt = memo(function NotebookArt({ size }: { size: number }) {
+  const safeSize = Number.isFinite(size) && size > 0 ? size : 0;
+  if (safeSize === 0) return null;
   return (
-    <Svg width={size} height={size * 0.88} viewBox="0 0 240 212" accessible={false} aria-hidden>
+    <Svg width={safeSize} height={safeSize * 0.88} viewBox="0 0 240 212" {...getDecorativeSvgProps()}>
       <Circle cx={124} cy={101} r={81} fill="#FFE6AF"/>
       <Circle cx={124} cy={101} r={90} stroke="#C89342" strokeDasharray="2 5" fill="none"/>
       <Circle cx={82} cy={78} r={24} fill={amber}/>
@@ -40,7 +43,7 @@ export function BookSpine({ subject }: { subject: string }) {
     (h, ch) => Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0, 2166136261,
   );
   return (
-    <Svg width={45} height={56} viewBox="0 0 45 56" accessible={false} aria-hidden>
+    <Svg width={45} height={56} viewBox="0 0 45 56" {...getDecorativeSvgProps()}>
       <Rect x={2} y={4} width={40} height={50} rx={4} fill={ink}/>
       <Rect x={4} y={4} width={36} height={48} rx={3} fill="#FFF2D9"/>
       <Rect x={2} y={1} width={40} height={48} rx={4} fill={bindings[hash % bindings.length]}/>

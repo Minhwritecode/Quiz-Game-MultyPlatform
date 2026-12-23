@@ -1,6 +1,7 @@
 import { memo, useEffect, useState } from 'react';
 import Svg, { Path } from 'react-native-svg';
 import { AppState } from 'react-native';
+import { getDecorativeSvgProps } from '@/shared/svgProps';
 
 type Point = [number, number, number];
 const phi = (1 + Math.sqrt(5)) / 2;
@@ -57,7 +58,7 @@ export const Meteor = memo(function Meteor({ color, lane, paused }: {
     return () => { clearInterval(timer); listener.remove(); };
   }, [paused]);
   return (
-    <Svg width={40} height={48} viewBox="0 0 42 50" accessible={false}>
+    <Svg width={40} height={48} viewBox="0 0 42 50" {...getDecorativeSvgProps()}>
       <Path d="M5 29L8 7L15 17L19 0L27 17L33 8L37 31Z" fill={color} opacity={0.56} />
       {frames[frame]?.map(({ face, path, light }) => (
         <Path key={face} d={path} fill={light > 0.7 ? color : light > 0.26 ? '#485174' : '#1A1B35'}
