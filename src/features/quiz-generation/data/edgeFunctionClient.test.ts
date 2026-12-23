@@ -89,3 +89,19 @@ test('cancelling mid-stream stops delivery of remaining frames', async () => {
     .rejects.toMatchObject({code:'cancelled'});
   expect(onQuestion).toHaveBeenCalledTimes(1);
 });
+
+test('maps allow-listed server error codes without echoing raw messages', async () => {
+  (fetch as jest.Mock).mockResolvedValue({
+    ok: false, status: 502, json: async () => ({ error: 'INTERNAL_SECRET', code: 'model_not_found' }),
+  });
+  await expect(requestGeneratedQuestions(request, { requestId: 'x', signal: new AbortController().signal, onQuestion: jest.fn() }))
+    .rejects.toMatchObject({ userMessage: 'Configured AI model was not found on the provider.' });
+});
+
+test('maps allow-listed SSE error events and flushes trailing frame without newline', async () => {
+  (fetch as jest.Mock).mockResolvedValue(streamResponse(
+    'event: error\ndata: {"code":"provider_blocked","message":"RAW_SECRET"}',
+  ));
+  await expect(requestGeneratedQuestions(request, { requestId: 'x', signal: new AbortController().signal, onQuestion: jest.fn() }))
+    .rejects.toMatchObject({ userMessage: 'AI blocked generation for this source material.' });
+});
