@@ -1,9 +1,5 @@
 import * as ImagePicker from 'expo-image-picker';
 import { Platform } from 'react-native';
-import {
-  uploadDataUrlToSupabaseStorage,
-  uploadMediaBlobToSupabaseStorage,
-} from '@/features/scan-ocr/data/mediaPicker';
 import type { SocialMediaItem } from '../domain/models';
 
 export interface StickerOrGifItem {
@@ -201,30 +197,30 @@ export async function pickMultipleMediaImages(
           resolve([]);
           return;
         }
-        let completed = 0;
-        const items = await Promise.all(
-          files.map(async (f, i): Promise<SocialMediaItem | null> => {
-            const compressed = await compressWebImageFile(f).catch(() => null);
-            completed += 1;
-            onProgress?.(Math.min(95, Math.round((completed / files.length) * 90)));
-            if (!compressed) return null;
-            const cloudImg = destination === 'chat' ? null : compressed.blob
-              ? await uploadMediaBlobToSupabaseStorage(compressed.blob, 'posts', 'jpg', 'image/jpeg')
-              : await uploadDataUrlToSupabaseStorage(compressed.uri, 'posts', 'jpg');
-            const finalImg = cloudImg || compressed.uri;
-            return {
-              id: `img-${Date.now()}-${i}`,
+        const items = await Promise.all(files.map(async (file, index): Promise<SocialMediaItem> => {
+          if (destination === 'chat') {
+            const compressed = await compressWebImageFile(file).catch(() => null);
+            if (compressed) return {
+              id: `img-${Date.now()}-${index}`,
               kind: 'image',
-              uri: finalImg,
-              thumbnailUri: finalImg,
+              uri: compressed.uri,
+              thumbnailUri: compressed.uri,
               width: compressed.width,
               height: compressed.height,
-              altText: f.name.replace(/\.[^.]+$/, ''),
+              altText: file.name.replace(/\.[^.]+$/, ''),
             };
-          })
-        );
+          }
+          const localUri = URL.createObjectURL(file);
+          return {
+            id: `img-${Date.now()}-${index}`,
+            kind: 'image',
+            uri: localUri,
+            thumbnailUri: localUri,
+            altText: file.name.replace(/\.[^.]+$/, ''),
+          };
+        }));
         onProgress?.(100);
-        resolve(items.filter((x): x is SocialMediaItem => x !== null));
+        resolve(items);
       };
       input.click();
     });
@@ -280,7 +276,7 @@ export async function captureVideoFrameAtTime(
 
     const timeout = setTimeout(() => {
       finish(makeAnimatedStickerDataUri('#0F172A', '#4F46E5', '🎬', 'Video Preview'), 8);
-    }, 5000);
+    }, 1800);
 
     video.onloadedmetadata = () => {
       const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 8;
@@ -360,7 +356,7 @@ export async function extractVideoCoverFilmstrip(
 
 export async function pickVideoWithAutoCover(
   aspect: '9:16' | '16:9' | '1:1' | '4:5' = '16:9',
-  destination: 'post' | 'chat' = 'post'
+  _destination: 'post' | 'chat' = 'post'
 ): Promise<SocialMediaItem | null> {
   if (Platform.OS === 'web' && typeof document !== 'undefined') {
     return new Promise((resolve) => {
@@ -375,20 +371,11 @@ export async function pickVideoWithAutoCover(
         }
         const blobUrl = URL.createObjectURL(file);
         const snap = await captureVideoFrameAtTime(blobUrl, 0.15, aspect);
-        const extGuess =
-          file.name.split('.').pop()?.toLowerCase() ||
-          (file.type.includes('webm') ? 'webm' : file.type.includes('quicktime') ? 'mov' : 'mp4');
-        const [cloudVideoUrl, cloudThumbUrl] = destination === 'chat' ? [null, null] : await Promise.all([
-          uploadMediaBlobToSupabaseStorage(file, 'posts', extGuess, file.type || 'video/mp4'),
-          snap.thumbnailUri
-            ? uploadDataUrlToSupabaseStorage(snap.thumbnailUri, 'posts', 'jpg')
-            : Promise.resolve(null),
-        ]);
         resolve({
           id: `vid-${Date.now()}`,
           kind: 'video',
-          uri: cloudVideoUrl || blobUrl,
-          thumbnailUri: cloudThumbUrl || snap.thumbnailUri,
+          uri: blobUrl,
+          thumbnailUri: snap.thumbnailUri,
           coverTimestampSec: 0.15,
           aspectRatio: aspect,
           durationSec: snap.durationSec,

@@ -32,6 +32,26 @@ export function isValidUuid(value?: string | null): boolean {
   return Boolean(value && UUID_REGEX.test(value));
 }
 
+/** Find this signed-in author's existing rows so local recovery stays idempotent. */
+export async function findExistingSocialPostIds(postIds: string[]): Promise<Set<string> | null> {
+  if (!supabase) return null;
+  const uid = await getAuthenticatedUserId();
+  if (!uid) return null;
+  const existing = new Set<string>();
+  try {
+    for (let offset = 0; offset < postIds.length; offset += 100) {
+      const ids = postIds.slice(offset, offset + 100);
+      if (!ids.length) continue;
+      const { data, error } = await supabase.from('social_posts').select('id').eq('author_id', uid).in('id', ids);
+      if (error) return null;
+      for (const row of data ?? []) if (typeof row.id === 'string') existing.add(row.id);
+    }
+    return existing;
+  } catch {
+    return null;
+  }
+}
+
 export function generateClientUuid(): string {
   if (typeof globalThis.crypto?.randomUUID === 'function') {
     return globalThis.crypto.randomUUID();
@@ -627,7 +647,7 @@ export async function fetchSocialHydrationSnapshot(
 /**
  * Persists a Social Post / Thread / Scheduled Post / Ghost Post to Supabase `public.social_posts`.
  */
-export async function persistSocialPostToSupabase(post: SocialPostItem): Promise<boolean> {
+export async function persistSocialPostToSupabase(post: SocialPostItem, restoreOnly = false): Promise<boolean> {
   if (!supabase) return false;
   try {
     const uid = await getAuthenticatedUserId();
@@ -670,10 +690,18 @@ export async function persistSocialPostToSupabase(post: SocialPostItem): Promise
       attached_quiz: post.attachedQuiz ?? null,
       code_snippet: post.codeSnippet ?? null,
       link_preview: post.linkPreview ?? null,
+      ...(restoreOnly ? {
+        reactions_map: post.reactions ?? {},
+        comments_snapshot: post.comments ?? [],
+        reposted_by_ids: post.repostedByIds ?? [],
+        created_at: post.createdAt,
+        updated_at: post.updatedAt,
+      } : {}),
 
     };
 
-    const { error } = await supabase.from('social_posts').upsert(fullRow);
+    const { error } = await supabase.from('social_posts').upsert(fullRow,
+      restoreOnly ? { onConflict: 'id', ignoreDuplicates: true } : undefined);
     if (!error) return true;
 
     return false;

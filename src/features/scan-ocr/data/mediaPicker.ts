@@ -2,6 +2,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { File as ExpoFile } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { supabase } from '@/core/network/supabase';
+import type { SocialMediaItem } from '@/features/social/domain/models';
 
 export interface PickedStoryMedia {
   mediaType: 'image' | 'video';
@@ -507,47 +508,103 @@ export async function pickStoryMedia(kind: 'image' | 'video'): Promise<PickedSto
   };
 }
 
-async function uploadLocalStoryAsset(uri: string | null, fallbackType: string): Promise<string | null> {
-  if (!uri || /^https:\/\//i.test(uri)) return uri;
+type SocialMediaFolder = 'stories' | 'posts';
+const stagedMedia = new Map<string, Promise<string>>();
+
+/** Start uploads while the composer is open and reuse them when publishing. */
+export async function stageSocialMedia(
+  uri: string | null | undefined, folder: SocialMediaFolder, fallbackType: string
+): Promise<string | null> {
+  if (!uri) return null;
+  if (/^https:\/\//i.test(uri)) return uri;
+  if (!supabase) throw new Error('Ứng dụng chưa được cấu hình lưu trữ đám mây.');
+  const { data, error } = await supabase.auth.getSession();
+  const uid = data.session?.user.id;
+  if (error || !uid) throw new Error('Phiên đăng nhập đã hết. Hãy đăng nhập lại để tải tệp.');
+  const cacheKey = JSON.stringify([uid, folder, uri]);
+  const cached = stagedMedia.get(cacheKey);
+  if (cached) return cached;
+  const task = uploadSelectedMedia(uri, folder, fallbackType, uid).catch((cause: unknown) => {
+    stagedMedia.delete(cacheKey);
+    throw cause;
+  });
+  stagedMedia.set(cacheKey, task);
+  if (stagedMedia.size > 64) stagedMedia.delete(stagedMedia.keys().next().value!);
+  return task;
+}
+
+async function uploadSelectedMedia(
+  uri: string, folder: SocialMediaFolder, fallbackType: string, uid: string
+): Promise<string> {
   let source = uri;
   if (source.startsWith(VIDEO_IDB_PREFIX)) {
     const playable = await resolvePlayableVideoUri(source);
-    if (!playable) throw new Error('Không đọc được video đã chọn.');
+    if (!playable) throw new Error('Không đọc được video đã chọn. Hãy chọn lại tệp.');
     source = playable;
   }
 
-  let blob: Blob;
+  let body: Blob | ArrayBuffer;
+  let type: string;
   if (/^(file|content):/i.test(source)) {
     const file = new ExpoFile(source);
-    blob = new Blob([await file.arrayBuffer()], { type: file.type || fallbackType });
+    body = await file.arrayBuffer();
+    type = file.type || fallbackType;
   } else {
     const response = await fetch(source);
-    if (!response.ok) throw new Error('Không đọc được tệp story đã chọn.');
-    blob = await response.blob();
+    if (!response.ok) throw new Error('Không đọc được tệp đã chọn. Hãy chọn lại tệp.');
+    const blob = await response.blob();
+    body = blob;
+    type = blob.type || fallbackType;
   }
-  const type = blob.type || fallbackType;
   const extension = type.includes('video/webm') ? 'webm'
     : type.includes('video/quicktime') ? 'mov'
-      : type.includes('video/') ? 'mp4' : 'jpg';
-  const publicUrl = await uploadMediaBlobToSupabaseStorage(blob, 'stories', extension, type);
-  if (!publicUrl) throw new Error('Tải story lên cloud chưa thành công. Hãy kiểm tra mạng và thử lại.');
-  return publicUrl;
+      : type.includes('video/') ? 'mp4'
+        : type.includes('png') ? 'png' : type.includes('webp') ? 'webp'
+          : type.includes('gif') ? 'gif' : type.includes('svg') ? 'svg' : 'jpg';
+  const objectPath = `${folder}/${uid}/${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${extension}`;
+  const client = supabase;
+  if (!client) throw new Error('Ứng dụng chưa được cấu hình lưu trữ đám mây.');
+  let result;
+  try {
+    result = await client.storage.from(STORAGE_BUCKET).upload(objectPath, body, {
+      contentType: type, cacheControl: '86400', upsert: false,
+    });
+  } catch {
+    throw new Error('Không kết nối được dịch vụ lưu tệp. Nội dung vẫn được giữ để thử lại.');
+  }
+  if (result.error) {
+    throw new Error('Dịch vụ lưu tệp từ chối tải lên. Hãy thử lại hoặc chọn tệp nhỏ hơn.');
+  }
+  return client.storage.from(STORAGE_BUCKET).getPublicUrl(objectPath).data.publicUrl;
+}
+
+export async function preparePostMedia(items: SocialMediaItem[]): Promise<SocialMediaItem[]> {
+  return Promise.all(items.map(async item => {
+    const localUri = /^(file:|content:|blob:|data:|idb-video:)/i.test(item.uri);
+    const fallback = item.mimeType || (item.kind === 'video' ? 'video/mp4' : 'image/jpeg');
+    const uri = localUri ? await stageSocialMedia(item.uri, 'posts', fallback) : item.uri;
+    if (!uri) throw new Error('Không đọc được tệp bài viết.');
+    const thumb = item.thumbnailUri === item.uri ? uri
+      : item.thumbnailUri && /^(file:|content:|blob:|data:|idb-video:)/i.test(item.thumbnailUri)
+        ? await stageSocialMedia(item.thumbnailUri, 'posts', 'image/jpeg') : item.thumbnailUri;
+    return { ...item, uri, thumbnailUri: thumb };
+  }));
 }
 
 /** Upload local story files before publishing so cloud viewers can open them on every device. */
 export async function prepareStoryMedia(draft: StoryMediaDraft): Promise<StoryMediaDraft> {
   if (draft.mediaType === 'video') {
     const [videoUri, thumbnailUri] = await Promise.all([
-      uploadLocalStoryAsset(draft.videoUri, 'video/mp4'),
-      uploadLocalStoryAsset(draft.thumbnailUri, 'image/jpeg'),
+      stageSocialMedia(draft.videoUri, 'stories', 'video/mp4'),
+      stageSocialMedia(draft.thumbnailUri, 'stories', 'image/jpeg'),
     ]);
     return { ...draft, videoUri, thumbnailUri, imageUri: thumbnailUri };
   }
   if (draft.mediaType === 'image') {
-    const imageUri = await uploadLocalStoryAsset(draft.imageUri, 'image/jpeg');
+    const imageUri = await stageSocialMedia(draft.imageUri, 'stories', 'image/jpeg');
     const thumbnailUri = draft.thumbnailUri === draft.imageUri
       ? imageUri
-      : await uploadLocalStoryAsset(draft.thumbnailUri, 'image/jpeg');
+      : await stageSocialMedia(draft.thumbnailUri, 'stories', 'image/jpeg');
     return { ...draft, imageUri, thumbnailUri };
   }
   return draft;

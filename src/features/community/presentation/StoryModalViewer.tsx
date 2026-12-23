@@ -1063,6 +1063,11 @@ function StoryComposerModalInner({
         setVideoUri(null);
         setDurationSec(undefined);
       }
+      // Upload while the user adds a caption or edits the cover; publishing can then reuse it.
+      const draft: StoryMediaDraft = picked.mediaType === 'video'
+        ? { mediaType: 'video', imageUri: picked.thumbnailUri, videoUri: picked.uri, thumbnailUri: picked.thumbnailUri }
+        : { mediaType: 'image', imageUri: picked.uri, videoUri: null, thumbnailUri: picked.thumbnailUri || picked.uri };
+      void prepareStoryMedia(draft).catch(() => undefined);
     } finally {
       setPicking(false);
     }

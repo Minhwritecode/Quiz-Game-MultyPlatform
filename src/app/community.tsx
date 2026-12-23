@@ -56,6 +56,7 @@ import type {
 } from '@/features/social/domain/models';
 import { MetaThreadsPostCard } from '@/features/social/presentation/MetaThreadsPostCard';
 import { AdvancedThreadComposerModal } from '@/features/social/presentation/AdvancedThreadComposerModal';
+import { recoverLocalPosts } from '@/features/social/data/recoverLocalPosts';
 
 type HubSection = 'feeds' | 'communities' | 'discover';
 type DiscoverSubTab = 'documents_and_posts' | 'users';
@@ -261,6 +262,7 @@ export default function CommunityScreen() {
   const [aiFeedPrompt, setAiFeedPrompt] = useState('');
   const [aiAssistantBusy, setAiAssistantBusy] = useState(false);
   const [statusToast, setStatusToast] = useState<string | null>(null);
+  const [recoveringPosts, setRecoveringPosts] = useState(false);
 
   const [activeStoryGroup, setActiveStoryGroup] = useState<ScholarStory[] | null>(null);
   const [storyComposerOpen, setStoryComposerOpen] = useState(false);
@@ -1277,6 +1279,35 @@ export default function CommunityScreen() {
               ) : null}
 
               {/* Feed Stream */}
+              {!isGuest ? (
+                <Button
+                  variant="secondary"
+                  disabled={recoveringPosts}
+                  onPress={async () => {
+                    if (recoveringPosts || !requireSignedIn('khôi phục bài viết cũ')) return;
+                    setRecoveringPosts(true);
+                    try {
+                      const result = await recoverLocalPosts(viewerId);
+                      if (result.total === 0) {
+                        notifyToast('Không tìm thấy bài viết cũ của tài khoản này trên thiết bị.');
+                      } else if (result.failed > 0) {
+                        notifyToast(`Đã khôi phục ${result.restored} bài; ${result.skipped} bài đã có, ${result.failed} bài cần thử lại.`);
+                      } else if (result.restored === 0) {
+                        notifyToast(`Các bài cũ đã có trên cloud (${result.skipped} bài).`);
+                      } else {
+                        notifyToast(`Đã khôi phục ${result.restored} bài cũ; bỏ qua ${result.skipped} bài đã có.`);
+                      }
+                    } catch (error) {
+                      notifyToast(error instanceof Error ? error.message : 'Chưa khôi phục được bài cũ. Hãy thử lại.');
+                    } finally {
+                      setRecoveringPosts(false);
+                    }
+                  }}
+                  fullWidth
+                >
+                  {recoveringPosts ? 'Đang khôi phục bài cũ…' : 'Khôi phục bài cũ từ thiết bị'}
+                </Button>
+              ) : null}
               {paginatedFeedItems.length === 0 ? (
                 <Card style={{ alignItems: 'center', gap: 10, paddingVertical: spacing.xl }}>
                   <AppIcon name="chatbubbles-outline" size={28} color={palette.indigo} />
@@ -2355,7 +2386,7 @@ export default function CommunityScreen() {
             pinnedOnProfile: data.pinnedOnProfile,
           });
           if (!created || !await useCommunityStore.getState().waitForStory(created.id)) {
-            throw new Error('Chưa đăng được tin. Hãy kiểm tra kết nối và thử lại.');
+            throw new Error('Chưa lưu được tin lên cloud. Bản nháp vẫn còn, hãy thử đăng lại.');
           }
           addBonusXp(20);
           notifyToast('Đã đăng tin 24 giờ.');

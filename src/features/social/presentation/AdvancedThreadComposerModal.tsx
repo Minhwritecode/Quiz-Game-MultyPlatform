@@ -14,6 +14,7 @@ import { Button, Card, usePalette } from '@/shared/ui';
 import { radii, spacing, typography } from '@/core/theme/tokens';
 import type { QuestionSet } from '@/core/domain/models';
 import { pickMultipleMediaImages, pickVideoWithAutoCover } from '@/composition/social';
+import { preparePostMedia } from '@/features/scan-ocr/data/mediaPicker';
 import type {
   PostAudience,
   PostKind,
@@ -178,6 +179,7 @@ function ComposerInner({
     editingPost ? [...editingPost.mediaItems] : savedDraft?.mediaItems ?? []
   );
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [publishError, setPublishError] = useState<string | null>(null);
 
   const [topicsText, setTopicsText] = useState(() => {
     if (editingPost) {
@@ -353,6 +355,7 @@ function ComposerInner({
       const imgs = await pickMultipleMediaImages(6, (pct) => setUploadProgress(pct));
       if (imgs.length > 0) {
         setMediaItems((prev) => [...prev, ...imgs].slice(0, 8));
+        void preparePostMedia(imgs).catch(() => undefined);
       }
     } finally {
       setTimeout(() => setUploadProgress(null), 350);
@@ -365,6 +368,7 @@ function ComposerInner({
       const vid = await pickVideoWithAutoCover('16:9');
       if (vid) {
         setMediaItems((prev) => [...prev, vid]);
+        void preparePostMedia([vid]).catch(() => undefined);
         setEditingVideoCoverItem(vid);
       }
     } finally {
@@ -376,7 +380,9 @@ function ComposerInner({
   const handlePublishClick = async () => {
     if (publishing) return;
     setPublishing(true);
+    setPublishError(null);
     try {
+    const readyMediaItems = await preparePostMedia(mediaItems);
     const cleanedParts = threadParts.map((p) => p.trim()).filter(Boolean);
     if (cleanedParts.length === 0 && mediaItems.length > 0) {
       cleanedParts.push('');
@@ -448,7 +454,7 @@ function ComposerInner({
         postKind: isAnonymous ? 'anonymous' : postKind,
         threadParts: resolvedThreadParts,
         longFormBody: showLongForm && longFormBody.trim() ? longFormBody.trim() : undefined,
-        mediaItems,
+        mediaItems: readyMediaItems,
         poll,
         attachedQuiz: resolvedAttachedQuiz,
         codeSnippet: showCode && codeSnippet.trim() ? codeSnippet.trim() : undefined,
@@ -477,7 +483,7 @@ function ComposerInner({
       postKind: isAnonymous ? 'anonymous' : postKind,
       threadParts: resolvedThreadParts,
       longFormBody: showLongForm && longFormBody.trim() ? longFormBody.trim() : undefined,
-      mediaItems,
+      mediaItems: readyMediaItems,
       poll,
       attachedQuiz: resolvedAttachedQuiz,
       codeSnippet: showCode && codeSnippet.trim() ? codeSnippet.trim() : undefined,
@@ -502,6 +508,8 @@ function ComposerInner({
       onSaveDraft(null);
     }
     onClose();
+    } catch (error) {
+      setPublishError(error instanceof Error ? error.message : 'Chưa đăng được bài. Tệp vẫn còn trong trình soạn thảo, hãy thử lại.');
     } finally { setPublishing(false); }
   };
 
@@ -861,6 +869,12 @@ function ComposerInner({
                   />
                 </View>
               </View>
+            ) : null}
+
+            {publishError ? (
+              <Text accessibilityRole="alert" style={{ color: palette.danger, fontSize: 12, fontWeight: '600' }}>
+                {publishError}
+              </Text>
             ) : null}
 
             {/* Media Previews */}
@@ -1401,11 +1415,11 @@ function ComposerInner({
 
           <Button
             icon={isEditing ? 'checkmark-circle' : 'paper-plane'}
-            disabled={!validToSubmit}
+            disabled={!validToSubmit || publishing}
             onPress={handlePublishClick}
             fullWidth
           >
-            {isEditing ? 'Lưu thay đổi' : showSchedule ? 'Hẹn giờ đăng' : 'Đăng bài'}
+            {publishing ? 'Đang đăng…' : isEditing ? 'Lưu thay đổi' : showSchedule ? 'Hẹn giờ đăng' : 'Đăng bài'}
           </Button>
         </Card>
       </View>

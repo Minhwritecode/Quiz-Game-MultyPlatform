@@ -32,6 +32,7 @@ export {
   pickAvatarImageDataUrl,
   pickCoverImageDataUrl,
   pickStoryMedia,
+  stageSocialMedia,
   prepareStoryMedia,
   resolvePlayableVideoUri,
   type StoryMediaDraft,
