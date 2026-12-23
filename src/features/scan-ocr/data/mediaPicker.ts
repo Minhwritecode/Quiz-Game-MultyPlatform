@@ -1,8 +1,15 @@
 import * as ImagePicker from 'expo-image-picker';
 import { File as ExpoFile } from 'expo-file-system';
 import { Platform } from 'react-native';
-import { supabase } from '@/core/network/supabase';
+import { supabase, supabaseConfig } from '@/core/network/supabase';
 import type { SocialMediaItem } from '@/features/social/domain/models';
+import {
+  MAX_SOCIAL_MEDIA_BYTES,
+  RESUMABLE_CHUNK_BYTES,
+  shouldUseResumableVideoUpload,
+  resumableStorageEndpoint,
+  storageUploadErrorMessage,
+} from './storageUpload';
 
 export interface PickedStoryMedia {
   mediaType: 'image' | 'video';
@@ -130,6 +137,22 @@ async function saveVideoBlobToIdb(file: Blob): Promise<string | null> {
   return key;
 }
 
+async function loadVideoBlobFromIdb(uri: string): Promise<Blob | null> {
+  if (Platform.OS !== 'web' || !uri.startsWith(VIDEO_IDB_PREFIX)) return null;
+  const db = await openMediaIdb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(MEDIA_IDB_STORE, 'readonly');
+      const req = tx.objectStore(MEDIA_IDB_STORE).get(uri);
+      req.onsuccess = () => resolve(req.result instanceof Blob ? req.result : null);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
 /**
  * Synchronous fast-path check so `https://` cloud videos and warm cached blobs
  * mount `<video>` immediately on frame 1 inside the user's tap gesture.
@@ -156,18 +179,7 @@ export async function resolvePlayableVideoUri(rawUri?: string | null): Promise<s
   if (immediate) return immediate;
 
   if (rawUri.startsWith(VIDEO_IDB_PREFIX)) {
-    const db = await openMediaIdb();
-    if (!db) return null;
-    const blob = await new Promise<Blob | null>((resolve) => {
-      try {
-        const tx = db.transaction(MEDIA_IDB_STORE, 'readonly');
-        const req = tx.objectStore(MEDIA_IDB_STORE).get(rawUri);
-        req.onsuccess = () => resolve(req.result instanceof Blob ? req.result : null);
-        req.onerror = () => resolve(null);
-      } catch {
-        resolve(null);
-      }
-    });
+    const blob = await loadVideoBlobFromIdb(rawUri);
     if (!blob || typeof URL === 'undefined') return null;
     const objectUrl = URL.createObjectURL(blob);
     liveBlobUrlCache.set(rawUri, objectUrl);
@@ -509,102 +521,228 @@ export async function pickStoryMedia(kind: 'image' | 'video'): Promise<PickedSto
 }
 
 type SocialMediaFolder = 'stories' | 'posts';
-const stagedMedia = new Map<string, Promise<string>>();
+type UploadProgress = (percent: number) => void;
+type StagedUpload = { promise: Promise<string>; listeners: Set<UploadProgress> };
+const stagedMedia = new Map<string, StagedUpload>();
 
 /** Start uploads while the composer is open and reuse them when publishing. */
 export async function stageSocialMedia(
-  uri: string | null | undefined, folder: SocialMediaFolder, fallbackType: string
+  uri: string | null | undefined,
+  folder: SocialMediaFolder,
+  fallbackType: string,
+  onProgress?: UploadProgress,
 ): Promise<string | null> {
   if (!uri) return null;
-  if (/^https:\/\//i.test(uri)) return uri;
+  if (/^https:\/\//i.test(uri)) {
+    onProgress?.(100);
+    return uri;
+  }
   if (!supabase) throw new Error('Ứng dụng chưa được cấu hình lưu trữ đám mây.');
   const { data, error } = await supabase.auth.getSession();
   const uid = data.session?.user.id;
   if (error || !uid) throw new Error('Phiên đăng nhập đã hết. Hãy đăng nhập lại để tải tệp.');
   const cacheKey = JSON.stringify([uid, folder, uri]);
   const cached = stagedMedia.get(cacheKey);
-  if (cached) return cached;
-  const task = uploadSelectedMedia(uri, folder, fallbackType, uid).catch((cause: unknown) => {
+  if (cached) {
+    if (onProgress) cached.listeners.add(onProgress);
+    try {
+      return await cached.promise;
+    } finally {
+      if (onProgress) cached.listeners.delete(onProgress);
+    }
+  }
+  const listeners = new Set<UploadProgress>();
+  if (onProgress) listeners.add(onProgress);
+  const task = uploadSelectedMedia(uri, folder, fallbackType, uid, (percent) => {
+    listeners.forEach((listener) => listener(percent));
+  }).catch((cause: unknown) => {
     stagedMedia.delete(cacheKey);
     throw cause;
   });
-  stagedMedia.set(cacheKey, task);
+  stagedMedia.set(cacheKey, { promise: task, listeners });
   if (stagedMedia.size > 64) stagedMedia.delete(stagedMedia.keys().next().value!);
-  return task;
+  try {
+    return await task;
+  } finally {
+    if (onProgress) listeners.delete(onProgress);
+  }
 }
 
 async function uploadSelectedMedia(
-  uri: string, folder: SocialMediaFolder, fallbackType: string, uid: string
+  uri: string,
+  folder: SocialMediaFolder,
+  fallbackType: string,
+  uid: string,
+  onProgress?: UploadProgress,
 ): Promise<string> {
   let source = uri;
-  if (source.startsWith(VIDEO_IDB_PREFIX)) {
-    const playable = await resolvePlayableVideoUri(source);
-    if (!playable) throw new Error('Không đọc được video đã chọn. Hãy chọn lại tệp.');
-    source = playable;
-  }
-
   let body: Blob | ArrayBuffer;
   let type: string;
-  if (/^(file|content):/i.test(source)) {
+  if (source.startsWith(VIDEO_IDB_PREFIX)) {
+    const stored = await loadVideoBlobFromIdb(source);
+    if (stored) {
+      body = stored;
+      type = stored.type || fallbackType;
+    } else {
+      const playable = await resolvePlayableVideoUri(source);
+      if (!playable) throw new Error('Không đọc được video đã chọn. Hãy chọn lại tệp.');
+      source = playable;
+      const response = await fetch(source);
+      if (!response.ok) throw new Error('Không đọc được video đã chọn. Hãy chọn lại tệp.');
+      body = await response.blob();
+      type = body.type || fallbackType;
+    }
+  } else if (/^(file|content):/i.test(source)) {
     const file = new ExpoFile(source);
-    body = await file.arrayBuffer();
     type = file.type || fallbackType;
+    body = Platform.OS === 'web' && type.startsWith('video/') ? file : await file.arrayBuffer();
   } else {
     const response = await fetch(source);
     if (!response.ok) throw new Error('Không đọc được tệp đã chọn. Hãy chọn lại tệp.');
-    const blob = await response.blob();
-    body = blob;
-    type = blob.type || fallbackType;
+    body = await response.blob();
+    type = body.type || fallbackType;
+  }
+  const size = body instanceof ArrayBuffer ? body.byteLength : body.size;
+  if (size > MAX_SOCIAL_MEDIA_BYTES) {
+    throw new Error('Tệp vượt giới hạn 50 MB của Papyrus. Hãy nén hoặc cắt video rồi thử lại.');
   }
   const extension = type.includes('video/webm') ? 'webm'
     : type.includes('video/quicktime') ? 'mov'
       : type.includes('video/') ? 'mp4'
         : type.includes('png') ? 'png' : type.includes('webp') ? 'webp'
           : type.includes('gif') ? 'gif' : type.includes('svg') ? 'svg' : 'jpg';
-  const objectPath = `${folder}/${uid}/${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${extension}`;
+  const isResumable = shouldUseResumableVideoUpload({
+    platform: Platform.OS === 'web' ? 'web' : 'native',
+    contentType: type,
+    size,
+  });
+  const objectPath = isResumable
+    ? `${folder}/${uid}/${stableUploadPath(source, size, type)}.${extension}`
+    : `${folder}/${uid}/${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${extension}`;
   const client = supabase;
   if (!client) throw new Error('Ứng dụng chưa được cấu hình lưu trữ đám mây.');
-  let result;
+  onProgress?.(1);
   try {
-    result = await client.storage.from(STORAGE_BUCKET).upload(objectPath, body, {
-      contentType: type, cacheControl: '86400', upsert: false,
-    });
-  } catch {
-    throw new Error('Không kết nối được dịch vụ lưu tệp. Nội dung vẫn được giữ để thử lại.');
+    if (isResumable && !(body instanceof ArrayBuffer)) {
+      await uploadResumableVideo(body, objectPath, type, client, onProgress);
+    } else {
+      const result = await client.storage.from(STORAGE_BUCKET).upload(objectPath, body, {
+        contentType: type,
+        cacheControl: '86400',
+        upsert: false,
+      });
+      if (result.error) throw result.error;
+    }
+  } catch (error) {
+    const candidate = error as {
+      statusCode?: string | number;
+      message?: string;
+      originalResponse?: { getStatus?: () => number; getBody?: () => string };
+    };
+    const status = Number(candidate.originalResponse?.getStatus?.() ?? candidate.statusCode);
+    const detail = candidate.originalResponse?.getBody?.() || candidate.message || '';
+    throw new Error(storageUploadErrorMessage(Number.isFinite(status) ? status : undefined, detail));
   }
-  if (result.error) {
-    throw new Error('Dịch vụ lưu tệp từ chối tải lên. Hãy thử lại hoặc chọn tệp nhỏ hơn.');
-  }
+  onProgress?.(100);
   return client.storage.from(STORAGE_BUCKET).getPublicUrl(objectPath).data.publicUrl;
 }
 
-export async function preparePostMedia(items: SocialMediaItem[]): Promise<SocialMediaItem[]> {
-  return Promise.all(items.map(async item => {
+function stableUploadPath(source: string, size: number, type: string): string {
+  const input = `${source}|${size}|${type}`;
+  let hash = 2166136261;
+  for (let index = 0; index < input.length; index += 1) {
+    hash ^= input.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `video-${(hash >>> 0).toString(36)}`;
+}
+
+async function uploadResumableVideo(
+  file: Blob,
+  objectPath: string,
+  type: string,
+  client: NonNullable<typeof supabase>,
+  onProgress?: UploadProgress,
+): Promise<void> {
+  const config = supabaseConfig;
+  if (!config) throw new Error('Ứng dụng chưa được cấu hình lưu trữ đám mây.');
+  const sessionResult = await client.auth.getSession();
+  let session = sessionResult.data.session;
+  if (sessionResult.error) throw sessionResult.error;
+  if (!session || (session.expires_at && session.expires_at * 1000 <= Date.now() + 60_000)) {
+    const refreshed = await client.auth.refreshSession();
+    if (refreshed.error || !refreshed.data.session) {
+      throw refreshed.error ?? new Error('Storage upload requires a valid login.');
+    }
+    session = refreshed.data.session;
+  }
+  if (!session) throw new Error('Storage upload requires a valid login.');
+
+  const { Upload } = await import('tus-js-client');
+  await new Promise<void>((resolve, reject) => {
+    const upload = new Upload(file, {
+      endpoint: resumableStorageEndpoint(config.url),
+      headers: {
+        authorization: `Bearer ${session.access_token}`,
+        apikey: config.anonKey,
+        'x-upsert': 'true',
+      },
+      metadata: {
+        bucketName: STORAGE_BUCKET,
+        objectName: objectPath,
+        contentType: type,
+        cacheControl: '86400',
+      },
+      chunkSize: RESUMABLE_CHUNK_BYTES,
+      retryDelays: [0, 3_000, 5_000, 10_000, 20_000],
+      storeFingerprintForResuming: true,
+      removeFingerprintOnSuccess: true,
+      fingerprint: async () => `papyrus:${config.url}:${objectPath}:${file.size}:${type}`,
+      onProgress: (sent, total) => onProgress?.(Math.min(99, Math.round((sent / Math.max(total, 1)) * 100))),
+      onError: reject,
+      onSuccess: () => resolve(),
+    });
+    void upload.findPreviousUploads().then((previous) => {
+      if (previous.length) upload.resumeFromPreviousUpload(previous[0]!);
+      upload.start();
+    }).catch(reject);
+  });
+}
+
+export async function preparePostMedia(
+  items: SocialMediaItem[],
+  onProgress?: UploadProgress,
+): Promise<SocialMediaItem[]> {
+  return Promise.all(items.map(async (item, index) => {
+    const report = (value: number) => onProgress?.(Math.round(((index + value / 100) / Math.max(items.length, 1)) * 100));
     const localUri = /^(file:|content:|blob:|data:|idb-video:)/i.test(item.uri);
     const fallback = item.mimeType || (item.kind === 'video' ? 'video/mp4' : 'image/jpeg');
-    const uri = localUri ? await stageSocialMedia(item.uri, 'posts', fallback) : item.uri;
+    const uri = localUri ? await stageSocialMedia(item.uri, 'posts', fallback, (value) => report(value * 0.85)) : item.uri;
     if (!uri) throw new Error('Không đọc được tệp bài viết.');
     const thumb = item.thumbnailUri === item.uri ? uri
       : item.thumbnailUri && /^(file:|content:|blob:|data:|idb-video:)/i.test(item.thumbnailUri)
-        ? await stageSocialMedia(item.thumbnailUri, 'posts', 'image/jpeg') : item.thumbnailUri;
+        ? await stageSocialMedia(item.thumbnailUri, 'posts', 'image/jpeg', (value) => report(85 + value * 0.15)) : item.thumbnailUri;
+    report(100);
     return { ...item, uri, thumbnailUri: thumb };
   }));
 }
 
 /** Upload local story files before publishing so cloud viewers can open them on every device. */
-export async function prepareStoryMedia(draft: StoryMediaDraft): Promise<StoryMediaDraft> {
+export async function prepareStoryMedia(draft: StoryMediaDraft, onProgress?: UploadProgress): Promise<StoryMediaDraft> {
   if (draft.mediaType === 'video') {
     const [videoUri, thumbnailUri] = await Promise.all([
-      stageSocialMedia(draft.videoUri, 'stories', 'video/mp4'),
-      stageSocialMedia(draft.thumbnailUri, 'stories', 'image/jpeg'),
+      stageSocialMedia(draft.videoUri, 'stories', 'video/mp4', (value) => onProgress?.(Math.round(value * 0.9))),
+      stageSocialMedia(draft.thumbnailUri, 'stories', 'image/jpeg', (value) => onProgress?.(Math.round(90 + value * 0.1))),
     ]);
+    onProgress?.(100);
     return { ...draft, videoUri, thumbnailUri, imageUri: thumbnailUri };
   }
   if (draft.mediaType === 'image') {
-    const imageUri = await stageSocialMedia(draft.imageUri, 'stories', 'image/jpeg');
+    const imageUri = await stageSocialMedia(draft.imageUri, 'stories', 'image/jpeg', onProgress);
     const thumbnailUri = draft.thumbnailUri === draft.imageUri
       ? imageUri
-      : await stageSocialMedia(draft.thumbnailUri, 'stories', 'image/jpeg');
+      : await stageSocialMedia(draft.thumbnailUri, 'stories', 'image/jpeg', onProgress);
+    onProgress?.(100);
     return { ...draft, imageUri, thumbnailUri };
   }
   return draft;

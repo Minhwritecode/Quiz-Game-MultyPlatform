@@ -355,10 +355,16 @@ function ComposerInner({
       const imgs = await pickMultipleMediaImages(6, (pct) => setUploadProgress(pct));
       if (imgs.length > 0) {
         setMediaItems((prev) => [...prev, ...imgs].slice(0, 8));
-        void preparePostMedia(imgs).catch(() => undefined);
+        setPublishError(null);
+        void preparePostMedia(imgs, setUploadProgress)
+          .catch((error: unknown) => setPublishError(error instanceof Error ? error.message : 'Không tải được ảnh lên.'))
+          .finally(() => setUploadProgress(null));
+      } else {
+        setUploadProgress(null);
       }
-    } finally {
-      setTimeout(() => setUploadProgress(null), 350);
+    } catch (error) {
+      setUploadProgress(null);
+      setPublishError(error instanceof Error ? error.message : 'Không đọc được ảnh đã chọn.');
     }
   };
 
@@ -368,11 +374,18 @@ function ComposerInner({
       const vid = await pickVideoWithAutoCover('16:9');
       if (vid) {
         setMediaItems((prev) => [...prev, vid]);
-        void preparePostMedia([vid]).catch(() => undefined);
+        setPublishError(null);
+        setUploadProgress(0);
+        void preparePostMedia([vid], setUploadProgress)
+          .catch((error: unknown) => setPublishError(error instanceof Error ? error.message : 'Không tải được video lên.'))
+          .finally(() => setUploadProgress(null));
         setEditingVideoCoverItem(vid);
+      } else {
+        setUploadProgress(null);
       }
-    } finally {
+    } catch (error) {
       setUploadProgress(null);
+      setPublishError(error instanceof Error ? error.message : 'Không đọc được video đã chọn.');
     }
   };
 
@@ -381,8 +394,9 @@ function ComposerInner({
     if (publishing) return;
     setPublishing(true);
     setPublishError(null);
+    setUploadProgress(0);
     try {
-    const readyMediaItems = await preparePostMedia(mediaItems);
+    const readyMediaItems = await preparePostMedia(mediaItems, setUploadProgress);
     const cleanedParts = threadParts.map((p) => p.trim()).filter(Boolean);
     if (cleanedParts.length === 0 && mediaItems.length > 0) {
       cleanedParts.push('');
@@ -510,7 +524,7 @@ function ComposerInner({
     onClose();
     } catch (error) {
       setPublishError(error instanceof Error ? error.message : 'Chưa đăng được bài. Tệp vẫn còn trong trình soạn thảo, hãy thử lại.');
-    } finally { setPublishing(false); }
+    } finally { setPublishing(false); setUploadProgress(null); }
   };
 
   return (
@@ -1079,7 +1093,7 @@ function ComposerInner({
                 style={[styles.toolChip, { borderColor: palette.paperMuted }]}
               >
                 <AppIcon name="videocam-outline" size={16} color={palette.indigo} />
-                <Text style={{ fontSize: 12, fontWeight: '700', color: palette.ink }}>Video</Text>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: palette.ink }}>Video · 50 MB</Text>
               </Pressable>
 
               <Pressable

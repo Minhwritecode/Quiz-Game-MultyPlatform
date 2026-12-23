@@ -55,7 +55,7 @@ The Galaxy build has its own Android package and signing workflow. It adds one c
 
 ## What's new in v3.2.0
 
-[Open Papyrus](https://papyrus-lyart-five.vercel.app) · [Release notes in Vietnamese](docs/release/v3.2.0.md) · [Production checklist and QR code](docs/release/PRODUCTION.md) · [Direct installation](docs/release/FREE-DISTRIBUTION.md)
+[Open Papyrus](https://papyrus-lyart-five.vercel.app) · [Release notes in Vietnamese](docs/release/v3.2.0.md) · [Demo script for lecturers](docs/release/DEMO-SCRIPT.md) · [Production checklist and QR code](docs/release/PRODUCTION.md) · [Direct installation](docs/release/FREE-DISTRIBUTION.md)
 
 This web and source release is for evaluation. Android APKs are distributed separately from Google Play. No App Store or Play Store listing is live. VIP purchases are disabled pending verified billing.
 

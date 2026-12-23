@@ -1038,6 +1038,7 @@ function StoryComposerModalInner({
   const [picking, setPicking] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [publishError, setPublishError] = useState<string | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [pinnedOnProfile, setPinnedOnProfile] = useState(false);
   const [coverEditorOpen, setCoverEditorOpen] = useState(false);
   const [stickerModalOpen, setStickerModalOpen] = useState(false);
@@ -1067,7 +1068,13 @@ function StoryComposerModalInner({
       const draft: StoryMediaDraft = picked.mediaType === 'video'
         ? { mediaType: 'video', imageUri: picked.thumbnailUri, videoUri: picked.uri, thumbnailUri: picked.thumbnailUri }
         : { mediaType: 'image', imageUri: picked.uri, videoUri: null, thumbnailUri: picked.thumbnailUri || picked.uri };
-      void prepareStoryMedia(draft).catch(() => undefined);
+      setPublishError(null);
+      setUploadProgress(0);
+      void prepareStoryMedia(draft, setUploadProgress)
+        .catch((error: unknown) => setPublishError(error instanceof Error ? error.message : 'Không tải được tệp lên.'))
+        .finally(() => setUploadProgress(null));
+    } catch (error) {
+      setPublishError(error instanceof Error ? error.message : 'Không đọc được tệp đã chọn.');
     } finally {
       setPicking(false);
     }
@@ -1079,6 +1086,7 @@ function StoryComposerModalInner({
     if (picking || publishing || (!text.trim() && !imageUri && !videoUri)) return;
     setPublishing(true);
     setPublishError(null);
+    setUploadProgress(0);
     try {
       const draft: StoryMediaDraft = {
         mediaType,
@@ -1086,7 +1094,7 @@ function StoryComposerModalInner({
         videoUri,
         thumbnailUri: thumbnailUri || imageUri,
       };
-      const readyMedia = await prepareStoryMedia(draft);
+      const readyMedia = await prepareStoryMedia(draft, setUploadProgress);
       await onPublish({
         text: text.trim(),
         subtext: subtext.trim(),
@@ -1109,6 +1117,7 @@ function StoryComposerModalInner({
       setPublishError(error instanceof Error ? error.message : 'Không thể tải story lên. Vui lòng thử lại.');
     } finally {
       setPublishing(false);
+      setUploadProgress(null);
     }
   };
 
@@ -1337,6 +1346,21 @@ function StoryComposerModalInner({
             </Text>
           </Pressable>
 
+          {uploadProgress !== null ? (
+            <View style={{ gap: 5 }}>
+              <Text style={[typography.caption, { color: palette.indigo, fontWeight: '700' }]}>
+                Đang tải tệp lên: {uploadProgress}%
+              </Text>
+              <View style={{ height: 5, borderRadius: 3, backgroundColor: palette.paperMuted, overflow: 'hidden' }}>
+                <View style={{ width: `${uploadProgress}%`, height: '100%', backgroundColor: palette.indigo }} />
+              </View>
+            </View>
+          ) : null}
+          {mediaType === 'video' ? (
+            <Text style={[typography.caption, { color: palette.inkMuted }]}>
+              Video tối đa 50 MB; ứng dụng không đặt giới hạn thời lượng cố định.
+            </Text>
+          ) : null}
           {publishError ? (
             <Text accessibilityRole="alert" style={[typography.caption, { color: palette.danger }]}>
               {publishError}

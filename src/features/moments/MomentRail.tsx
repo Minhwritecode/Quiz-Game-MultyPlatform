@@ -128,11 +128,11 @@ export function MomentRail({ me, name, avatar, toast, chat }: Props) {
   }, []);
   useFocusEffect(useCallback(() => () => close(), [close]));
   useEffect(() => {
-    if ((viewing && (!item || online === false)) || (panel === 'archive' && online === false)) {
+    if (viewing && !item) {
       const timer = setTimeout(close, 0);
       return () => clearTimeout(timer);
     }
-  }, [viewing, item, online, close, panel]);
+  }, [viewing, item, close]);
   useEffect(() => {
     if (!viewing && panel !== 'list') return;
     const listener = AppState.addEventListener('change', (state) => {
@@ -335,25 +335,22 @@ export function MomentRail({ me, name, avatar, toast, chat }: Props) {
           </Text>
           <View style={s.row}>
             {(busy || online === null) && <ActivityIndicator size="small" color={c.accent} />}
-            {online === false ? (
-              <Pill label="Thử kết nối lại" icon="refresh" action={() => void refresh()} />
-            ) : (
-              <>
-                <Pill small label="Bạn thân" icon="people" action={circle} disabled={busy} />
-                <Pill
-                  small
-                  label="Kho Instant riêng"
-                  icon="archive"
-                  action={() => listArchive()}
-                  disabled={busy}
-                />
-              </>
+            {online === false && (
+              <Pill small label="Thử kết nối lại" icon="refresh" action={() => void refresh()} />
             )}
+            <Pill small label="Bạn thân" icon="people" action={circle} disabled={busy || online === null} />
+            <Pill
+              small
+              label="Kho Instant riêng"
+              icon="archive"
+              action={() => listArchive()}
+              disabled={busy || online === null}
+            />
           </View>
         </View>
-        {online === false ? (
-          <Text style={neutral}>Chưa kết nối được Notes và Instants.</Text>
-        ) : (
+        {online === false && (
+          <Text style={neutral}>Đang thử kết nối lại; Notes và Instants đã tải vẫn dùng được.</Text>
+        )}
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -365,7 +362,7 @@ export function MomentRail({ me, name, avatar, toast, chat }: Props) {
                 accessibilityRole="button"
                 accessibilityLabel={instants.length ? 'Xem Instants' : 'Tạo Instant'}
                 style={{ width: 79, height: 76, alignItems: 'center', justifyContent: 'center' }}
-                disabled={busy || !online}
+                disabled={busy || online === null}
                 onPress={() => {
                   pulse();
                   setPanel(instants.length ? 'list' : 'camera');
@@ -413,7 +410,7 @@ export function MomentRail({ me, name, avatar, toast, chat }: Props) {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Chụp Instant"
-                disabled={busy || !online}
+                disabled={busy || online === null}
                 hitSlop={7}
                 style={styles.add}
                 onPress={() => {
@@ -431,7 +428,7 @@ export function MomentRail({ me, name, avatar, toast, chat }: Props) {
               <Pressable
                 key={m?.id ?? 'new'}
                 accessibilityRole="button"
-                disabled={busy || !online}
+                disabled={busy || online === null}
                 accessibilityLabel={m ? 'Xem Note của ' + m.name : 'Viết Note'}
                 onPress={() => (m ? open(m) : edit())}
                 style={{ width: 96, alignItems: 'center', gap: 4 }}
@@ -469,7 +466,6 @@ export function MomentRail({ me, name, avatar, toast, chat }: Props) {
               </Pressable>
             ))}
           </ScrollView>
-        )}
       </View>
 
       {panel === 'camera' ? (

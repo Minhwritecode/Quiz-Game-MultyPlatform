@@ -9,6 +9,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
   View,
@@ -280,6 +281,29 @@ export function Music({
   }
   const [url, setUrl] = useState('');
   const [error, setError] = useState(false);
+  useEffect(() => {
+    if (!track.startsWith('catalog:') || !song || url) return;
+    let active = true;
+    void songAudio(track)
+      .then((audioUrl) => {
+        if (active) {
+          setUrl(audioUrl);
+          setError(false);
+        }
+      })
+      .catch(() => {
+        if (active) setError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [track, song, url]);
+  const retryCatalog = () => {
+    setError(false);
+    void songAudio(track)
+      .then(setUrl)
+      .catch(() => setError(true));
+  };
   if (track.startsWith('audius:')) return <AudiusNote track={track} start={start} seconds={seconds} />;
   if (track.startsWith('spotify:'))
     return (
@@ -298,17 +322,12 @@ export function Music({
     if (!url)
       return (
         <Pill
-          label={error ? 'Thử tải lại' : 'Tải đoạn nghe thử'}
-          action={async () => {
-            try {
-              setUrl(await songAudio(track));
-            } catch {
-              setError(true);
-            }
-          }}
+          disabled={!error}
+          label={error ? 'Thử tải lại đoạn nhạc' : 'Đang tải đoạn nhạc…'}
+          action={retryCatalog}
         />
       );
-    return <Player source={url} name={song} start={start} seconds={seconds} logPlay={logPlay} />;
+    return <Player source={url} name={song} start={start} seconds={seconds} logPlay={logPlay} retry={retryCatalog} />;
   }
   const local = tracks[track as LocalTrack];
   return local ? <Player source={local.file} name={local.name} logPlay={logPlay} /> : null;
@@ -340,7 +359,7 @@ function Player({
     return (
       <Pill
         disabled={!retry}
-        label={retry ? 'Thử tải lại Audius' : 'Không phát được bản thu'}
+        label={retry ? 'Thử tải lại bản nhạc' : 'Không phát được bản thu'}
         action={() => retry?.()}
       />
     );
@@ -351,7 +370,7 @@ function Player({
       disabled={!ready}
       label={
         failed
-          ? 'Thử lại'
+          ? (retry ? 'Thử tải lại bản nhạc' : 'Thử lại')
           : !ready
             ? 'Đang tải nhạc…'
             : retry
@@ -362,7 +381,7 @@ function Player({
                 formatTime(seconds!)
               : (status.playing ? 'Dừng · ' : 'Nghe · ') + name
       }
-      action={() => void toggle()}
+      action={() => (failed && retry ? retry() : void toggle())}
     />
   );
 }
@@ -491,7 +510,9 @@ export function Sheet({
             overflow: 'hidden',
             flex: full ? 1 : undefined,
             backgroundColor: c.bg,
-            paddingTop: full ? insets.top + 5 : 6,
+            paddingTop: full
+              ? Math.max(insets.top, StatusBar.currentHeight ?? (Platform.OS === 'ios' ? 44 : 24)) + 5
+              : 6,
             paddingBottom: Math.max(insets.bottom, 12),
             borderTopLeftRadius: full ? 0 : 30,
             borderTopRightRadius: full ? 0 : 30,
