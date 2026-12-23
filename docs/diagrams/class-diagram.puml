@@ -1,0 +1,276 @@
+@startuml class-diagram
+title Biểu đồ Lớp & Thực thể Dữ liệu Chính — Papyrus
+
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam defaultFontName "SansSerif"
+skinparam defaultFontSize 11
+skinparam ArrowColor #2F3A4A
+skinparam class {
+  BackgroundColor #F5F7FA
+  HeaderBackgroundColor #DCE5F0
+  BorderColor #2F3A4A
+  FontColor #181818
+}
+skinparam package {
+  BackgroundColor #FFFFFF
+  BorderColor #94A3B8
+  FontColor #334155
+}
+skinparam note {
+  BackgroundColor #FEFFDD
+  BorderColor #A89B4D
+  FontColor #181818
+}
+
+package "Core Domain (src/core/domain/models.ts)" {
+  class AppUser {
+    +id: string
+    +email?: string
+    +displayName: string
+    +avatarUrl?: string
+    +role?: UserRole
+  }
+
+  class SourceDocument {
+    +id: string
+    +title: string
+    +text: string
+    +createdAt: string
+  }
+
+  class QuestionSet {
+    +id: string
+    +title: string
+    +subject: string
+    +tags?: string[]
+    +sourceDocumentId?: string
+    +updatedAt: string
+    +syncStatus: SyncStatus
+  }
+
+  class Question {
+    +id: string
+    +origin?: 'ai'|'local'|'manual'
+    +content: string
+    +options: string[]
+    +correctIndex: number
+    +explanation: string
+    +position: number
+    +questionType?: QuestionType
+    +multiSelect?: boolean
+    +codeSnippet?: string
+    +isValidQuestion(): boolean
+    +isScoredQuestion(): boolean
+  }
+
+  class Attempt {
+    +id: string
+    +questionSetId: string
+    +score: number
+    +correctCount: number
+    +total: number
+    +startedAt: string
+    +finishedAt: string
+    +status: 'completed'
+  }
+
+  class AttemptAnswer {
+    +questionId: string
+    +chosenIndex: number
+    +isCorrect: boolean
+    +timeMs: number
+  }
+
+  class StudyProgress {
+    +questionSetId: string
+    +attemptId?: string
+    +currentIndex: number
+    +selectedIndex: number
+    +revealed: boolean
+    +startedAt: string
+    +updatedAt: string
+  }
+
+  class SyncItem {
+    +id: number
+    +entity: string
+    +entityId: string
+    +operation: SyncOperation
+    +payload: Record
+    +retryCount: number
+    +createdAt: string
+  }
+}
+
+package "Sync & Auth Layer (src/features/)" {
+  class AuthRepository <<interface>> {
+    +getCurrentUser(): Promise<AppUser>
+    +signInWithPassword(email, pw)
+    +signUpWithPassword(email, pw)
+    +startOAuth(provider)
+    +signOut()
+    +onAuthStateChange(listener)
+  }
+
+  class CloudSets {
+    +sync(owner): Promise
+    +resolve(owner, id, choice)
+    +import(owner, set)
+    +list(owner): Promise<CloudState>
+  }
+
+  class LearningSync {
+    +sync(owner, entities): Promise
+    +resolve(owner, entity, id, choice)
+    +list(owner): Promise<LearningState>
+  }
+
+  class SyncEngine {
+    -running: boolean
+    +runOnce(queue, cursor)
+  }
+}
+
+package "AI & RAG (Supabase pgvector)" {
+  class KnowledgeSpace {
+    +id: uuid
+    +owner_id: uuid
+    +name: text
+    +subject: text
+  }
+
+  class KnowledgeDocument {
+    +id: uuid
+    +space_id: uuid
+    +name: text
+    +kind: 'pdf'|'docx'|'md'|'txt'|'note'
+    +content_sha256: text
+    +chunk_count: int
+    +status: text
+  }
+
+  class KnowledgeChunk {
+    +id: uuid
+    +document_id: uuid
+    +chunk_index: int
+    +heading_path: text
+    +page_number: int
+    +content: text
+    +embedding: vector(768)
+    +tsv: tsvector
+  }
+
+  class GenerationRun {
+    +id: uuid
+    +owner_id: uuid
+    +space_id: uuid
+    +mode: 'text'|'topic'|'pdf'|'rag'
+    +difficulty: text
+    +provider: text
+    +status: text
+    +token_cost: int
+    +questions: jsonb
+  }
+
+  class QuestionCitation {
+    +id: uuid
+    +run_id: uuid
+    +chunk_id: uuid
+    +question_index: int
+    +source_label: text
+    +document_name: text
+    +page_number: int
+    +excerpt: text
+  }
+
+  class AiTokenWallet {
+    +user_id: uuid
+    +balance: int
+    +updated_at: timestamptz
+  }
+}
+
+package "Battle & Multiplayer (Supabase)" {
+  class Room {
+    +id: uuid
+    +code: text
+    +host_id: uuid
+    +set_id: uuid
+    +mode: 'speed'|'survival'
+    +status: text
+    +question_count: int
+    +seconds_per_question: int
+    +max_players: int
+  }
+
+  class RoomPlayer {
+    +room_id: uuid
+    +user_id: uuid
+    +score: int
+    +lives: int
+    +connected: boolean
+  }
+
+  class RoomQuestion {
+    +room_id: uuid
+    +position: int
+    +question_snapshot: jsonb
+    +opens_at: timestamptz
+    +closes_at: timestamptz
+  }
+
+  class RoomAnswer {
+    +room_id: uuid
+    +user_id: uuid
+    +position: int
+    +chosen_index: int
+    +points: int
+  }
+}
+
+QuestionSet "1" *-- "1..*" Question : chứa
+QuestionSet "0..*" --> "0..1" SourceDocument : tạo từ
+Attempt "1" *-- "0..*" AttemptAnswer : gồm
+Attempt "0..*" --> "1" QuestionSet : của bộ đề
+StudyProgress "0..1" --> "1" QuestionSet : tạm dừng
+
+AppUser "1" --> "0..*" QuestionSet : sở hữu
+AppUser "1" --> "0..*" Attempt : thực hiện
+AppUser "1" --> "0..1" AiTokenWallet : có ví
+
+KnowledgeSpace "1" *-- "0..*" KnowledgeDocument : gồm
+KnowledgeDocument "1" *-- "0..*" KnowledgeChunk : tách chunk
+GenerationRun "0..*" --> "0..1" KnowledgeSpace : truy xuất
+GenerationRun "1" *-- "0..*" QuestionCitation : trích dẫn
+QuestionCitation "0..*" --> "0..1" KnowledgeChunk : trỏ tới
+
+Room "1" *-- "1..*" RoomPlayer : người chơi
+Room "1" *-- "1..*" RoomQuestion : câu hỏi trận
+Room "0..*" --> "1" QuestionSet : dùng bộ đề
+RoomPlayer "1" --> "0..*" RoomAnswer : gửi đáp án
+
+AuthRepository ..> AppUser
+CloudSets ..> QuestionSet
+LearningSync ..> SourceDocument
+LearningSync ..> Attempt
+SyncEngine ..> SyncItem
+
+note bottom of SyncEngine
+  Lưu ý thực tế codebase:
+  - Runtime chính (composition/learning.ts) dùng
+    CloudSets + LearningSync (revision RPC).
+  - SyncEngine & bảng sync_queue vẫn tồn tại
+    như lớp outbox cũ (chưa gắn vào worker chính).
+end note
+
+note right of Question
+  Cảnh báo schema:
+  sqlite.native.ts & Postgres questions
+  chưa lưu đầy đủ các trường mở rộng
+  (questionType, multiSelect, codeSnippet).
+  Web dùng AsyncStorage (sqlite.web.ts).
+end note
+
+@enduml

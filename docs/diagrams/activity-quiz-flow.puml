@@ -1,0 +1,94 @@
+@startuml activity-quiz-flow
+title Biểu đồ Hoạt động: Tạo bộ đề, Làm bài & Chấm điểm (Papyrus)
+
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "SansSerif"
+skinparam defaultFontSize 12
+skinparam ArrowColor #2F3A4A
+skinparam activity {
+  BackgroundColor #F1F1F1
+  BorderColor #2F3A4A
+  FontColor #181818
+  DiamondBackgroundColor #F8FAFC
+  DiamondBorderColor #2F3A4A
+}
+skinparam partition {
+  BorderColor #94A3B8
+  BackgroundColor #FFFFFF
+  FontColor #1E293B
+}
+skinparam note {
+  BackgroundColor #FEFFDD
+  BorderColor #A89B4D
+  FontColor #181818
+}
+
+start
+
+partition "1. Tạo & Lưu Bộ Đề (/create/*, /ai-quiz)" {
+  :Chọn nguồn tạo câu hỏi;
+  if (Nguồn dữ liệu?) then (Quét OCR / Tài liệu)
+    :Chụp/chọn ảnh (/create/scan)\nhoặc chọn PDF/DOCX/MD/TXT;
+    :Trích xuất văn bản\n(Native: ML Kit | Web: Gemini Vision -> Tesseract.js);
+    :Làm sạch văn bản\nsanitizeOcrAndDocumentText();
+    :Chuyển sang /create/generate\nhoặc nạp vào rag-ingest;
+  else (Nhập chủ đề / Thủ công / CSV)
+    :Nhập chủ đề, dán văn bản,\nsoạn tay hoặc parse CSV (parseQuizCsv);
+  endif
+
+  if (Cách sinh câu hỏi?) then (AI Cloud)
+    :Gọi Edge Function generate-questions\n(SSE mode='text' hoặc JSON mode='topic'/'rag');
+    note right
+      Lọc trùng bằng duplicatePrompt(),
+      gắn origin: 'ai' và citations (nếu RAG).
+    end note
+  else (Cục bộ / Thủ công)
+    :Sinh câu hỏi điền khuyết localQuizSynthesizer\nhoặc nhập tay (origin: 'local'|'manual');
+  endif
+
+  :Rà soát, chỉnh sửa câu hỏi & gắn metadata\n(title, subject, tags);
+  :Kiểm tra hợp lệ saveQuestionSet()\n(isValidQuestion() từng câu);
+  if (Bộ đề hợp lệ?) then (Không)
+    :Báo lỗi trường thiếu hoặc đáp án trùng/sai;
+    stop
+  else (Có)
+    :Lưu vào persistQuestionSet()\n(SQLite papyrus.db trên native / AsyncStorage trên web);
+    if (Đã đăng nhập?) then (Có)
+      :Đưa vào cloudSets pending\n& đồng bộ sync_push_set;
+    else (Khách)
+      :Giữ cục bộ trong thiết bị;
+    endif
+  endif
+}
+
+partition "2. Làm Bài & Lưu Tiến Độ (/study/[setId])" {
+  :Mở bộ đề & tải study_progress\n(nếu có phiên dang dở);
+  :Chọn chế độ học:\nsequential | shuffled | timed (20s) | wrong_only;
+  repeat
+    :Hiển thị câu hỏi hiện tại\n(InteractiveQuestionView);
+    :Người học chọn đáp án\n(hoặc hết giờ nếu timed);
+    :Khóa gửi lặp bằng AnswerGate;
+    :Đánh giá đúng/sai & ghi nhận\nAttemptAnswer (chosenIndex, isCorrect, timeMs);
+    :Hiển thị giải thích, hiệu ứng/EXP\n& lưu tiến độ saveProgress();
+  repeat while (Còn câu hỏi?) is (Còn) not (Hết câu hỏi)
+}
+
+partition "3. Chấm Điểm & Lưu Kết Quả (/study/result)" {
+  :Gọi completeAttempt()\ntạo đối tượng Attempt (score, correctCount, total);
+  note right
+    Với đấu trường PvP, điểm tốc độ dùng
+    calculateTieredSpeedScore() (1000 + bonus 0–500)
+    hoặc server RPC submit_answer.
+  end note
+  :Lưu saveAttempt() vào SQLite / AsyncStorage\n& xóa tiến độ tạm clearProgress();
+  if (Đã đăng nhập?) then (Có)
+    :Đẩy lượt học qua learningSync\n(RPC sync_push_learning, entity='attempts');
+  endif
+  :Cập nhật streak & thống kê học tập;
+  :Hiển thị /study/result (tỷ lệ đúng, Huy hiệu);\ncho phép chia sẻ / xuất PDF (exportStudyPdfReport);
+}
+
+stop
+
+@enduml

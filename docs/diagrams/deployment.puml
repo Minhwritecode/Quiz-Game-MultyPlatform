@@ -1,0 +1,141 @@
+@startuml deployment
+title Biểu đồ Triển khai (Deployment Diagram) — Hệ thống Papyrus
+
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "SansSerif"
+skinparam defaultFontSize 11
+skinparam ArrowColor #2F3A4A
+skinparam node {
+  BackgroundColor #F5F7FA
+  BorderColor #2F3A4A
+  FontColor #181818
+}
+skinparam artifact {
+  BackgroundColor #FFFFFF
+  BorderColor #475569
+}
+skinparam database {
+  BackgroundColor #EEF2F7
+  BorderColor #2F3A4A
+}
+skinparam cloud {
+  BackgroundColor #F8FAFC
+  BorderColor #64748B
+}
+skinparam note {
+  BackgroundColor #FEFFDD
+  BorderColor #A89B4D
+  FontColor #181818
+}
+
+node "Thiết bị Di động\n(iOS / Android)" as MobileDevice {
+  artifact "Papyrus Mobile App\n(Expo 58 / React Native 0.88)" as MobileApp {
+    component "Expo Router + Zustand\n+ TanStack Query" as MobileUI
+    component "Three.js / R3F 3D\n(GLB + Fallback 2D)" as Mobile3D
+    component "ML Kit OCR\n(on-device)" as MobileOCR
+  }
+  database "SQLite (papyrus.db)\n& AsyncStorage" as MobileDB
+}
+
+node "Trình duyệt / PWA\n(Desktop & Mobile Web)" as Browser {
+  artifact "Papyrus Web SPA\n(react-native-web + Service Worker)" as WebApp
+  database "localStorage &\nAsyncStorage" as WebDB
+}
+
+node "Vercel Hosting (vercel.json)" as Vercel {
+  artifact "Static Build (dist/)\n+ .glb / manifest / sw.js" as VercelStatic
+  node "Serverless Functions (api/)" as VercelAPI {
+    component "api/papybot.mjs" as ApiPapybot
+    component "api/search.mjs" as ApiSearch
+    component "api/webauthn.mjs" as ApiWebAuthn
+  }
+}
+
+node "Docker Self-Host (Tùy chọn)" as DockerHost {
+  artifact "papyrus-web\n(Nginx 1.27 Alpine :8080->80)" as Nginx
+  artifact "ollama\n(profile: local-ai :11434)" as Ollama
+}
+
+node "Nền tảng Supabase (Cloud / local :54321)" as Supabase {
+  component "Supabase Auth\n(JWT, Email, OAuth, Magic Link)" as SBAuth
+  component "PostgREST & RPC\n(sync_push_set, sync_push_learning,\nsubmit_answer, search_knowledge_chunks)" as SBRest
+  component "Supabase Realtime\n(Postgres Changes & Broadcast)" as SBRealtime
+
+  node "Edge Functions (Deno, verify_jwt=true)" as SBFunctions {
+    component "generate-questions" as FnGen
+    component "papybot" as FnBot
+    component "rag-ingest" as FnRag
+    component "billing-checkout" as FnBill
+    component "delete-account" as FnDel
+    component "send-user-notification-push" as FnPush
+  }
+
+  database "PostgreSQL (:54322)\npgvector (768-dim HNSW) + GIN FTS + RLS\n(profiles, question_sets, attempts, rooms,\nknowledge_*, social_*, chat_*, private.moments)" as SBDB
+
+  database "Supabase Storage\n• papyrus-media (public, 50MB)\n• papyrus-chat (private, 50MB)\n• note-music (private MP3, 2MB)" as SBStorage
+}
+
+cloud "Dịch vụ Bên ngoài (External APIs)" as Ext {
+  component "Google Gemini API\n(Generate, SSE, Embed 768)" as Gemini
+  component "OpenAI-compat\n(OpenAI / Groq / OpenRouter)" as OpenAI
+  component "Stripe API\n(Checkout Session)" as Stripe
+  component "Expo Push & Web Push\n(VAPID)" as PushSvc
+  component "RSS News & Tech Feeds\n(VNExpress, VTV, ScienceDaily...)" as RSS
+  component "Sentry\n(@sentry/react-native)" as Sentry
+  component "Tesseract.js CDN\n(Web OCR fallback)" as TessCDN
+}
+
+Browser --> VercelStatic : HTTPS (tải SPA/PWA)
+Browser --> VercelAPI : HTTPS (/api/papybot, /search, /webauthn)
+Browser ..> Nginx : Tự host (Docker)
+Browser ..> TessCDN : OCR fallback trên web
+
+MobileApp --> MobileDB : Đọc/ghi offline-first
+WebApp --> WebDB : Lưu phiên & dữ liệu local
+
+MobileApp --> SBAuth : HTTPS (JWT)
+WebApp --> SBAuth : HTTPS (JWT)
+MobileApp --> SBRest : HTTPS / REST RPC
+WebApp --> SBRest : HTTPS / REST RPC
+MobileApp <--> SBRealtime : WSS (Battle & Chat & Broadcast)
+WebApp <--> SBRealtime : WSS (Battle & Chat & Broadcast)
+MobileApp --> SBFunctions : HTTPS (Bearer JWT)
+WebApp --> SBFunctions : HTTPS (Bearer JWT)
+MobileApp --> SBStorage : HTTPS (media/audio)
+WebApp --> SBStorage : HTTPS (media/audio)
+MobileApp --> ApiPapybot : HTTPS (fallback)
+MobileApp ..> Sentry : Telemetry / Crash
+WebApp ..> Sentry : Telemetry / Crash
+
+SBFunctions --> SBDB : SQL / RPC / RLS
+SBRest --> SBDB : SQL / RLS
+SBRealtime --> SBDB : Logical Replication
+SBFunctions --> SBAuth : Xác thực / Xóa user
+
+FnGen --> Gemini : HTTPS
+FnGen --> OpenAI : HTTPS (tùy chọn)
+FnGen ..> Ollama : HTTP :11434 (local-ai)
+FnRag --> Gemini : Embed 768
+FnBot --> Gemini : HTTPS
+FnBill --> Stripe : HTTPS
+FnPush --> PushSvc : HTTPS
+
+ApiPapybot --> Gemini : HTTPS
+ApiPapybot --> OpenAI : HTTPS (tùy chọn)
+ApiSearch --> RSS : HTTPS
+
+note bottom of DockerHost
+  docker-compose.yml dùng để tự host web
+  bằng Nginx và chạy LLM cục bộ (Ollama)
+  khi cần hoạt động nội bộ / offline.
+end note
+
+note right of VercelAPI
+  Lưu ý: Repo không có backend Express riêng;
+  aiQuiz.api.ts và quiz.api.ts vẫn giữ
+  biến fallback EXPO_PUBLIC_BACKEND_URL
+  mặc định trỏ http://localhost:5000.
+end note
+
+@enduml
