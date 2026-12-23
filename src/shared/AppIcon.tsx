@@ -3,8 +3,9 @@ import Music2 from 'lucide-react-native/icons/music-2';
 import { faApple } from '@fortawesome/free-brands-svg-icons/faApple';
 import { faFacebookF } from '@fortawesome/free-brands-svg-icons/faFacebookF';
 import { faGoogle } from '@fortawesome/free-brands-svg-icons/faGoogle';
-import { Platform, type StyleProp, type ViewStyle } from 'react-native';
+import { type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
+import { getDecorativeSvgProps } from '@/shared/svgProps';
 // Import individual icons so Metro does not include either library's entire catalog.
 import Activity from 'lucide-react-native/icons/activity';
 import Archive from 'lucide-react-native/icons/archive';
@@ -377,8 +378,7 @@ export function AppIcon({ name, color = '#181C25', size = 24, style, emphasized 
     width: size,
     height: size,
     style,
-    ...(Platform.OS !== 'web' ? { accessible: false } : null),
-    'aria-hidden': true,
+    ...getDecorativeSvgProps(),
   } as const;
   if (Object.prototype.hasOwnProperty.call(brandIcons, name)) {
     const [width, height, , , path] = brandIcons[name as BrandName].icon;

@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.118.0';
 import { corsHeaders } from '../_shared/cors.ts';
+import { fetchWithProviderRetry } from '../_shared/gemini-stream.ts';
 
 const reply = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), {
@@ -122,7 +123,7 @@ Deno.serve(async (req) => {
       ...(isThinkingModel ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
     };
 
-    const response = await fetch(
+    const response = await fetchWithProviderRetry(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:${operation}`,
       {
         method: 'POST',
@@ -143,7 +144,15 @@ Deno.serve(async (req) => {
         }),
       }
     );
-    if (!response.ok) throw Error();
+    if (!response.ok) {
+      if (response.status === 429) {
+        return reply({ error: 'Nhà cung cấp AI đang giới hạn lượt. Hãy thử lại sau.', code: 'provider_rate_limited' }, 429);
+      }
+      if (response.status === 503 || response.status === 504) {
+        return reply({ error: 'Nhà cung cấp AI đang tạm thời không khả dụng.', code: 'provider_unavailable' }, 503);
+      }
+      return reply({ error: 'Nhà cung cấp AI từ chối yêu cầu.', code: 'provider_error' }, 502);
+    }
 
     if (body.stream === true && response.body) {
       streaming = true;

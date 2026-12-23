@@ -4,6 +4,7 @@ import { papyrusApi } from '@/core/network/apiOrigin';
 import { createAnswerParser } from './stream';
 import type { PdfAttachment } from './pdf';
 import { supabase } from '@/core/network/supabase';
+import { resolveSupabaseConfig } from '@/core/network/supabaseConfig';
 import type { ChatMessage, ImageAttachment } from '../domain/repository';
 import type { QuestionSet } from '@/core/domain/models';
 import { answerLocally } from './localTutor';
@@ -64,7 +65,7 @@ export async function askPapybot(
   const cancel = () => controller.abort();
   signal.addEventListener('abort', cancel);
   if (signal.aborted) cancel();
-  const timer = setTimeout(cancel, 25000);
+  const timer = setTimeout(cancel, 40_000);
 
   const fallbackConversational = async (): Promise<string> => {
     // 1. Check fast local math solver or exact study-set match first if offline; otherwise call /api/papybot!
@@ -125,8 +126,9 @@ export async function askPapybot(
       return await fallbackConversational();
     }
 
-    const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
-    const key = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+    const config = resolveSupabaseConfig(process.env);
+    const url = config?.url;
+    const key = config?.anonKey;
 
     const buildRequestBody = (stream: boolean) => ({
       messages: normalizedMessages,
@@ -144,13 +146,10 @@ export async function askPapybot(
       });
       if (result.error) {
         const status = result.error.context?.status;
-        if (status === 401 || status === 403 || status === 429) {
-          throw serviceFailure(status);
-        }
-        return await fallbackConversational();
+        throw serviceFailure(status);
       }
       if (typeof result.data?.answer !== 'string' || !result.data.answer.trim()) {
-        return await fallbackConversational();
+        throw new AppError('unavailable', 'Papybot không trả về câu trả lời hợp lệ. Hãy thử lại.');
       }
       onText?.(result.data.answer);
       return result.data.answer;
@@ -167,12 +166,7 @@ export async function askPapybot(
         signal: controller.signal,
         body: JSON.stringify(buildRequestBody(true)),
       });
-      if (!response.ok) {
-        if ([401, 403, 429].includes(response.status)) {
-          throw serviceFailure(response.status);
-        }
-        return await fallbackConversational();
-      }
+      if (!response.ok) throw serviceFailure(response.status);
 
       const contentType = response.headers?.get?.('content-type') || '';
       if (contentType.includes('application/json')) {
@@ -189,7 +183,11 @@ export async function askPapybot(
 
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
-      const parser = createAnswerParser(onText);
+      let streamedAnswer = '';
+      const parser = createAnswerParser((text) => {
+        streamedAnswer = text;
+        onText(text);
+      });
       try {
         while (true) {
           const { done, value } = await reader.read();
@@ -200,6 +198,10 @@ export async function askPapybot(
         return parser.finish();
       } catch (streamErr) {
         if (controller.signal.aborted) throw streamErr;
+        if (streamErr instanceof AppError) throw streamErr;
+        if (streamedAnswer.trim()) {
+          throw new AppError('unavailable', 'Kết nối Papybot bị ngắt giữa câu trả lời. Hãy thử lại.');
+        }
         return await invokeNonStream();
       } finally {
         await reader.cancel().catch(() => undefined);
@@ -210,8 +212,9 @@ export async function askPapybot(
     return await invokeNonStream();
   } catch (err) {
     if (err instanceof AppError) throw err;
-    if (controller.signal.aborted && signal.aborted) throw err;
-    return await fallbackConversational();
+    if (signal.aborted) throw new AppError('cancelled', 'Đã hủy yêu cầu.');
+    if (controller.signal.aborted) throw new AppError('unavailable', 'Papybot phản hồi quá lâu. Hãy thử lại.');
+    throw new AppError('unavailable', 'Không kết nối được Papybot. Hãy kiểm tra mạng và thử lại.');
   } finally {
     clearTimeout(timer);
     signal.removeEventListener('abort', cancel);

@@ -1,5 +1,6 @@
 import { fetch } from 'expo/fetch';
 import { supabase } from '@/core/network/supabase';
+import { validateSupabaseConfig } from '@/core/network/supabaseConfig';
 import type { GenerationRequest, Question } from '@/core/domain/models';
 import { AppError } from '@/core/domain/failure';
 import { traceOperation } from '@/core/observability/monitoring';
@@ -31,15 +32,30 @@ export async function requestGeneratedQuestions(
     return { count, complete: !options.signal.aborted && count === request.questionCount };
   }
   const vi = request.languageCode === 'vi';
-  const failure = (status: number) => {
+  // Allow-listed server error codes mapped to safe user messages (never echo raw server bodies).
+  const safeCodeMessages: Record<string, [string, string]> = {
+    config_missing: ['Dịch vụ AI chưa được cấu hình đầy đủ trên máy chủ.', 'AI generation service is not configured on the server.'],
+    model_not_found: ['Mô hình AI cấu hình trên máy chủ không tồn tại hoặc không được hỗ trợ.', 'Configured AI model was not found on the provider.'],
+    provider_auth_failed: ['Khóa API AI trên máy chủ không hợp lệ hoặc bị từ chối.', 'AI provider rejected server credentials.'],
+    provider_rate_limited: ['Nhà cung cấp AI đang quá tải hoặc hết hạn mức. Hãy thử lại sau.', 'AI provider rate limit reached. Retry shortly.'],
+    provider_bad_request: ['Nhà cung cấp AI từ chối tham số yêu cầu. Hãy kiểm tra lại tài liệu.', 'AI provider rejected the generation parameters.'],
+    provider_unavailable: ['Nhà cung cấp AI tạm thời không khả dụng. Hãy thử lại sau.', 'AI provider is temporarily unavailable. Retry later.'],
+    provider_timeout: ['AI phản hồi quá lâu. Hãy thử lại.', 'AI generation timed out. Retry.'],
+    provider_blocked: ['Nội dung tài liệu bị bộ lọc an toàn của AI chặn. Hãy chỉnh lại nội dung nguồn.', 'AI blocked generation for this source material.'],
+    empty_generation: ['AI không tạo được câu hỏi hợp lệ nào từ tài liệu này. Hãy rút gọn hoặc bổ sung rõ hơn.', 'AI returned no valid questions from this source.'],
+    generation_quota_exceeded: ['Đã hết lượt tạo AI hôm nay (UTC). Hãy thử lại sau.', 'Daily generation limit reached.'],
+  };
+  const failure = (status: number, code?: string) => {
+    const mapped = code ? safeCodeMessages[code]?.[vi ? 0 : 1] : undefined;
     const messages: Record<number, [string, string]> = {
       400: ['Kiểm tra tài liệu và thiết lập tạo đề.', 'Check the source and generation settings.'],
       401: ['Phiên đã hết hạn. Hãy đăng nhập lại.', 'Session expired. Sign in again.'],
       403: ['Bạn không có quyền tạo đề.', 'Permission denied.'],
       429: ['Đã hết lượt tạo AI. Hãy thử lại sau.', 'Daily generation limit reached.'],
       500: ['Máy chủ gặp lỗi. Hãy thử lại.', 'Server error. Retry later.'],
+      504: ['AI phản hồi quá lâu. Hãy thử lại.', 'Generation timed out. Retry.'],
     };
-    const label = messages[status]?.[vi ? 0 : 1] ?? (vi ? 'AI chưa khả dụng. Hãy thử lại.' : 'AI unavailable. Retry later.');
+    const label = mapped ?? messages[status]?.[vi ? 0 : 1] ?? (vi ? 'AI chưa khả dụng. Hãy thử lại.' : 'AI unavailable. Retry later.');
     return new AppError(status === 400 ? 'validation' : [401,403].includes(status) ? 'authentication' : 'unavailable', label);
   };
   if (!supabase) throw new AppError('unavailable', 'Supabase is not configured.');
@@ -48,9 +64,9 @@ export async function requestGeneratedQuestions(
   if (options.ownerId && data.session.user?.id !== options.ownerId) {
     throw new AppError('authentication', 'Account changed. Open this draft from its original account.');
   }
-  const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
-  const key = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !key) throw new AppError('unavailable', 'Generation service is not configured.');
+  const configResult = validateSupabaseConfig(process.env);
+  if (!configResult.ok) throw new AppError('unavailable', configResult.message);
+  const { url, anonKey: key } = configResult.config;
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 70_000);
@@ -77,7 +93,16 @@ export async function requestGeneratedQuestions(
           exclude_questions: (request.excludeQuestions ?? []).slice(0, 30).map(item => item.slice(0, 500)),
         }),
       });
-      if (!response.ok) throw failure(response.status);
+      if (!response.ok) {
+        let serverCode: string | undefined;
+        try {
+          const payload = await response.json?.() as { code?: unknown } | undefined;
+          if (typeof payload?.code === 'string') serverCode = payload.code;
+        } catch {
+          // Ignore non-JSON error responses
+        }
+        throw failure(response.status, serverCode);
+      }
       if (!response.body) throw failure(502);
       const accepted: string[] = [];
       const reader = response.body.getReader();
@@ -94,7 +119,7 @@ export async function requestGeneratedQuestions(
             accepted.push(event.question.content);
           }
           else if (event.type === 'done') completed = { count: event.count, complete: event.complete };
-          else if (event.type === 'error') throw failure(502);
+          else if (event.type === 'error') throw failure(502, event.code);
         }
       };
       try {
@@ -105,6 +130,8 @@ export async function requestGeneratedQuestions(
         }
         const last = decoder.decode();
         if (last) await consume(last);
+        // Flush a final SSE frame that ended at EOF without a trailing newline.
+        await consume('\n');
       } finally { await reader.cancel().catch(() => undefined); reader.releaseLock(); }
       if (!completed) throw new AppError('unavailable', vi ? 'Kết nối bị gián đoạn. Hãy tạo tiếp.' : 'Stream interrupted. Resume generation.');
       return { count: accepted.length, complete: accepted.length === request.questionCount };

@@ -8,6 +8,8 @@ import type {
   QuizDifficulty,
 } from '../domain/models';
 import { readDocumentPayload } from './documentTextExtractor';
+import { buildDocumentGenerationPayload } from './documentGenerationPayload';
+import { AppError } from '@/core/domain/failure';
 
 export const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || 'http://localhost:5000';
 
@@ -258,98 +260,65 @@ export const aiQuizApi = {
   ): Promise<GeneratedQuiz> {
     const cleanName = fileName.replace(/\.[^/.]+$/, '');
     const docPayload = await readDocumentPayload(fileUri, fileName);
-
-    // 1. Primary path: Supabase Edge Function with binary PDF/DOCX extraction (file_base64)
-    if (supabase && (docPayload.fileBase64 || docPayload.extractedText)) {
-      try {
-        const { data: sessionData } = await supabase.auth.getSession();
-        if (sessionData.session) {
-          const { data, error } = await supabase.functions.invoke('generate-questions', {
-            body: {
-              mode: 'rag',
-              file_name: fileName,
-              file_base64: docPayload.fileBase64 || undefined,
-              documents: docPayload.extractedText
-                ? [{ name: fileName, content: docPayload.extractedText }]
-                : undefined,
-              question_count: questionsCount,
-              difficulty,
-              language: 'vi',
-            },
-          });
-
-          if (!error && Array.isArray(data?.questions) && data.questions.length > 0) {
-            return {
-              id: `quiz-pdf-${Date.now()}`,
-              title: `Trắc nghiệm tài liệu: ${cleanName}`,
-              description: `Bóc tách trực tiếp từ file ${docPayload.kind.toUpperCase()} "${fileName}" qua Supabase RAG.`,
-              difficulty,
-              source: 'pdf',
-              provider: String(data.provider ?? 'gemini'),
-              runId: data.run_id ? String(data.run_id) : undefined,
-              tokenBalance: typeof data.token_balance === 'number' ? data.token_balance : undefined,
-              questions: mapEdgeQuestions(data.questions as EdgeQuestionRow[]),
-              createdAt: new Date().toISOString(),
-            };
-          }
-        }
-      } catch {
-        // Fall through to secondary backend or offline fallback
-      }
-    }
-
-    try {
-      const formData = new FormData();
-      formData.append('pdf', {
-        uri: fileUri,
-        name: fileName,
-        type: 'application/pdf',
-      } as unknown as Blob);
-      formData.append('difficulty', difficulty);
-      formData.append('questions', String(questionsCount));
-
-      const response = await fetch(`${BACKEND_URL}/api/pdf/generate`, {
-        method: 'POST',
-        body: formData,
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        if (data?.quiz) {
-          return {
-            id: data.quiz._id || `quiz-pdf-${Date.now()}`,
-            title: data.quiz.title || `Trắc nghiệm từ: ${fileName}`,
-            description: data.quiz.description || `Sinh tự động từ tài liệu PDF ${fileName}`,
-            difficulty: data.quiz.difficulty || difficulty,
-            source: 'pdf',
-            questions: data.quiz.questions || [],
-            createdAt: new Date().toISOString(),
-          };
-        }
-      }
-    } catch {
-      // Fallback
-    }
-
-    return {
-      id: `quiz-pdf-${Date.now()}`,
-      title: `Trắc nghiệm PDF: ${cleanName}`,
-      description: `Bộ ${questionsCount} câu hỏi được phân tích và trích xuất từ tài liệu "${fileName}".`,
+    const requestBody = buildDocumentGenerationPayload({
+      source: docPayload,
+      fileName,
       difficulty,
-      source: 'pdf',
-      provider: 'offline-fallback',
-      questions: Array.from({ length: questionsCount }, (_, i) => ({
-        question: `[Tài liệu: ${cleanName}] Điểm then chốt ở phần ${i + 1} của tài liệu là gì?`,
-        options: [
-          `Định nghĩa và bối cảnh cốt lõi được nêu trong phần mở đầu`,
-          `Giải pháp thực nghiệm và các luận điểm chứng minh`,
-          `Kết luận và khuyến nghị ứng dụng thực tế`,
-          `Cả ba yếu tố trên đều được đề cập`,
-        ],
-        correctAnswer: i % 4,
-      })),
-      createdAt: new Date().toISOString(),
-    };
+      questionCount: questionsCount,
+    });
+
+    if (!docPayload.extractedText.trim() && !docPayload.fileBase64) {
+      throw new AppError('validation', 'Không tìm thấy văn bản đọc được trong tài liệu. Hãy chạy OCR hoặc chọn tệp khác.');
+    }
+
+    // Send extracted text when available. Binary is reserved for image-only PDFs so
+    // ordinary one-page files do not expand into a large base64 JSON request.
+    if (supabase) {
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw new AppError('authentication', 'Không kiểm tra được phiên đăng nhập. Hãy đăng nhập lại.');
+      if (sessionData.session) {
+        let data: Record<string, unknown> | null = null;
+        let invokeError: unknown;
+        try {
+          const result = await supabase.functions.invoke('generate-questions', { body: requestBody });
+          data = result.data as Record<string, unknown> | null;
+          invokeError = result.error;
+        } catch (error) {
+          invokeError = error;
+        }
+        if (invokeError) {
+          const status = (invokeError as { context?: { status?: number } })?.context?.status;
+          const message = status === 402
+            ? 'Bạn chưa đủ AI Token để tạo đề từ tài liệu.'
+            : status === 429
+              ? 'Đã hết lượt tạo đề AI hôm nay. Hãy thử lại sau.'
+              : status === 413
+                ? 'Tệp quá lớn để xử lý. Hãy dùng OCR hoặc chọn tài liệu nhỏ hơn.'
+                : status === 503
+                  ? 'Dịch vụ AI đang tạm thời không khả dụng. Hãy thử lại sau.'
+                  : 'Không thể tạo đề từ tài liệu. Hãy kiểm tra nội dung và thử lại.';
+          throw new AppError('unavailable', message);
+        }
+        const rows = data?.questions;
+        if (!Array.isArray(rows) || rows.length === 0) {
+          throw new AppError('unavailable', 'AI không tạo được câu hỏi hợp lệ từ tài liệu này. Hãy kiểm tra tệp hoặc thử nội dung rõ hơn.');
+        }
+        return {
+          id: `quiz-document-${Date.now()}`,
+          title: `Trắc nghiệm tài liệu: ${cleanName}`,
+          description: `Tạo từ file ${docPayload.kind.toUpperCase()} \"${fileName}\" qua Supabase AI.`,
+          difficulty,
+          source: 'pdf',
+          provider: String(data?.provider ?? 'gemini'),
+          runId: data?.run_id ? String(data.run_id) : undefined,
+          tokenBalance: typeof data?.token_balance === 'number' ? data.token_balance : undefined,
+          questions: mapEdgeQuestions(rows as EdgeQuestionRow[]),
+          createdAt: new Date().toISOString(),
+        };
+      }
+    }
+
+    throw new AppError('authentication', 'Đăng nhập để tạo đề AI từ tài liệu.');
   },
 
   async fetchGenerationRuns(): Promise<GeneratedQuiz[]> {

@@ -560,7 +560,7 @@ function GenerationEditor() {
                   }))
                 );
                 setCsvPanelOpen(false);
-                setMessage(`Đã nhập thành công ${parsed.questions.length} câu hỏi từ CSV!`);
+                setMessage(`Đã nhập ${parsed.questions.length} câu hỏi từ CSV${parsed.skippedRows ? `; bỏ qua ${parsed.skippedRows} dòng không hợp lệ` : ''}.`);
               } catch (err) {
                 setMessage(err instanceof Error ? err.message : 'Định dạng CSV chưa hợp lệ.');
               }

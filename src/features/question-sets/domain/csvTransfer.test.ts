@@ -32,10 +32,11 @@ describe('CSV bulk import & export', () => {
       questions: [
         {
           id: 'q1',
-          content: '2 + 2 bằng mấy?',
+          content: '2 + 2 bằng mấy?, "đúng" hay sai?\nChọn một đáp án.',
           options: ['3', '4', '5', '6'],
           correctIndex: 1,
-          explanation: 'Cộng cơ bản',
+          explanation: 'Cộng cơ bản, nhớ dấu "=".\nKhông cộng nhầm.',
+          codeSnippet: 'const answer = "4";',
           position: 0,
         },
       ],
@@ -43,7 +44,37 @@ describe('CSV bulk import & export', () => {
     const csv = exportQuestionSetToCsv(set);
     const reimported = parseQuizCsv(csv);
     expect(reimported.title).toBe(set.title);
-    expect(reimported.questions[0]?.content).toBe('2 + 2 bằng mấy?');
+    expect(reimported.questions[0]?.content).toBe(set.questions[0]?.content);
     expect(reimported.questions[0]?.correctIndex).toBe(1);
+    expect(reimported.questions[0]?.explanation).toBe(set.questions[0]?.explanation);
+    expect(reimported.questions[0]?.codeSnippet).toBe(set.questions[0]?.codeSnippet);
+    expect(csv.charCodeAt(0)).toBe(0xFEFF);
+  });
+
+  it('handles UTF-8 BOM, Windows line endings, escaped quotes, commas, and quoted newlines', () => {
+    const csv = '\uFEFFQuestion,A,B,C,D,Correct,Explanation\r\n"Why, Papyrus?","A",B,C,D,2,"Line one\r\nLine ""two""."\r\n';
+    const result = parseQuizCsv(csv);
+    expect(result.questions[0]).toMatchObject({
+      content: 'Why, Papyrus?',
+      correctIndex: 1,
+      explanation: 'Line one\nLine "two".',
+    });
+  });
+
+  it('skips invalid rows with missing or ambiguous correct choices and reports them', () => {
+    const csv = [
+      'Question,A,B,C,D,Correct',
+      'Valid,A,B,C,D,B',
+      'Missing,A,B,C,D,',
+      'Ambiguous,A,B,C,D,2x',
+    ].join('\r\n');
+    const result = parseQuizCsv(csv);
+    expect(result.questions).toHaveLength(1);
+    expect(result.skippedRows).toBe(2);
+  });
+
+  it('rejects unclosed quoted fields instead of silently shifting columns', () => {
+    expect(() => parseQuizCsv('Question,A,B,C,D,Correct\n"broken,A,B,C,D,1'))
+      .toThrow('CSV chưa đóng dấu ngoặc kép.');
   });
 });

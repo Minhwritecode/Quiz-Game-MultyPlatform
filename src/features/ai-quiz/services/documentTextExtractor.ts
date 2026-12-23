@@ -139,11 +139,26 @@ export function extractTextFromPdfBase64(b64: string): string {
   return extractTextFromPdfBytes(bytes);
 }
 
+function decodeXmlEntities(text: string): string {
+  return text
+    .replace(/&#(x[0-9a-f]+|[0-9]+);/gi, (_, value: string) => {
+      const code = value.charAt(0).toLowerCase() === 'x' ? parseInt(value.slice(1), 16) : Number(value);
+      return Number.isInteger(code) && code >= 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : '';
+    })
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
 function extractReadableTextFromBytes(bytes: Uint8Array, fileName: string): string {
   const lower = fileName.toLowerCase();
 
   if (lower.endsWith('.md') || lower.endsWith('.txt')) {
-    return new TextDecoder('utf-8', { fatal: false }).decode(bytes).trim();
+    return new TextDecoder('utf-8', { fatal: false }).decode(bytes).replace(/^\uFEFF/, '').trim();
   }
 
   if (lower.endsWith('.docx')) {
@@ -153,13 +168,11 @@ function extractReadableTextFromBytes(bytes: Uint8Array, fileName: string): stri
       });
       const docXml = files['word/document.xml'];
       if (docXml) {
-        return strFromU8(docXml)
+        return decodeXmlEntities(strFromU8(docXml)
           .replace(/<w:tab\b[^>]*\/>/g, '\t')
-          .replace(/<w:br\b[^>]*\/>/g, '\n')
+          .replace(/<w:(?:br|cr)\b[^>]*\/>/g, '\n')
           .replace(/<\/w:p>/g, '\n')
-          .replace(/<[^>]+>/g, '')
-          .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
-          .trim();
+          .replace(/<[^>]+>/g, '')).trim();
       }
     } catch {
       // Fall through to raw XML scan

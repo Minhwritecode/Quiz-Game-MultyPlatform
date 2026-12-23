@@ -1,0 +1,129 @@
+@startuml usecase-overview
+title Biểu đồ Use Case Tổng quát — Hệ thống Papyrus
+
+left to right direction
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam packageStyle rectangle
+skinparam actorStyle awesome
+skinparam roundcorner 8
+skinparam defaultFontName "SansSerif"
+skinparam defaultFontSize 12
+skinparam ArrowColor #2F3A4A
+skinparam usecase {
+  BackgroundColor #F1F1F1
+  BorderColor #2F3A4A
+  FontColor #181818
+}
+skinparam note {
+  BackgroundColor #FEFFDD
+  BorderColor #A89B4D
+  FontColor #181818
+}
+
+actor "Khách\n(Guest)" as Guest
+actor "Học viên\n(Authenticated)" as User
+actor "Chủ phòng\n(Host)" as Host
+actor "Quản trị viên\n(Admin / Mod)" as Admin
+
+actor "LLM Provider\n(Gemini / OpenAI-compat)" as LLM <<External>>
+actor "OAuth / Push /\nStripe / RSS" as ExtSvc <<External>>
+
+User -|> Guest
+Host -|> User
+Admin -|> User
+
+rectangle "Hệ thống Học tập & Thi đấu Papyrus (Expo Router + Supabase)" {
+
+  package "Xác thực & Hồ sơ" {
+    usecase "Dùng chế độ khách\n(offline-first)" as UC_Guest
+    usecase "Đăng ký / Đăng nhập\n(Email, OAuth, Magic Link,\nPasskey, 2FA)" as UC_Auth
+    usecase "Quản lý hồ sơ,\nđổi tên/ảnh & cài đặt" as UC_Profile
+    usecase "Xóa tài khoản\n(delete-account)" as UC_DeleteAcc
+  }
+
+  package "Học liệu, OCR & Tạo đề AI" {
+    usecase "Tạo/sửa bộ đề thủ công\nhoặc nhập/xuất CSV" as UC_Manual
+    usecase "Quét OCR ảnh / PDF / DOCX\n(ML Kit, Vision, Tesseract)" as UC_OCR
+    usecase "Quản lý kho tri thức\n(knowledge_spaces / rag-ingest)" as UC_RAG
+    usecase "Sinh câu hỏi bằng AI\n(generate-questions)" as UC_GenAI
+    usecase "Sinh câu hỏi cục bộ\n(localQuizSynthesizer)" as UC_GenLocal
+    usecase "Đồng bộ dữ liệu &\nxử lý xung đột (/sync)" as UC_Sync
+  }
+
+  package "Ôn tập & Minigame" {
+    usecase "Ôn tập trắc nghiệm\n(tuần tự, trộn, 20s, câu sai)" as UC_Study
+    usecase "Xem kết quả, lịch sử &\nxuất báo cáo PDF/text" as UC_Result
+    usecase "Chơi minigame 2D/3D\n(Archer, Alchemy, Forge,\nMatch, Survival)" as UC_Games
+  }
+
+  package "Đấu trường Multiplayer" {
+    usecase "Tạo phòng & điều khiển trận\n(rooms RPC / Broadcast)" as UC_HostRoom
+    usecase "Tham gia phòng đấu\n& trả lời tính điểm tốc độ" as UC_JoinRoom
+    usecase "Xem bảng xếp hạng ELO\n& lịch sử đấu" as UC_Leader
+  }
+
+  package "Trợ lý Papybot" {
+    usecase "Hỏi đáp AI kèm PDF/ảnh\n(papybot / api/papybot)" as UC_Bot
+  }
+
+  package "Cộng đồng, Nhắn tin & Quản trị" {
+    usecase "Đăng bài Threads, Story,\nMoment & bình luận" as UC_Social
+    usecase "Nhắn tin riêng/nhóm\n& kết bạn" as UC_Chat
+    usecase "Báo cáo câu hỏi\nvà kiểm duyệt nội dung" as UC_Mod
+    usecase "Nâng cấp gói VIP /\nmua AI Token" as UC_Billing
+    usecase "Quản lý người dùng,\ntặng quà & thông báo" as UC_Admin
+  }
+}
+
+Guest --> UC_Guest
+Guest --> UC_Auth
+Guest --> UC_Manual
+Guest --> UC_OCR
+Guest --> UC_GenLocal
+Guest --> UC_Study
+Guest --> UC_Result
+Guest --> UC_Games
+Guest --> UC_Bot
+
+User --> UC_Profile
+User --> UC_DeleteAcc
+User --> UC_RAG
+User --> UC_GenAI
+User --> UC_Sync
+User --> UC_JoinRoom
+User --> UC_Leader
+User --> UC_Social
+User --> UC_Chat
+User --> UC_Billing
+
+Host --> UC_HostRoom
+Admin --> UC_Mod
+Admin --> UC_Admin
+
+UC_GenAI ..> UC_OCR : <<extend>>
+UC_GenAI ..> UC_RAG : <<include>>
+UC_Study ..> UC_Result : <<include>>
+UC_HostRoom ..> UC_JoinRoom : <<include>>
+UC_Admin ..> UC_Mod : <<include>>
+
+UC_GenAI --> LLM
+UC_RAG --> LLM
+UC_Bot --> LLM
+UC_Auth --> ExtSvc
+UC_Billing --> ExtSvc
+UC_Admin --> ExtSvc
+
+note bottom of UC_Sync
+  Khách lưu dữ liệu cục bộ (SQLite native / AsyncStorage web).
+  Học viên đăng nhập mới đồng bộ lên Supabase
+  qua RPC sync_push_set / sync_push_learning.
+end note
+
+note right of UC_GenAI
+  Giới hạn 20 lượt/ngày (UTC) ở luồng SSE
+  hoặc trừ 1 AI token ở luồng topic/rag.
+  Xác thực JWT qua Edge Function.
+end note
+
+@enduml

@@ -1,0 +1,111 @@
+@startuml activity-auth-sync
+title Biểu đồ Hoạt động: Đăng nhập & Đồng bộ Dữ liệu (Papyrus)
+
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "SansSerif"
+skinparam defaultFontSize 12
+skinparam ArrowColor #2F3A4A
+skinparam activity {
+  BackgroundColor #F1F1F1
+  BorderColor #2F3A4A
+  FontColor #181818
+  DiamondBackgroundColor #F8FAFC
+  DiamondBorderColor #2F3A4A
+}
+skinparam swimlane {
+  BorderColor #94A3B8
+  TitleFontColor #1E293B
+  TitleBackgroundColor #E8EEF5
+}
+skinparam note {
+  BackgroundColor #FEFFDD
+  BorderColor #A89B4D
+  FontColor #181818
+}
+
+|Client (Expo / Zustand)|
+start
+:Khởi chạy app & gọi\nuseAuthStore.bootstrap();
+:Đăng ký onAuthStateChange trước\nđể không bỏ lỡ TOKEN_REFRESHED;
+
+|Supabase Auth & RPC|
+:Đọc phiên hiện tại\nsupabase.auth.getSession();
+
+|Client (Expo / Zustand)|
+if (Có phiên hợp lệ?) then (Có)
+  |Supabase Auth & RPC|
+  :Truy vấn public.profiles\n(display_name, avatar_url, role);
+  |Client (Expo / Zustand)|
+  :Cập nhật status = 'authenticated';
+else (Không)
+  :Chuyển sang status = 'guest';
+  if (Người dùng chọn đăng nhập?) then (Không — Khách)
+    :Gọi enterGuestMode();
+    |Kho cục bộ (SQLite / AsyncStorage)|
+    :Đọc bộ đề khách & seedQuestionSets\n(không gọi RPC đồng bộ);
+    stop
+  else (Có — Đăng nhập / Đăng ký)
+    if (Phương thức xác thực?) then (OAuth)
+      |Supabase Auth & RPC|
+      :Preflight GET /auth/v1/settings\nkiểm tra provider có bật;
+      :Mở signInWithOAuth(provider);
+    else (Email / Magic Link / Passkey)
+      |Supabase Auth & RPC|
+      :signInWithPassword / signUp /\nsignInWithOtp / WebAuthn;
+      note right
+        Nếu tài khoản bật 2FA,
+        xác minh mã tại /auth
+        trước khi hoàn tất phiên.
+      end note
+    endif
+    |Client (Expo / Zustand)|
+    if (Xác thực thành công?) then (Thất bại)
+      :Hiển thị lỗi thân thiện\n(hoặc yêu cầu xác nhận email);
+      stop
+    else (Thành công)
+      :Gọi switchAccountScope(user.id)\n& khởi động learning.start();
+    endif
+  endif
+endif
+
+|Client (Expo / Zustand)|
+:Kích hoạt syncNow() khi:\nđăng nhập / mở lại app / có mạng / mỗi 30s;
+if (canSync() & còn đúng owner?) then (Không / Offline)
+  |Kho cục bộ (SQLite / AsyncStorage)|
+  :Giữ nguyên hàng đợi pending\ntrên thiết bị (account_sync_state);
+  stop
+else (Có mạng & hợp lệ)
+  |Supabase Auth & RPC|
+  :1. learningSync.sync(owner, ['source_documents'])\n(RPC sync_push_learning / sync_pull_learning);
+  :2. cloudSets.sync(owner)\n(RPC sync_push_set / sync_pull_sets);
+  :3. learningSync.sync(owner, ['attempts'])\n(RPC sync_push_learning / sync_pull_learning);
+  note right
+    Mỗi mutation gửi kèm mutation_id (UUID),
+    base_revision và JWT gắn chặt với owner
+    để tránh ghi nhầm khi đổi tài khoản.
+  end note
+endif
+
+|Client (Expo / Zustand)|
+if (Server trả về conflict = true?) then (Có xung đột revision)
+  |Kho cục bộ (SQLite / AsyncStorage)|
+  :Lưu bản local + server conflict\nvào state pending;
+  |Client (Expo / Zustand)|
+  :Hiển thị cảnh báo tại màn /sync\ncho người dùng chọn thủ công;
+  if (Người dùng chọn bản nào?) then (Giữ bản server)
+    :Gọi resolve(owner, ..., 'server');
+  else (Giữ bản trên máy)
+    :Gọi resolve(owner, ..., 'local')\n& đẩy lại lên server;
+  endif
+else (Không xung đột)
+  |Kho cục bộ (SQLite / AsyncStorage)|
+  :Cập nhật cursor, documents & xóa pending;
+endif
+
+|Client (Expo / Zustand)|
+:Gọi refresh() -> merge seedQuestionSets\n& cập nhật usePapyrusStore;
+:Hiển thị trạng thái "Đã đồng bộ";
+stop
+
+@enduml

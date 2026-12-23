@@ -19,6 +19,7 @@ import { pickRichSourceDocument } from '@/composition/platform';
 import { usePapyrusStore } from '@/core/state/usePapyrusStore';
 import { useQuizStore } from '@/features/quiz-library/state/useQuizStore';
 import { useKnowledgeSpacesStore } from '@/features/ai-quiz/state/useKnowledgeSpacesStore';
+import { errorMessage } from '@/core/domain/failure';
 
 export default function AiQuizScreen() {
   const router = useRouter();
@@ -78,8 +79,8 @@ export default function AiQuizScreen() {
           size: picked.size,
         });
       }
-    } catch {
-      Alert.alert('Thông báo', 'Không thể đọc file tài liệu đã chọn.');
+    } catch (error) {
+      Alert.alert('Thông báo', errorMessage(error, 'Không thể đọc file tài liệu đã chọn.'));
     }
   };
 
@@ -91,8 +92,8 @@ export default function AiQuizScreen() {
       }
       try {
         await generateFromTopic(topic.trim(), difficulty, questionCount, includeCodeSnippet);
-      } catch {
-        Alert.alert('Lỗi', 'Không thể tạo quiz lúc này. Vui lòng thử lại.');
+      } catch (error) {
+        Alert.alert('Lỗi', errorMessage(error, 'Không thể tạo quiz lúc này. Vui lòng thử lại.'));
       }
     } else if (mode === 'space') {
       if (!activeSpace) {
@@ -109,18 +110,18 @@ export default function AiQuizScreen() {
           questions: questionCount,
           includeCodeSnippet,
         });
-      } catch {
-        Alert.alert('Lỗi', 'Không thể sinh quiz RAG lúc này. Vui lòng thử lại.');
+      } catch (error) {
+        Alert.alert('Lỗi', errorMessage(error, 'Không thể sinh quiz RAG lúc này. Vui lòng thử lại.'));
       }
     } else {
       if (!pdfFile) {
-        Alert.alert('Chưa chọn PDF', 'Vui lòng chọn một file PDF tài liệu.');
+        Alert.alert('Chưa chọn tài liệu', 'Vui lòng chọn file PDF, DOCX, Markdown hoặc TXT.');
         return;
       }
       try {
         await generateFromPdf(pdfFile.uri, pdfFile.name, difficulty, questionCount);
-      } catch {
-        Alert.alert('Lỗi', 'Không thể tạo quiz từ PDF. Vui lòng thử lại.');
+      } catch (error) {
+        Alert.alert('Lỗi', errorMessage(error, 'Không thể tạo quiz từ tài liệu. Vui lòng thử lại.'));
       }
     }
   };
@@ -194,7 +195,7 @@ export default function AiQuizScreen() {
                 Tạo Quiz tự động với AI
               </Text>
               <Text style={[typography.body, { color: palette.inkMuted, textAlign: 'center', marginTop: 4 }]}>
-                Nhập chủ đề bất kỳ hoặc tải lên tài liệu PDF để AI sinh câu hỏi trong vài giây.
+                Nhập chủ đề hoặc tải PDF, DOCX, Markdown hay TXT để AI sinh câu hỏi từ nội dung tài liệu.
               </Text>
             </View>
 
@@ -224,7 +225,7 @@ export default function AiQuizScreen() {
                   color={mode === 'pdf' ? palette.white : palette.inkMuted}
                 />
                 <Text style={[styles.tabText, { color: mode === 'pdf' ? palette.white : palette.inkMuted }]} numberOfLines={1}>
-                  File PDF
+                  Tài liệu
                 </Text>
               </Pressable>
 
@@ -276,7 +277,7 @@ export default function AiQuizScreen() {
                 </View>
               ) : mode === 'pdf' ? (
                 <View style={styles.inputGroup}>
-                  <Text style={[typography.title, { color: palette.ink }]}>Tài liệu PDF / DOCX (tối đa 3,8 MB khi gửi tệp)</Text>
+                  <Text style={[typography.title, { color: palette.ink }]}>Tài liệu PDF / DOCX / MD / TXT (tối đa 3,8 MB)</Text>
                   <Pressable
                     onPress={handlePickDocument}
                     style={[styles.dropZone, { borderColor: palette.indigo, backgroundColor: palette.paperRaised }]}
@@ -287,10 +288,10 @@ export default function AiQuizScreen() {
                       ellipsizeMode="middle"
                       style={[typography.title, { color: palette.ink, marginTop: spacing.sm, maxWidth: '90%', textAlign: 'center' }]}
                     >
-                      {pdfFile ? pdfFile.name : 'Nhấn để chọn file PDF / DOCX'}
+                      {pdfFile ? pdfFile.name : 'Nhấn để chọn PDF / DOCX / MD / TXT'}
                     </Text>
                     <Text style={[typography.caption, { color: palette.inkMuted, marginTop: 2 }]}>
-                      {pdfFile ? `${((pdfFile.size || 0) / 1024).toFixed(1)} KB · Bóc tách binary trực tiếp` : 'Hỗ trợ bóc tách binary .PDF, .DOCX, .MD, .TXT...'}
+                      {pdfFile ? `${((pdfFile.size || 0) / 1024).toFixed(1)} KB · Đọc văn bản trước khi gửi AI` : 'Đọc văn bản từ PDF, DOCX, MD và TXT'}
                     </Text>
                   </Pressable>
                 </View>
@@ -433,7 +434,7 @@ export default function AiQuizScreen() {
                               }
                             }}
                           >
-                            Nạp file PDF/DOCX/MD
+                            Nạp PDF/DOCX/MD/TXT
                           </Button>
                         </View>
                       </View>

@@ -75,6 +75,12 @@ export default function LibraryScreen() {
       };
       await saveQuestionSet(dependencies.questionSets, newSet);
       usePapyrusStore.getState().saveQuestionSet(newSet);
+      Alert.alert(
+        language === 'vi' ? 'Đã nhập CSV' : 'CSV imported',
+        language === 'vi'
+          ? `Đã nhập ${parsed.questions.length} câu hỏi.${parsed.skippedRows ? ` Bỏ qua ${parsed.skippedRows} dòng không hợp lệ.` : ''}`
+          : `Imported ${parsed.questions.length} questions.${parsed.skippedRows ? ` Skipped ${parsed.skippedRows} invalid rows.` : ''}`,
+      );
       setCsvModalOpen(false);
       setCsvText('');
     } catch (err) {

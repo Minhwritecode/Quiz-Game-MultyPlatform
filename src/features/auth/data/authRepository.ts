@@ -3,7 +3,8 @@ import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { AppError, errorMessage, serviceFailure } from '@/core/domain/failure';
-import { supabase } from '@/core/network/supabase';
+import { supabase, supabaseConfigError } from '@/core/network/supabase';
+import { resolveSupabaseConfig, SUPABASE_NOT_CONFIGURED_MESSAGE } from '@/core/network/supabaseConfig';
 import type { AppUser, UserRole } from '@/core/domain/models';
 import { recordKnownUserAccount } from '@/features/profile/data/profileCloudSync';
 import { syncCurrentUserDetailsSignal, toUnpaddedBase64Url, touchCurrentDeviceSession } from './securityCenter';
@@ -146,13 +147,13 @@ export async function signOut(): Promise<void> {
 }
 
 export async function signInWithPassword(email: string, password: string): Promise<string | null> {
-  if (!supabase) return 'Supabase is not configured. You can still use guest study.';
+  if (!supabase) return supabaseConfigError ?? SUPABASE_NOT_CONFIGURED_MESSAGE;
   const { error } = await supabase.auth.signInWithPassword({ email, password });
   return error ? errorMessage(serviceFailure(error.status)) : null;
 }
 
 export async function signUpWithPassword(email: string, password: string): Promise<string | null> {
-  if (!supabase) return 'Supabase is not configured.';
+  if (!supabase) return supabaseConfigError ?? SUPABASE_NOT_CONFIGURED_MESSAGE;
   const emailRedirectTo = getAuthRedirectUrl('/auth');
   const { data, error } = await supabase.auth.signUp({
     email,
@@ -172,7 +173,7 @@ export async function signUpWithPassword(email: string, password: string): Promi
 }
 
 export async function resetPasswordForEmail(email: string): Promise<string | null> {
-  if (!supabase) return 'Supabase is not configured.';
+  if (!supabase) return supabaseConfigError ?? SUPABASE_NOT_CONFIGURED_MESSAGE;
   const redirectTo = getAuthRedirectUrl('/auth');
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
     redirectTo,
@@ -187,7 +188,7 @@ export async function resetPasswordForEmail(email: string): Promise<string | nul
 }
 
 export async function sendMagicLinkEmail(email: string): Promise<string | null> {
-  if (!supabase) return 'Supabase is not configured.';
+  if (!supabase) return supabaseConfigError ?? SUPABASE_NOT_CONFIGURED_MESSAGE;
   const emailRedirectTo = getAuthRedirectUrl('/');
   const { error } = await supabase.auth.signInWithOtp({
     email: email.trim(),
@@ -203,7 +204,7 @@ export async function sendMagicLinkEmail(email: string): Promise<string | null> 
 }
 
 export async function updatePassword(newPassword: string): Promise<string | null> {
-  if (!supabase) return 'Supabase is not configured.';
+  if (!supabase) return supabaseConfigError ?? SUPABASE_NOT_CONFIGURED_MESSAGE;
   const { error } = await supabase.auth.updateUser({ password: newPassword });
   if (error) {
     return errorMessage(serviceFailure(error.status));
@@ -212,16 +213,15 @@ export async function updatePassword(newPassword: string): Promise<string | null
 }
 
 export async function startOAuth(provider: AuthProvider): Promise<{ url?: string; error?: string }> {
-  if (!supabase) return { error: 'Supabase is not configured.' };
+  if (!supabase) return { error: supabaseConfigError ?? SUPABASE_NOT_CONFIGURED_MESSAGE };
 
   // Pre-flight check Supabase /auth/v1/settings so disabled OAuth providers NEVER navigate
   // the browser to Supabase's raw white JSON 400 error page!
-  const supaUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
-  const supaKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
-  if (supaUrl && supaKey) {
+  const config = resolveSupabaseConfig(process.env);
+  if (config) {
     try {
-      const settingsRes = await fetch(`${supaUrl}/auth/v1/settings`, {
-        headers: { apikey: supaKey },
+      const settingsRes = await fetch(`${config.url}/auth/v1/settings`, {
+        headers: { apikey: config.anonKey },
       });
       if (settingsRes.ok) {
         const settingsJson = (await settingsRes.json()) as { external?: Record<string, boolean> };

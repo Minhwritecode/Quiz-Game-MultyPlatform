@@ -1,0 +1,143 @@
+@startuml sequence-quiz-ai
+title Biểu đồ Tuần tự: Luồng Tạo Đề AI / RAG & Lưu Kết Quả
+
+autonumber
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "SansSerif"
+skinparam defaultFontSize 11
+skinparam ArrowColor #2F3A4A
+skinparam sequence {
+  LifeLineBorderColor #64748B
+  LifeLineBackgroundColor #FFFFFF
+  ParticipantBackgroundColor #E2E2F0
+  ParticipantBorderColor #2F3A4A
+  ActorBackgroundColor #FFFFFF
+  ActorBorderColor #2F3A4A
+  GroupBorderColor #2F3A4A
+  GroupBackgroundColor #F8FAFC
+  BoxBorderColor #94A3B8
+}
+skinparam note {
+  BackgroundColor #FEFFDD
+  BorderColor #A89B4D
+  FontColor #181818
+}
+
+actor "Học viên" as User
+participant "App Client\n(Expo Router)" as Client
+participant "Supabase\nAuth" as Auth
+participant "Edge Function\ngenerate-questions" as Edge
+participant "PostgreSQL\n(pgvector + RLS)" as DB
+participant "LLM Provider\n(Gemini / OpenAI-compat)" as LLM
+database "Local Store\n(SQLite / AsyncStorage)" as Local
+
+User -> Client : Nhập tài liệu/chủ đề, số câu,\nđộ khó & bấm "Tạo đề"
+activate Client
+
+Client -> Auth : getSession()
+activate Auth
+Auth --> Client : JWT access_token (hoặc null)
+deactivate Auth
+
+alt Không có mạng / Chọn chế độ cục bộ
+  Client -> Client : synthesizeQuestionsFromSource()\nhoặc fallback offline
+  Client --> User : Hiển thị câu hỏi cục bộ (origin='local')
+else Có phiên đăng nhập & gọi Edge Function
+  Client -> Edge : POST /functions/v1/generate-questions\n(Bearer JWT, body)
+  activate Edge
+  Edge -> Auth : getUser(token)
+  Auth --> Edge : user (hoặc lỗi)
+
+  alt JWT không hợp lệ / Payload sai
+    Edge --> Client : HTTP 401 / 400 { error }
+    Client --> User : Thông báo lỗi & yêu cầu đăng nhập lại
+  else Path A: mode='text' + request_id (SSE từ edgeFunctionClient.ts)
+    Edge -> DB : rpc("consume_quiz_generation_quota",\np_user, p_request_id)
+    DB --> Edge : allowed: boolean (20 lượt/ngày UTC)
+    alt Hết hạn mức ngày
+      Edge --> Client : HTTP 429 (generation_quota_exceeded)
+      Client --> User : Báo hết lượt tạo AI hôm nay
+    else Còn hạn mức
+      Edge -> LLM : streamGenerateContent (Gemini SSE)
+      activate LLM
+      loop Từng câu hỏi hợp lệ
+        LLM --> Edge : Chunk JSON câu hỏi
+        Edge --> Client : SSE event: question { id, content, options, ... }
+        Client -> Client : StreamingQuestionParser +\nloại trùng duplicatePrompt()
+      end
+      LLM --> Edge : Hoàn tất stream
+      deactivate LLM
+      Edge --> Client : SSE event: done { count, complete }
+    end
+
+  else Path B: mode='topic' | 'rag' (từ aiQuiz.api.ts)
+    opt Hệ thống ví token đã triển khai
+      Edge -> DB : rpc("reserve_ai_tokens", 1)
+      DB --> Edge : token_balance (hoặc HTTP 402)
+    end
+
+    opt mode = 'rag' (có space_id / file_base64 / documents)
+      Edge -> LLM : generateEmbedding768(query)
+      LLM --> Edge : vector(768)
+      Edge -> DB : rpc("search_knowledge_chunks",\nvector + FTS + heading_filter)
+      DB --> Edge : Top candidate chunks
+      Edge -> Edge : Lọc đa dạng MMR (selectWithMmr)\n& gán nhãn [S1]..[Sn]
+    end
+
+    Edge -> DB : INSERT generation_runs (status='pending')
+    DB --> Edge : run_id
+
+    Edge -> LLM : generateQuestionsWithProvider(promptText)
+    activate LLM
+    LLM --> Edge : JSON { questions: [...] }
+    deactivate LLM
+
+    alt Parse & validate thành công
+      Edge -> Edge : normaliseQuestions() +\nresolveVerifiedCitations([S1..Sn])
+      Edge -> DB : UPDATE generation_runs (status='completed', questions)
+      opt Có citations RAG
+        Edge -> DB : INSERT question_citations
+      end
+      Edge --> Client : HTTP 200 JSON Response
+      note right of Edge
+        {
+          questions: [{
+            id, content, options[4],
+            correct_index, explanation,
+            citations?: [...]
+          }],
+          run_id, provider, token_balance
+        }
+      end note
+    else Lỗi provider / timeout / JSON sai
+      Edge -> DB : UPDATE generation_runs (status='failed')
+      opt Đã trừ token ở bước trước
+        Edge -> DB : rpc("refund_ai_tokens", 1, run_id)
+      end
+      Edge --> Client : HTTP 502 { error }
+      Client --> User : Fallback thông báo / giữ câu đã nhận
+    end
+  end
+  deactivate Edge
+
+  User -> Client : Rà soát, chỉnh sửa & bấm "Lưu bộ đề"
+  Client -> Client : saveQuestionSet() + isValidQuestion()
+  Client -> Local : persistQuestionSet(questionSet)
+  activate Local
+  Local --> Client : Đã lưu cục bộ (pending)
+  deactivate Local
+
+  opt Đã đăng nhập & có kết nối mạng
+    Client -> DB : rpc("sync_push_set",\nmutation_id, base_revision, document)
+    activate DB
+    DB --> Client : { conflict, document (revision mới) }
+    deactivate DB
+  end
+
+  Client --> User : Thông báo lưu thành công\nvà sẵn sàng vào Ôn tập (/study/[setId])
+end
+
+deactivate Client
+
+@enduml

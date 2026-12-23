@@ -1,9 +1,15 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
 import { Platform } from 'react-native';
+import { validateSupabaseConfig } from './supabaseConfig';
 
-const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
-const key = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+const configResult = validateSupabaseConfig(process.env);
+export const supabaseConfig = configResult.ok ? configResult.config : null;
+export const supabaseConfigError = configResult.ok ? null : configResult.message;
+
+if (!configResult.ok && configResult.reason !== 'missing' && __DEV__) {
+  console.warn(`[Papyrus] ${configResult.message}`);
+}
 
 /**
  * Reliable web storage adapter backed directly by window.localStorage.
@@ -39,8 +45,8 @@ const webLocalStorageAdapter = {
   },
 };
 
-export const supabase = url && key
-  ? createClient(url, key, {
+export const supabase = supabaseConfig
+  ? createClient(supabaseConfig.url, supabaseConfig.anonKey, {
       auth: {
         storage: Platform.OS === 'web' ? webLocalStorageAdapter : AsyncStorage,
         storageKey: 'papyrus-auth-session',
