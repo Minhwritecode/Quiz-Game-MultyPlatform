@@ -1,6 +1,13 @@
 import { createClient } from "npm:@supabase/supabase-js@2.118.0";
 import { corsHeaders } from "../_shared/cors.ts";
-import { streamGeminiQuestions } from "../_shared/gemini-stream.ts";
+import {
+  classifyUpstreamStatus,
+  consumeGeminiQuestionStream,
+  normalizeGeminiModel,
+  openGeminiQuestionStream,
+  ProviderStreamError,
+  sanitizeProviderDetail,
+} from "../_shared/gemini-stream.ts";
 import { normaliseQuestions, parseModelJson } from "../_shared/question-schema.ts";
 import {
   generateEmbedding768,
@@ -42,6 +49,48 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
   });
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function logProviderFailure(fields: {
+  mode: string;
+  model: string;
+  upstreamStatus: number | null;
+  errorCode: string;
+  stage: string;
+  finishReason?: string;
+  detail?: string;
+  emittedCount?: number;
+}) {
+  console.error(JSON.stringify({
+    event: "generate_questions_provider_failure",
+    mode: fields.mode,
+    model: fields.model,
+    upstreamStatus: fields.upstreamStatus,
+    errorCode: fields.errorCode,
+    stage: fields.stage,
+    ...(fields.finishReason ? { finishReason: fields.finishReason } : {}),
+    ...(fields.emittedCount !== undefined ? { emittedCount: fields.emittedCount } : {}),
+    ...(fields.detail ? { detail: sanitizeProviderDetail(fields.detail) } : {}),
+  }));
+}
+
+function toProviderHttpResponse(err: ProviderStreamError) {
+  const status = err.errorCode === "config_missing"
+    ? 503
+    : err.errorCode === "provider_timeout"
+    ? 504
+    : err.upstreamStatus !== null
+    ? classifyUpstreamStatus(err.upstreamStatus, err.errorCode).httpStatus
+    : 502;
+  return json(
+    {
+      error: err.message,
+      code: err.errorCode,
+      stage: err.stage,
+      ...(err.upstreamStatus !== null ? { upstream_status: err.upstreamStatus } : {}),
+    },
+    status,
+  );
+}
 
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") {
@@ -118,11 +167,20 @@ Deno.serve(async (request) => {
       return json({ error: "Invalid source or generation settings." }, 400);
     }
 
-    const apiKey = Deno.env.get("GEMINI_API_KEY");
-    const model = Deno.env.get("GEMINI_MODEL");
-    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    const apiKey = Deno.env.get("GEMINI_API_KEY")?.trim() ?? "";
+    const rawModel = Deno.env.get("GEMINI_MODEL")?.trim() ?? "";
+    const model = normalizeGeminiModel(rawModel || "gemini-2.5-flash");
+    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")?.trim() ?? "";
     if (!apiKey || !model || !serviceKey) {
-      return json({ error: "AI generation is not configured." }, 503);
+      logProviderFailure({
+        mode: "text",
+        model: model || "unset",
+        upstreamStatus: null,
+        errorCode: "config_missing",
+        stage: "init",
+        detail: `hasApiKey=${Boolean(apiKey)} hasModel=${Boolean(model)} hasServiceKey=${Boolean(serviceKey)}`,
+      });
+      return json({ error: "AI generation is not configured.", code: "config_missing", stage: "init" }, 503);
     }
 
     const admin = createClient(url, serviceKey, {
@@ -157,9 +215,57 @@ Deno.serve(async (request) => {
     request.signal.addEventListener("abort", abort, { once: true });
     if (request.signal.aborted) controller.abort();
 
+    const cleanup = () => {
+      clearTimeout(timeout);
+      request.signal.removeEventListener("abort", abort);
+    };
+
+    // Open the upstream Gemini stream BEFORE returning HTTP 200 SSE so provider
+    // HTTP errors (400/401/403/404/429/500/503) return proper error status codes.
+    let opened: Awaited<ReturnType<typeof openGeminiQuestionStream>>;
+    try {
+      opened = await openGeminiQuestionStream({
+        sourceText: body.source_text!.trim(),
+        questionCount: body.question_count,
+        difficulty: body.difficulty,
+        language: body.language,
+        excludeQuestions: body.exclude_questions ?? [],
+        apiKey,
+        model,
+        signal: controller.signal,
+      });
+    } catch (error) {
+      cleanup();
+      if (error instanceof ProviderStreamError) {
+        logProviderFailure({
+          mode: "text",
+          model: error.model,
+          upstreamStatus: error.upstreamStatus,
+          errorCode: error.errorCode,
+          stage: error.stage,
+          finishReason: error.finishReason,
+          detail: error.detail,
+        });
+        return toProviderHttpResponse(error);
+      }
+      logProviderFailure({
+        mode: "text",
+        model,
+        upstreamStatus: null,
+        errorCode: "request_exception",
+        stage: "request",
+        detail: error instanceof Error ? error.message : String(error),
+      });
+      return json(
+        { error: "AI generation could not connect to the provider.", code: "network_error", stage: "request" },
+        502,
+      );
+    }
+
     const encoder = new TextEncoder();
     let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
     let closed = false;
+    let emittedCount = 0;
     const send = (event: string, value: unknown) => {
       if (!closed && streamController) {
         streamController.enqueue(
@@ -176,38 +282,59 @@ Deno.serve(async (request) => {
         /* client cancelled the stream */
       }
     };
-    const cleanup = () => {
-      clearTimeout(timeout);
-      request.signal.removeEventListener("abort", abort);
-    };
 
     const stream = new ReadableStream<Uint8Array>({
       start(output) {
         streamController = output;
         void (async () => {
           try {
-            const count = await streamGeminiQuestions({
-              sourceText: body.source_text!.trim(),
+            const count = await consumeGeminiQuestionStream({
+              ...opened,
               questionCount: body.question_count,
-              difficulty: body.difficulty,
-              language: body.language,
-              excludeQuestions: body.exclude_questions ?? [],
-              apiKey,
-              model,
               signal: controller.signal,
-              emit: (question) =>
-                send("question", { question: { ...question, id: crypto.randomUUID() } }),
+              emit: (question) => {
+                emittedCount++;
+                send("question", { question: { ...question, id: crypto.randomUUID() } });
+              },
             });
             send("done", { count, complete: count === body.question_count });
             closeStream();
-          } catch {
-            if (!controller.signal.aborted) {
-              console.error("generate-questions: provider stream failed");
-              send("error", {
-                code: "generation_failed",
-                message:
-                  "AI generation stopped. Keep valid questions and retry the missing ones.",
-              });
+          } catch (error) {
+            if (!request.signal.aborted) {
+              if (error instanceof ProviderStreamError) {
+                logProviderFailure({
+                  mode: "text",
+                  model: error.model,
+                  upstreamStatus: error.upstreamStatus,
+                  errorCode: error.errorCode,
+                  stage: error.stage,
+                  finishReason: error.finishReason,
+                  emittedCount,
+                  detail: error.detail,
+                });
+                send("error", {
+                  code: error.errorCode,
+                  stage: error.stage,
+                  ...(error.upstreamStatus !== null ? { upstream_status: error.upstreamStatus } : {}),
+                  message: error.message,
+                });
+              } else {
+                logProviderFailure({
+                  mode: "text",
+                  model: opened.model,
+                  upstreamStatus: opened.upstreamStatus,
+                  errorCode: "stream_exception",
+                  stage: "stream",
+                  emittedCount,
+                  detail: error instanceof Error ? error.message : String(error),
+                });
+                send("error", {
+                  code: "generation_failed",
+                  stage: "stream",
+                  upstream_status: opened.upstreamStatus,
+                  message: "AI generation stopped. Keep valid questions and retry the missing ones.",
+                });
+              }
             }
             closeStream();
           } finally {
@@ -485,7 +612,7 @@ Deno.serve(async (request) => {
       provider: providerConfig.provider,
       ...(tokenBalance !== null ? { token_balance: tokenBalance } : {}),
     });
-  } catch {
+  } catch (error) {
     if (runId) {
       try {
         await authClient
@@ -507,7 +634,26 @@ Deno.serve(async (request) => {
         // Ignore refund logging error
       }
     }
-    console.error("generate-questions: validation or provider failure");
-    return json({ error: "AI generation failed validation or timed out" }, 502);
+    if (error instanceof ProviderStreamError) {
+      logProviderFailure({
+        mode,
+        model: error.model,
+        upstreamStatus: error.upstreamStatus,
+        errorCode: error.errorCode,
+        stage: error.stage,
+        finishReason: error.finishReason,
+        detail: error.detail,
+      });
+      return toProviderHttpResponse(error);
+    }
+    logProviderFailure({
+      mode,
+      model: providerConfig.model,
+      upstreamStatus: null,
+      errorCode: "validation_or_provider_error",
+      stage: "parse",
+      detail: error instanceof Error ? error.message : String(error),
+    });
+    return json({ error: "AI generation failed validation or timed out", code: "parse_error", stage: "parse" }, 502);
   }
 });
