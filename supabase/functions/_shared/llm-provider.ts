@@ -3,6 +3,14 @@
 // 2) Any OpenAI-compatible server: OpenAI, Ollama, vLLM, LM Studio
 //    (OPENAI_COMPAT_BASE_URL + OPENAI_COMPAT_MODEL + optional OPENAI_COMPAT_API_KEY)
 
+import {
+  classifyUpstreamStatus,
+  normalizeGeminiModel,
+  parseGeminiErrorBody,
+  ProviderStreamError,
+  sanitizeProviderDetail,
+} from "./gemini-stream.ts";
+
 export interface ProviderConfig {
   provider: "gemini" | "openai-compatible";
   model: string;
@@ -18,7 +26,8 @@ export interface RagQueryPlan {
 
 export function resolveProviderConfig(): ProviderConfig | null {
   const geminiKey = Deno.env.get("GEMINI_API_KEY")?.trim();
-  const geminiModel = Deno.env.get("GEMINI_MODEL")?.trim();
+  const rawGeminiModel = Deno.env.get("GEMINI_MODEL")?.trim();
+  const geminiModel = rawGeminiModel ? normalizeGeminiModel(rawGeminiModel) : "";
   const compatBaseUrl = Deno.env.get("OPENAI_COMPAT_BASE_URL")?.trim();
   const compatModel = Deno.env.get("OPENAI_COMPAT_MODEL")?.trim();
   const compatKey = Deno.env.get("OPENAI_COMPAT_API_KEY")?.trim() ?? "";
@@ -198,15 +207,38 @@ export async function generateQuestionsWithProvider(input: {
           }),
         },
       );
-      if (!response.ok) throw new Error(`Gemini provider returned HTTP ${response.status}.`);
+      if (!response.ok) {
+        const rawBody = await response.text().catch(() => "");
+        const parsed = parseGeminiErrorBody(rawBody);
+        const classified = classifyUpstreamStatus(response.status, parsed.errorCode);
+        throw new ProviderStreamError({
+          stage: "request",
+          model: input.config.model,
+          upstreamStatus: response.status,
+          errorCode: classified.errorCode,
+          message: classified.message,
+          detail: parsed.detail,
+        });
+      }
       const payload = (await response.json()) as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> }; finishReason?: string }>;
+        promptFeedback?: { blockReason?: string };
       };
       const text = payload.candidates?.[0]?.content?.parts
         ?.map((part) => part.text ?? "")
         .join("")
         .trim();
-      if (!text) throw new Error("Gemini provider returned an empty response.");
+      if (!text) {
+        const reason = payload.promptFeedback?.blockReason ?? payload.candidates?.[0]?.finishReason;
+        throw new ProviderStreamError({
+          stage: "parse",
+          model: input.config.model,
+          upstreamStatus: response.status,
+          errorCode: reason ? "provider_blocked" : "empty_generation",
+          message: "Gemini provider returned an empty response.",
+          finishReason: reason,
+        });
+      }
       return text;
     }
 
@@ -231,12 +263,31 @@ export async function generateQuestionsWithProvider(input: {
         ],
       }),
     });
-    if (!response.ok) throw new Error(`OpenAI-compatible provider returned HTTP ${response.status}.`);
+    if (!response.ok) {
+      const rawBody = await response.text().catch(() => "");
+      const classified = classifyUpstreamStatus(response.status);
+      throw new ProviderStreamError({
+        stage: "request",
+        model: input.config.model,
+        upstreamStatus: response.status,
+        errorCode: classified.errorCode,
+        message: classified.message,
+        detail: sanitizeProviderDetail(rawBody),
+      });
+    }
     const payload = (await response.json()) as {
       choices?: Array<{ message?: { content?: string } }>;
     };
     const text = payload.choices?.[0]?.message?.content?.trim();
-    if (!text) throw new Error("OpenAI-compatible provider returned an empty response.");
+    if (!text) {
+      throw new ProviderStreamError({
+        stage: "parse",
+        model: input.config.model,
+        upstreamStatus: response.status,
+        errorCode: "empty_generation",
+        message: "OpenAI-compatible provider returned an empty response.",
+      });
+    }
     return text;
   } finally {
     clearTimeout(timeout);
