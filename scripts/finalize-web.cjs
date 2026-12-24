@@ -11,6 +11,37 @@ function basePath(value = '') {
   return value.replace(/\/?$/, '/');
 }
 
+function assertProductionSupabaseBundle(root, env) {
+  if (env.VERCEL_ENV !== 'production') return;
+  const url = (env.EXPO_PUBLIC_SUPABASE_URL || '').trim();
+  const key = (env.EXPO_PUBLIC_SUPABASE_ANON_KEY || '').trim();
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw Error('Vercel production requires a valid EXPO_PUBLIC_SUPABASE_URL.');
+  }
+  const invalidUrl = /your[-_]?project|your[-_]?supabase|<[^>]+>/i.test(url) || /^example\.supabase\.co$/i.test(parsed.hostname);
+  const invalidKey = !key || /^(your[-_]|placeholder|<.*>|changeme|replace[-_]?me)/i.test(key);
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || invalidUrl || invalidKey) {
+    throw Error('Vercel production requires valid EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY values.');
+  }
+
+  const scripts = [];
+  const walk = dir => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const file = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(file);
+      else if (file.endsWith('.js')) scripts.push(file);
+    }
+  };
+  walk(path.join(root, '_expo', 'static', 'js', 'web'));
+  const bundle = scripts.map(file => fs.readFileSync(file, 'utf8')).join('\n');
+  if (!bundle.includes(url.replace(/\/+$/, '')) || !bundle.includes(key)) {
+    throw Error('Supabase production variables were not embedded in the web bundle.');
+  }
+}
+
 function finalize(root, env) {
   const base = basePath(env.EXPO_WEB_BASE_URL);
   const read = name => fs.readFileSync(path.join(root, name), 'utf8');
@@ -29,6 +60,7 @@ function finalize(root, env) {
     total + zlib.gzipSync(fs.readFileSync(path.join(root, src.slice(base.length)))).length, 0);
   console.log('Initial web JavaScript (gzip bytes)', bytes);
   if (bytes > 1400000) throw Error('Initial JavaScript exceeded the 1.4 MB gzip budget');
+  assertProductionSupabaseBundle(root, env);
   write('index.html', index
     .replace('name="papyrus-base" content="/"', 'name="papyrus-base" content="' + base + '"')
     .replaceAll('href="/icons/', 'href="' + base + 'icons/')

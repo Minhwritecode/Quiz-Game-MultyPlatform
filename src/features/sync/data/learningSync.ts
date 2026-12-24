@@ -1,12 +1,12 @@
 import { randomUUID } from 'expo-crypto';
 import { AppError } from '@/core/domain/failure';
 import { supabase } from '@/core/network/supabase';
-import { validateSupabaseConfig } from '@/core/network/supabaseConfig';
+import { readPublicSupabaseEnv, validateSupabaseConfig } from '@/core/network/supabaseConfig';
 import { LearningSync, learningPushSchema, learningPullSchema, type LearningRemote } from '../domain/learningSync';
 import { learningStorage } from './learningStorage';
 
 async function rpc(owner: string, name: string, args: object): Promise<unknown> {
-  const configResult = validateSupabaseConfig(process.env);
+  const configResult = validateSupabaseConfig(readPublicSupabaseEnv());
   if (!supabase || !configResult.ok) {
     throw new AppError('unavailable', configResult.ok ? 'Learning sync is not configured.' : configResult.message);
   }

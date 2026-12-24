@@ -456,7 +456,7 @@ function RootLayout() {
     if (!splashDone || authStatus !== 'guest' || guestEntered) return;
     const exempt =
       pathname === '/auth' ||
-      pathname === '/admin' ||
+      pathname.startsWith('/admin') ||
       pathname === '/privacy';
     if (!exempt) {
       router.replace('/auth');

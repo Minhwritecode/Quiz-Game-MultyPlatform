@@ -27,6 +27,17 @@ const PLACEHOLDER_KEY_PATTERNS = [
 export const SUPABASE_NOT_CONFIGURED_MESSAGE =
   'Chưa cấu hình Supabase hợp lệ (EXPO_PUBLIC_SUPABASE_URL / EXPO_PUBLIC_SUPABASE_ANON_KEY). Bạn vẫn có thể học ở chế độ khách.';
 
+/**
+ * Read each Expo public variable directly so Metro can inline them in web/native
+ * bundles. Passing the whole `process.env` object prevents Expo substitution.
+ */
+export function readPublicSupabaseEnv(): Record<string, string | undefined> {
+  return {
+    EXPO_PUBLIC_SUPABASE_URL: process.env.EXPO_PUBLIC_SUPABASE_URL,
+    EXPO_PUBLIC_SUPABASE_ANON_KEY: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
+  };
+}
+
 export function isPlaceholderSupabaseUrl(rawUrl: string): boolean {
   const trimmed = rawUrl.trim();
   if (!trimmed) return true;

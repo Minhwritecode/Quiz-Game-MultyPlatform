@@ -1,9 +1,9 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
 import { Platform } from 'react-native';
-import { validateSupabaseConfig } from './supabaseConfig';
+import { readPublicSupabaseEnv, validateSupabaseConfig } from './supabaseConfig';
 
-const configResult = validateSupabaseConfig(process.env);
+const configResult = validateSupabaseConfig(readPublicSupabaseEnv());
 export const supabaseConfig = configResult.ok ? configResult.config : null;
 export const supabaseConfigError = configResult.ok ? null : configResult.message;
 

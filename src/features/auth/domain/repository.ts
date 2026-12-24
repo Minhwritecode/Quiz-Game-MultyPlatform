@@ -8,7 +8,7 @@ export interface AuthRepository {
   signUpWithPassword(email: string, password: string): Promise<string | null>;
   resetPasswordForEmail(email: string): Promise<string | null>;
   updatePassword(newPassword: string): Promise<string | null>;
-  startOAuth(provider: AuthProvider): Promise<{ url?: string; error?: string }>;
+  startOAuth(provider: AuthProvider, returnToAdmin?: boolean): Promise<{ url?: string; error?: string }>;
   signOut(): Promise<void>;
   onAuthStateChange(listener: (user: AppUser | null, event?: string) => void): () => void;
 }

@@ -4,7 +4,7 @@ import { papyrusApi } from '@/core/network/apiOrigin';
 import { createAnswerParser } from './stream';
 import type { PdfAttachment } from './pdf';
 import { supabase } from '@/core/network/supabase';
-import { resolveSupabaseConfig } from '@/core/network/supabaseConfig';
+import { readPublicSupabaseEnv, resolveSupabaseConfig } from '@/core/network/supabaseConfig';
 import type { ChatMessage, ImageAttachment } from '../domain/repository';
 import type { QuestionSet } from '@/core/domain/models';
 import { answerLocally } from './localTutor';
@@ -126,7 +126,7 @@ export async function askPapybot(
       return await fallbackConversational();
     }
 
-    const config = resolveSupabaseConfig(process.env);
+    const config = resolveSupabaseConfig(readPublicSupabaseEnv());
     const url = config?.url;
     const key = config?.anonKey;
 

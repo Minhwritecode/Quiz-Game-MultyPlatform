@@ -670,7 +670,7 @@ export default function AdminPortalScreen() {
                   <Button
                     variant="primary"
                     icon="log-in-outline"
-                    onPress={() => router.replace('/auth')}
+                    onPress={() => router.replace({ pathname: '/auth', params: { next: '/admin' } })}
                     fullWidth
                     disabled={checkingAdmin}
                   >

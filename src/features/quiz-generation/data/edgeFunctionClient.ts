@@ -1,6 +1,6 @@
 import { fetch } from 'expo/fetch';
 import { supabase } from '@/core/network/supabase';
-import { validateSupabaseConfig } from '@/core/network/supabaseConfig';
+import { readPublicSupabaseEnv, validateSupabaseConfig } from '@/core/network/supabaseConfig';
 import type { GenerationRequest, Question } from '@/core/domain/models';
 import { AppError } from '@/core/domain/failure';
 import { traceOperation } from '@/core/observability/monitoring';
@@ -64,7 +64,7 @@ export async function requestGeneratedQuestions(
   if (options.ownerId && data.session.user?.id !== options.ownerId) {
     throw new AppError('authentication', 'Account changed. Open this draft from its original account.');
   }
-  const configResult = validateSupabaseConfig(process.env);
+  const configResult = validateSupabaseConfig(readPublicSupabaseEnv());
   if (!configResult.ok) throw new AppError('unavailable', configResult.message);
   const { url, anonKey: key } = configResult.config;
 

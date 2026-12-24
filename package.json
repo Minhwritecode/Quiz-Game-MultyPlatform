@@ -16,7 +16,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",
     "test": "jest --runInBand",
-    "test:release": "node --test scripts/release.test.cjs",
+    "test:release": "node --test scripts/release.test.cjs scripts/web-release.test.cjs",
     "apk:package": "node scripts/package-preview-apk.mjs",
     "android:keystore": "bash scripts/generate-android-keystore.sh",
     "ios:free-install": "bash scripts/ios-free-install.sh",

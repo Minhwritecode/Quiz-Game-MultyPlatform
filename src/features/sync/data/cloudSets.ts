@@ -1,13 +1,13 @@
 import {randomUUID} from 'expo-crypto';
 import {z} from 'zod';
 import {supabase} from '@/core/network/supabase';
-import {validateSupabaseConfig} from '@/core/network/supabaseConfig';
+import {readPublicSupabaseEnv,validateSupabaseConfig} from '@/core/network/supabaseConfig';
 import {CloudSets,cloudSetSchema,emptyCloudState,type CloudState} from '../domain/cloudSets';
 import {readCloudState,writeCloudState} from './cloudStorage';
 
 const storedSchema=z.object({cursor:z.string(),documents:z.array(cloudSetSchema),pending:z.array(z.object({mutationId:z.string().uuid(),baseRevision:z.string(),document:cloudSetSchema,failures:z.number(),retryAt:z.number(),conflict:cloudSetSchema.optional()})),imports:z.record(z.string(),z.string())});
 async function rpc(owner:string,name:string,args:object):Promise<unknown>{
- const configResult=validateSupabaseConfig(process.env);
+ const configResult=validateSupabaseConfig(readPublicSupabaseEnv());
  if(!supabase||!configResult.ok)throw new Error(configResult.ok?'Server is not configured.':configResult.message);
  const {data,error}=await supabase.auth.getSession();
  if(error||data.session?.user.id!==owner)throw new Error('Sign in to the account that owns this queue.');

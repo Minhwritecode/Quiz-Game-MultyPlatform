@@ -1,6 +1,24 @@
-import { resolveSupabaseConfig, validateSupabaseConfig } from './supabaseConfig';
+import { readPublicSupabaseEnv, resolveSupabaseConfig, validateSupabaseConfig } from './supabaseConfig';
 
 describe('validateSupabaseConfig', () => {
+  test('reads Expo public variables through static property access', () => {
+    const previousUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
+    const previousKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+    process.env.EXPO_PUBLIC_SUPABASE_URL = 'https://papyrus.test';
+    process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY = 'sb_publishable_test';
+    try {
+      expect(readPublicSupabaseEnv()).toEqual({
+        EXPO_PUBLIC_SUPABASE_URL: 'https://papyrus.test',
+        EXPO_PUBLIC_SUPABASE_ANON_KEY: 'sb_publishable_test',
+      });
+    } finally {
+      if (previousUrl === undefined) delete process.env.EXPO_PUBLIC_SUPABASE_URL;
+      else process.env.EXPO_PUBLIC_SUPABASE_URL = previousUrl;
+      if (previousKey === undefined) delete process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+      else process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY = previousKey;
+    }
+  });
+
   test('rejects missing env variables', () => {
     const result = validateSupabaseConfig({});
     expect(result.ok).toBe(false);

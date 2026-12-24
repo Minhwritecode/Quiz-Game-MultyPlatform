@@ -1,6 +1,6 @@
 import { errorMessage } from '@/core/domain/failure';
 import { AppIcon } from '@/shared/AppIcon';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
@@ -90,6 +90,8 @@ export default function AuthScreen() {
 
 function AuthContent() {
   const router = useRouter();
+  const { next } = useLocalSearchParams<{ next?: string | string[] }>();
+  const returnToAdmin = next === '/admin' || (Array.isArray(next) && next[0] === '/admin');
   const insets = useSafeAreaInsets();
   const { language, toggleLanguage, t } = useI18n();
 
@@ -116,12 +118,16 @@ function AuthContent() {
     const owner = useAuthStore.getState().user?.id;
     if (!owner || routedUser.current === owner) return;
     routedUser.current = owner;
+    if (returnToAdmin) {
+      router.replace('/admin');
+      return;
+    }
     const isCurrent = () => useAuthStore.getState().user?.id === owner;
     const sourceId = await dependencies.generation.sourceHandoff.claim(owner, isCurrent).catch(() => null);
     if (!isCurrent()) return;
     if (sourceId) router.replace({ pathname: '/create/generate', params: { sourceId, fromSignIn: '1' } });
     else router.replace('/');
-  }, [router]);
+  }, [returnToAdmin, router]);
   const enterGuestMode = useAuthStore((state) => state.enterGuestMode);
   const reduceMotion = usePapyrusStore((state) => state.reduceMotion);
 
@@ -360,7 +366,7 @@ function AuthContent() {
     setInfoMsg(null);
     setBusy(true);
     try {
-      const result = await dependencies.auth.startOAuth(provider);
+      const result = await dependencies.auth.startOAuth(provider, returnToAdmin);
       if (result.error) {
         if (result.error.startsWith('PROVIDER_NOT_ENABLED:')) {
           setErrorMsg(
@@ -399,7 +405,7 @@ function AuthContent() {
     setInfoMsg(null);
     setBusy(true);
     try {
-      const err = await sendMagicLinkEmail(cleanEmail);
+      const err = await sendMagicLinkEmail(cleanEmail, returnToAdmin);
       if (err) {
         setErrorMsg(err);
       } else {

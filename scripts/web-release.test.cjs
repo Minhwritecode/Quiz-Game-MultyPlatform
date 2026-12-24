@@ -14,6 +14,8 @@ function fixture(t, base) {
   }
   fs.mkdirSync(path.join(root, '_expo/static'), { recursive: true });
   fs.writeFileSync(path.join(root, '_expo/static/app.js'), 'console.log("ok")');
+  fs.mkdirSync(path.join(root, '_expo/static/js/web'), { recursive: true });
+  fs.writeFileSync(path.join(root, '_expo/static/js/web/app.js'), 'console.log("ok")');
   fs.appendFileSync(path.join(root, 'index.html'), '<script src="' + base + '_expo/static/app.js"></script>');
   return root;
 }
@@ -38,6 +40,21 @@ test('blocks an unexpected base or oversized entry script', (t) => {
   assert.throws(() => finalize(root, { EXPO_WEB_BASE_URL: '/Papyrus' }), /script paths/);
   fs.writeFileSync(path.join(root, '_expo/static/app.js'), require('node:crypto').randomBytes(1610000));
   assert.throws(() => finalize(root, {}), /budget/);
+});
+
+test('production web builds require Supabase configuration to be embedded', (t) => {
+  const root = fixture(t, '/');
+  assert.throws(() => finalize(root, { VERCEL_ENV: 'production' }), /EXPO_PUBLIC_SUPABASE_URL/);
+  const url = 'https://papyrus.supabase.co';
+  const key = 'sb_publishable_production_test';
+  const production = {
+    VERCEL_ENV: 'production',
+    EXPO_PUBLIC_SUPABASE_URL: url,
+    EXPO_PUBLIC_SUPABASE_ANON_KEY: key,
+  };
+  assert.throws(() => finalize(root, production), /not embedded/);
+  fs.writeFileSync(path.join(root, '_expo/static/js/web/app.js'), `const supabaseUrl = '${url}'; const publishableKey = '${key}';`);
+  assert.doesNotThrow(() => finalize(root, production));
 });
 
 test('worker activation and notification destinations stay inside this app scope', async () => {
